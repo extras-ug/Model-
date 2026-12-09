@@ -1,0 +1,6 @@
+{
+  "name": "VibeReel",
+  "description": "A vertical short-form video feed and creator community app with swipeable playback, likes, comments, sounds, and video posting.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

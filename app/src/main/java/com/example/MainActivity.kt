@@ -1,0 +1,557 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.model.MainTab
+import com.example.data.model.Reel
+import com.example.data.model.UiState
+import com.example.data.repository.VibeReelRepository
+import com.example.ui.auth.AuthManager
+import com.example.ui.auth.AuthScreen
+import com.example.ui.screens.CommentsBottomSheet
+import com.example.ui.screens.CreateReelScreen
+import com.example.ui.screens.CreatorProfileBottomSheet
+import com.example.ui.screens.DiscoverScreen
+import com.example.ui.screens.FeedScreen
+import com.example.ui.screens.InboxScreen
+import com.example.ui.screens.ProfileScreen
+import com.example.ui.screens.SoundDetailBottomSheet
+import com.example.ui.theme.MistGray
+import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.ObsidianBlack
+import com.example.ui.theme.ObsidianSurface
+import com.example.ui.theme.PulseCoral
+import com.example.ui.theme.VibeReelTheme
+import com.example.ui.viewmodel.VibeReelViewModel
+import com.example.ui.viewmodel.creatorFollowKey
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
+        setContent {
+            VibeReelTheme {
+                AppContent()
+            }
+        }
+    }
+}
+
+@Composable
+fun AppContent() {
+    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+
+    DisposableEffect(Unit) {
+        val listener = FirebaseAuth.AuthStateListener { auth ->
+            currentUser = auth.currentUser
+        }
+        Firebase.auth.addAuthStateListener(listener)
+        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    }
+
+    val user = currentUser
+    if (user == null) {
+        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+    } else {
+        key(user.uid) {
+            VibeReelMainShell(currentUserId = user.uid)
+        }
+    }
+}
+
+@Composable
+fun VibeReelMainShell(currentUserId: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    val viewModel: VibeReelViewModel = viewModel(
+        key = currentUserId,
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                val databaseId = app.getString(R.string.firestore_database_id)
+                val db = FirebaseFirestore.getInstance(databaseId)
+                VibeReelViewModel(VibeReelRepository(db), currentUserId)
+            }
+        }
+    )
+
+    val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
+    val feedMode by viewModel.feedMode.collectAsStateWithLifecycle()
+    val isMuted by viewModel.isMuted.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val selectedHashtag by viewModel.selectedHashtag.collectAsStateWithLifecycle()
+    val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
+    val publicReelsState by viewModel.publicReelsState.collectAsStateWithLifecycle()
+    val myReels by viewModel.myReels.collectAsStateWithLifecycle()
+    val likedReelIds by viewModel.likedReelIds.collectAsStateWithLifecycle()
+    val savedReelIds by viewModel.savedReelIds.collectAsStateWithLifecycle()
+    val followingIds by viewModel.followingIds.collectAsStateWithLifecycle()
+    val activeCommentReelId by viewModel.activeCommentReelId.collectAsStateWithLifecycle()
+    val activeCommentsState by viewModel.activeCommentsState.collectAsStateWithLifecycle()
+    val showCreateSheet by viewModel.showCreateSheet.collectAsStateWithLifecycle()
+    val isPublishing by viewModel.isPublishing.collectAsStateWithLifecycle()
+    val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+
+    var overlayReelId by remember { mutableStateOf<String?>(null) }
+    var activeSoundTitle by remember { mutableStateOf<String?>(null) }
+    var activeCreatorReel by remember { mutableStateOf<Reel?>(null) }
+    var preselectedCreateSound by remember { mutableStateOf<String?>(null) }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(statusMessage) {
+        val msg = statusMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearStatusMessage()
+        }
+    }
+
+    if (overlayReelId != null) {
+        BackHandler { overlayReelId = null }
+    } else if (selectedTab != MainTab.FEED && !showCreateSheet) {
+        BackHandler { viewModel.selectTab(MainTab.FEED) }
+    }
+
+    val allPublicReels = (publicReelsState as? UiState.Success)?.data ?: emptyList()
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBlack)
+    ) {
+        val useRail = maxWidth >= 700.dp
+
+        Scaffold(
+            containerColor = ObsidianBlack,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            bottomBar = {
+                if (!useRail && !showCreateSheet && overlayReelId == null) {
+                    VibeReelBottomBar(
+                        selectedTab = selectedTab,
+                        onSelectTab = viewModel::selectTab,
+                        onOpenCreate = {
+                            preselectedCreateSound = null
+                            viewModel.openCreateSheet()
+                        }
+                    )
+                }
+            }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (useRail && !showCreateSheet && overlayReelId == null) {
+                    VibeReelNavigationRail(
+                        selectedTab = selectedTab,
+                        onSelectTab = viewModel::selectTab,
+                        onOpenCreate = {
+                            preselectedCreateSound = null
+                            viewModel.openCreateSheet()
+                        }
+                    )
+                }
+
+                Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    if (overlayReelId != null) {
+                        val combinedReels = remember(allPublicReels, myReels) {
+                            (myReels + allPublicReels).distinctBy { it.id }
+                        }
+                        FeedScreen(
+                            reelsState = UiState.Success(combinedReels),
+                            feedMode = feedMode,
+                            likedReelIds = likedReelIds,
+                            savedReelIds = savedReelIds,
+                            followingIds = followingIds,
+                            isMuted = isMuted,
+                            initialReelId = overlayReelId,
+                            isOverlayViewer = true,
+                            onBackOverlay = { overlayReelId = null },
+                            onSelectFeedMode = viewModel::selectFeedMode,
+                            onOpenDiscover = {
+                                overlayReelId = null
+                                viewModel.selectTab(MainTab.DISCOVER)
+                            },
+                            onToggleMute = viewModel::toggleMute,
+                            onToggleLike = viewModel::toggleLike,
+                            onOpenComments = { reel -> viewModel.openComments(reel.id) },
+                            onToggleBookmark = viewModel::toggleBookmark,
+                            onToggleFollow = viewModel::toggleFollow,
+                            onRecordShare = { reel -> viewModel.recordShare(reel.id) },
+                            onOpenSound = { title -> activeSoundTitle = title },
+                            onOpenCreator = { reel -> activeCreatorReel = reel },
+                            onTapHashtag = { tag ->
+                                overlayReelId = null
+                                viewModel.jumpToHashtagInDiscover(tag)
+                            }
+                        )
+                    } else {
+                        when (selectedTab) {
+                            MainTab.FEED -> FeedScreen(
+                                reelsState = publicReelsState,
+                                feedMode = feedMode,
+                                likedReelIds = likedReelIds,
+                                savedReelIds = savedReelIds,
+                                followingIds = followingIds,
+                                isMuted = isMuted,
+                                onSelectFeedMode = viewModel::selectFeedMode,
+                                onOpenDiscover = { viewModel.selectTab(MainTab.DISCOVER) },
+                                onToggleMute = viewModel::toggleMute,
+                                onToggleLike = viewModel::toggleLike,
+                                onOpenComments = { reel -> viewModel.openComments(reel.id) },
+                                onToggleBookmark = viewModel::toggleBookmark,
+                                onToggleFollow = viewModel::toggleFollow,
+                                onRecordShare = { reel -> viewModel.recordShare(reel.id) },
+                                onOpenSound = { title -> activeSoundTitle = title },
+                                onOpenCreator = { reel -> activeCreatorReel = reel },
+                                onTapHashtag = viewModel::jumpToHashtagInDiscover
+                            )
+
+                            MainTab.DISCOVER -> DiscoverScreen(
+                                reelsState = publicReelsState,
+                                searchQuery = searchQuery,
+                                selectedHashtag = selectedHashtag,
+                                onSearchQueryChange = viewModel::setSearchQuery,
+                                onSelectHashtag = viewModel::selectHashtag,
+                                onSelectReel = { reel -> overlayReelId = reel.id },
+                                onSelectSound = { title -> activeSoundTitle = title }
+                            )
+
+                            MainTab.INBOX -> InboxScreen(
+                                reelsState = publicReelsState,
+                                likedReelIds = likedReelIds,
+                                savedReelIds = savedReelIds,
+                                followingIds = followingIds,
+                                onSelectReel = { reel -> overlayReelId = reel.id }
+                            )
+
+                            MainTab.PROFILE -> ProfileScreen(
+                                userProfile = userProfile,
+                                myReels = myReels,
+                                publicReelsState = publicReelsState,
+                                likedReelIds = likedReelIds,
+                                savedReelIds = savedReelIds,
+                                followingCount = followingIds.size,
+                                onUpdateProfile = viewModel::updateProfile,
+                                onDeleteReel = viewModel::deleteMyReel,
+                                onSelectReel = { reel -> overlayReelId = reel.id },
+                                onSignOut = { AuthManager.signOut(credentialManager, scope) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showCreateSheet) {
+            CreateReelScreen(
+                initialSoundTitle = preselectedCreateSound,
+                isPublishing = isPublishing,
+                onClose = { viewModel.closeCreateSheet() },
+                onPublish = { localUri, remoteUrl, caption, sound, tags, accentHex, visibility ->
+                    viewModel.publishReel(
+                        context = context,
+                        pickedLocalUri = localUri,
+                        remoteVideoUrl = remoteUrl,
+                        caption = caption,
+                        soundTitle = sound,
+                        hashtags = tags,
+                        accentColorHex = accentHex,
+                        visibility = visibility,
+                        onPublished = { overlayReelId = null }
+                    )
+                }
+            )
+        }
+
+        val commentTarget = allPublicReels.firstOrNull { it.id == activeCommentReelId }
+            ?: myReels.firstOrNull { it.id == activeCommentReelId }
+        if (commentTarget != null) {
+            CommentsBottomSheet(
+                reel = commentTarget,
+                currentUserId = currentUserId,
+                commentsState = activeCommentsState,
+                onDismiss = viewModel::closeComments,
+                onPostComment = { text -> viewModel.addComment(commentTarget, text) },
+                onDeleteComment = { commentId -> viewModel.deleteComment(commentTarget, commentId) }
+            )
+        }
+
+        val soundTitle = activeSoundTitle
+        if (soundTitle != null) {
+            SoundDetailBottomSheet(
+                soundTitle = soundTitle,
+                allReels = allPublicReels,
+                onDismiss = { activeSoundTitle = null },
+                onSelectReel = { reel ->
+                    activeSoundTitle = null
+                    overlayReelId = reel.id
+                },
+                onUseThisSound = { title ->
+                    activeSoundTitle = null
+                    preselectedCreateSound = title
+                    viewModel.openCreateSheet()
+                }
+            )
+        }
+
+        val creatorTarget = activeCreatorReel
+        if (creatorTarget != null) {
+            val creatorReels = allPublicReels.filter {
+                it.creatorHandle.equals(creatorTarget.creatorHandle, ignoreCase = true)
+            }
+            CreatorProfileBottomSheet(
+                creatorHandle = creatorTarget.creatorHandle,
+                creatorName = creatorTarget.creatorName,
+                accentHex = creatorTarget.accentColorHex,
+                isFollowing = followingIds.contains(creatorTarget.creatorFollowKey()),
+                creatorReels = creatorReels,
+                onToggleFollow = { viewModel.toggleFollow(creatorTarget) },
+                onSelectReel = { reel ->
+                    activeCreatorReel = null
+                    overlayReelId = reel.id
+                },
+                onDismiss = { activeCreatorReel = null }
+            )
+        }
+    }
+}
+
+@Composable
+private fun VibeReelBottomBar(
+    selectedTab: MainTab,
+    onSelectTab: (MainTab) -> Unit,
+    onOpenCreate: () -> Unit
+) {
+    NavigationBar(
+        containerColor = ObsidianSurface.copy(alpha = 0.96f),
+        contentColor = Color.White,
+        windowInsets = WindowInsets.navigationBars
+    ) {
+        val navItemColors = NavigationBarItemDefaults.colors(
+            selectedIconColor = Color.White,
+            selectedTextColor = Color.White,
+            unselectedIconColor = MistGray,
+            unselectedTextColor = MistGray,
+            indicatorColor = PulseCoral.copy(alpha = 0.22f)
+        )
+
+        NavigationBarItem(
+            selected = selectedTab == MainTab.FEED,
+            onClick = { onSelectTab(MainTab.FEED) },
+            icon = {
+                Icon(
+                    imageVector = if (selectedTab == MainTab.FEED) Icons.Rounded.Home else Icons.Outlined.Home,
+                    contentDescription = stringResource(R.string.tab_feed)
+                )
+            },
+            label = { Text(stringResource(R.string.tab_feed)) },
+            colors = navItemColors,
+            modifier = Modifier.testTag("nav_feed")
+        )
+
+        NavigationBarItem(
+            selected = selectedTab == MainTab.DISCOVER,
+            onClick = { onSelectTab(MainTab.DISCOVER) },
+            icon = {
+                Icon(
+                    imageVector = if (selectedTab == MainTab.DISCOVER) Icons.Rounded.Explore else Icons.Outlined.Explore,
+                    contentDescription = stringResource(R.string.tab_discover)
+                )
+            },
+            label = { Text(stringResource(R.string.tab_discover)) },
+            colors = navItemColors,
+            modifier = Modifier.testTag("nav_discover")
+        )
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .padding(vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            FloatingActionButton(
+                onClick = onOpenCreate,
+                containerColor = Color.Transparent,
+                contentColor = Color.White,
+                modifier = Modifier
+                    .width(52.dp)
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Brush.horizontalGradient(listOf(NeonCyan, PulseCoral)))
+                    .testTag("nav_create_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = stringResource(R.string.tab_create),
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
+
+        NavigationBarItem(
+            selected = selectedTab == MainTab.INBOX,
+            onClick = { onSelectTab(MainTab.INBOX) },
+            icon = {
+                Icon(
+                    imageVector = if (selectedTab == MainTab.INBOX) Icons.Rounded.Notifications else Icons.Outlined.Notifications,
+                    contentDescription = stringResource(R.string.tab_inbox)
+                )
+            },
+            label = { Text(stringResource(R.string.tab_inbox)) },
+            colors = navItemColors,
+            modifier = Modifier.testTag("nav_inbox")
+        )
+
+        NavigationBarItem(
+            selected = selectedTab == MainTab.PROFILE,
+            onClick = { onSelectTab(MainTab.PROFILE) },
+            icon = {
+                Icon(
+                    imageVector = if (selectedTab == MainTab.PROFILE) Icons.Rounded.Person else Icons.Outlined.Person,
+                    contentDescription = stringResource(R.string.tab_profile)
+                )
+            },
+            label = { Text(stringResource(R.string.tab_profile)) },
+            colors = navItemColors,
+            modifier = Modifier.testTag("nav_profile")
+        )
+    }
+}
+
+@Composable
+private fun VibeReelNavigationRail(
+    selectedTab: MainTab,
+    onSelectTab: (MainTab) -> Unit,
+    onOpenCreate: () -> Unit
+) {
+    NavigationRail(
+        containerColor = ObsidianSurface,
+        contentColor = Color.White,
+        header = {
+            FloatingActionButton(
+                onClick = onOpenCreate,
+                containerColor = PulseCoral,
+                contentColor = Color.White,
+                modifier = Modifier
+                    .padding(top = 12.dp)
+                    .testTag("rail_create_button")
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.tab_create))
+            }
+        }
+    ) {
+        val railColors = NavigationRailItemDefaults.colors(
+            selectedIconColor = Color.White,
+            selectedTextColor = Color.White,
+            unselectedIconColor = MistGray,
+            unselectedTextColor = MistGray,
+            indicatorColor = PulseCoral.copy(alpha = 0.22f)
+        )
+        NavigationRailItem(
+            selected = selectedTab == MainTab.FEED,
+            onClick = { onSelectTab(MainTab.FEED) },
+            icon = { Icon(Icons.Rounded.Home, contentDescription = stringResource(R.string.tab_feed)) },
+            label = { Text(stringResource(R.string.tab_feed)) },
+            colors = railColors
+        )
+        NavigationRailItem(
+            selected = selectedTab == MainTab.DISCOVER,
+            onClick = { onSelectTab(MainTab.DISCOVER) },
+            icon = { Icon(Icons.Rounded.Explore, contentDescription = stringResource(R.string.tab_discover)) },
+            label = { Text(stringResource(R.string.tab_discover)) },
+            colors = railColors
+        )
+        NavigationRailItem(
+            selected = selectedTab == MainTab.INBOX,
+            onClick = { onSelectTab(MainTab.INBOX) },
+            icon = { Icon(Icons.Rounded.Notifications, contentDescription = stringResource(R.string.tab_inbox)) },
+            label = { Text(stringResource(R.string.tab_inbox)) },
+            colors = railColors
+        )
+        NavigationRailItem(
+            selected = selectedTab == MainTab.PROFILE,
+            onClick = { onSelectTab(MainTab.PROFILE) },
+            icon = { Icon(Icons.Rounded.Person, contentDescription = stringResource(R.string.tab_profile)) },
+            label = { Text(stringResource(R.string.tab_profile)) },
+            colors = railColors
+        )
+    }
+}

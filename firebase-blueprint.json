@@ -1,0 +1,249 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public creator profile for a VibeReel user (no PII such as email/phone).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user."
+        },
+        "handle": {
+          "type": "string",
+          "description": "Unique-style creator handle (2 to 30 chars)."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Creator display name (1 to 50 chars)."
+        },
+        "bio": {
+          "type": "string",
+          "description": "Optional short bio (up to 160 chars)."
+        },
+        "avatarUrl": {
+          "type": "string",
+          "description": "Optional profile avatar URL (up to 500 chars)."
+        },
+        "followersCount": {
+          "type": "integer",
+          "description": "Number of followers."
+        },
+        "followingCount": {
+          "type": "integer",
+          "description": "Number of followed creators."
+        },
+        "totalLikesCount": {
+          "type": "integer",
+          "description": "Total likes received across reels."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "handle",
+        "displayName",
+        "followersCount",
+        "followingCount",
+        "totalLikesCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Reel": {
+      "title": "Reel",
+      "description": "Short-form vertical video post in VibeReel.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Creator UID."
+        },
+        "creatorHandle": {
+          "type": "string",
+          "description": "Creator handle displayed on the reel."
+        },
+        "creatorName": {
+          "type": "string",
+          "description": "Creator display name."
+        },
+        "creatorAvatarUrl": {
+          "type": "string",
+          "description": "Optional avatar URL of the creator."
+        },
+        "videoUrl": {
+          "type": "string",
+          "description": "HTTPS stream URL or app-local video file URI."
+        },
+        "caption": {
+          "type": "string",
+          "description": "Reel caption (up to 300 chars)."
+        },
+        "soundTitle": {
+          "type": "string",
+          "description": "Sound/music track title (up to 100 chars)."
+        },
+        "hashtags": {
+          "type": "array",
+          "description": "Up to 8 hashtags for discovery."
+        },
+        "accentColorHex": {
+          "type": "string",
+          "description": "Visual accent hex color for thumbnail/cover styling."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public", "private"],
+          "description": "Visibility of the reel."
+        },
+        "likesCount": {
+          "type": "integer",
+          "description": "Total likes count."
+        },
+        "commentsCount": {
+          "type": "integer",
+          "description": "Total comments count."
+        },
+        "bookmarksCount": {
+          "type": "integer",
+          "description": "Total bookmarks count."
+        },
+        "sharesCount": {
+          "type": "integer",
+          "description": "Total shares count."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "userId",
+        "creatorHandle",
+        "creatorName",
+        "videoUrl",
+        "caption",
+        "soundTitle",
+        "hashtags",
+        "accentColorHex",
+        "visibility",
+        "likesCount",
+        "commentsCount",
+        "bookmarksCount",
+        "sharesCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReelComment": {
+      "title": "ReelComment",
+      "description": "Comment on a Reel.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Author UID."
+        },
+        "authorHandle": {
+          "type": "string",
+          "description": "Author handle."
+        },
+        "authorAvatarUrl": {
+          "type": "string",
+          "description": "Optional author avatar URL."
+        },
+        "reelVisibility": {
+          "type": "string",
+          "enum": ["public", "private"],
+          "description": "Denormalized visibility from parent reel for flat evaluation."
+        },
+        "text": {
+          "type": "string",
+          "description": "Comment text (1 to 280 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": [
+        "userId",
+        "authorHandle",
+        "reelVisibility",
+        "text",
+        "createdAt"
+      ]
+    },
+    "UserEngagementRef": {
+      "title": "UserEngagementRef",
+      "description": "Reference record for liked reels, saved reels, or followed creators.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner UID."
+        },
+        "targetId": {
+          "type": "string",
+          "description": "Reel ID or Creator ID."
+        },
+        "targetHandle": {
+          "type": "string",
+          "description": "Optional target creator handle."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": [
+        "userId",
+        "targetId",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public creator profiles keyed by UID."
+    },
+    "/users/{userId}/liked_reels/{reelId}": {
+      "schema": { "$ref": "#/entities/UserEngagementRef" },
+      "description": "Reels liked by the user."
+    },
+    "/users/{userId}/saved_reels/{reelId}": {
+      "schema": { "$ref": "#/entities/UserEngagementRef" },
+      "description": "Reels bookmarked by the user."
+    },
+    "/users/{userId}/following/{creatorId}": {
+      "schema": { "$ref": "#/entities/UserEngagementRef" },
+      "description": "Creators followed by the user."
+    },
+    "/reels/{reelId}": {
+      "schema": { "$ref": "#/entities/Reel" },
+      "description": "Short-form video reels."
+    },
+    "/reels/{reelId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/ReelComment" },
+      "description": "Comments belonging to a reel."
+    }
+  }
+}

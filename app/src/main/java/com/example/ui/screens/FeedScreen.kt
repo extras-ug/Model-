@@ -1,0 +1,742 @@
+package com.example.ui.screens
+
+import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.model.FeedMode
+import com.example.data.model.Reel
+import com.example.data.model.UiState
+import com.example.ui.components.ReelVideoPlayer
+import com.example.ui.components.SpinningSoundDisc
+import com.example.ui.components.formatCompactCount
+import com.example.ui.components.parseHexColor
+import com.example.ui.theme.MistGray
+import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.ObsidianBlack
+import com.example.ui.theme.ObsidianElevated
+import com.example.ui.theme.PulseCoral
+import com.example.ui.theme.WarningAmber
+import com.example.ui.viewmodel.creatorFollowKey
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun FeedScreen(
+    reelsState: UiState<List<Reel>>,
+    feedMode: FeedMode,
+    likedReelIds: Set<String>,
+    savedReelIds: Set<String>,
+    followingIds: Set<String>,
+    isMuted: Boolean,
+    initialReelId: String? = null,
+    isOverlayViewer: Boolean = false,
+    onBackOverlay: (() -> Unit)? = null,
+    onSelectFeedMode: (FeedMode) -> Unit,
+    onOpenDiscover: () -> Unit,
+    onToggleMute: () -> Unit,
+    onToggleLike: (Reel, Boolean) -> Unit,
+    onOpenComments: (Reel) -> Unit,
+    onToggleBookmark: (Reel) -> Unit,
+    onToggleFollow: (Reel) -> Unit,
+    onRecordShare: (Reel) -> Unit,
+    onOpenSound: (String) -> Unit,
+    onOpenCreator: (Reel) -> Unit,
+    onTapHashtag: (String) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBlack)
+    ) {
+        when (reelsState) {
+            is UiState.Loading -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = PulseCoral)
+                }
+            }
+
+            is UiState.Error -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = reelsState.message,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyLarge,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+
+            is UiState.Success -> {
+                val allReels = reelsState.data
+                val displayedReels = remember(allReels, feedMode, followingIds, isOverlayViewer) {
+                    if (isOverlayViewer || feedMode == FeedMode.FOR_YOU) {
+                        allReels
+                    } else {
+                        allReels.filter { followingIds.contains(it.creatorFollowKey()) }
+                    }
+                }
+
+                if (displayedReels.isEmpty()) {
+                    FeedEmptyState(
+                        isFollowingEmpty = feedMode == FeedMode.FOLLOWING && !isOverlayViewer,
+                        onSwitchToForYou = { onSelectFeedMode(FeedMode.FOR_YOU) }
+                    )
+                } else {
+                    val startIndex = remember(initialReelId, displayedReels) {
+                        if (initialReelId == null) 0
+                        else displayedReels.indexOfFirst { it.id == initialReelId }.coerceAtLeast(0)
+                    }
+                    val pagerState = rememberPagerState(
+                        initialPage = startIndex,
+                        pageCount = { displayedReels.size }
+                    )
+
+                    VerticalPager(
+                        state = pagerState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("feed_vertical_pager"),
+                        beyondViewportPageCount = 1
+                    ) { page ->
+                        val reel = displayedReels[page]
+                        val isCurrentPage = pagerState.settledPage == page
+                        ReelPageItem(
+                            reel = reel,
+                            isActive = isCurrentPage,
+                            isLiked = likedReelIds.contains(reel.id),
+                            isSaved = savedReelIds.contains(reel.id),
+                            isFollowing = followingIds.contains(reel.creatorFollowKey()),
+                            isMuted = isMuted,
+                            onToggleMute = onToggleMute,
+                            onToggleLike = { onlyIfNotLiked -> onToggleLike(reel, onlyIfNotLiked) },
+                            onOpenComments = { onOpenComments(reel) },
+                            onToggleBookmark = { onToggleBookmark(reel) },
+                            onToggleFollow = { onToggleFollow(reel) },
+                            onRecordShare = { onRecordShare(reel) },
+                            onOpenSound = { onOpenSound(reel.soundTitle) },
+                            onOpenCreator = { onOpenCreator(reel) },
+                            onTapHashtag = onTapHashtag
+                        )
+                    }
+                }
+            }
+        }
+
+        // Top Floating Navigation Overlay
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .align(Alignment.TopCenter),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            if (isOverlayViewer && onBackOverlay != null) {
+                IconButton(
+                    onClick = onBackOverlay,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(ObsidianBlack.copy(alpha = 0.45f))
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = Color.White
+                    )
+                }
+            } else {
+                IconButton(
+                    onClick = onToggleMute,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(ObsidianBlack.copy(alpha = 0.35f))
+                        .testTag("mute_toggle_button")
+                ) {
+                    Icon(
+                        imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                        contentDescription = stringResource(if (isMuted) R.string.action_unmute else R.string.action_mute),
+                        tint = Color.White
+                    )
+                }
+            }
+
+            if (!isOverlayViewer) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FeedModeTab(
+                        label = stringResource(R.string.feed_following),
+                        selected = feedMode == FeedMode.FOLLOWING,
+                        onClick = { onSelectFeedMode(FeedMode.FOLLOWING) },
+                        modifier = Modifier.testTag("feed_tab_following")
+                    )
+                    FeedModeTab(
+                        label = stringResource(R.string.feed_for_you),
+                        selected = feedMode == FeedMode.FOR_YOU,
+                        onClick = { onSelectFeedMode(FeedMode.FOR_YOU) },
+                        modifier = Modifier.testTag("feed_tab_for_you")
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onOpenDiscover,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(ObsidianBlack.copy(alpha = 0.35f))
+                    .testTag("feed_search_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = stringResource(R.string.tab_discover),
+                    tint = Color.White
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeedModeTab(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) Color.White else Color.White.copy(alpha = 0.65f)
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .width(if (selected) 26.dp else 0.dp)
+                .height(3.dp)
+                .clip(CircleShape)
+                .background(if (selected) PulseCoral else Color.Transparent)
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReelPageItem(
+    reel: Reel,
+    isActive: Boolean,
+    isLiked: Boolean,
+    isSaved: Boolean,
+    isFollowing: Boolean,
+    isMuted: Boolean,
+    onToggleMute: () -> Unit,
+    onToggleLike: (Boolean) -> Unit,
+    onOpenComments: () -> Unit,
+    onToggleBookmark: () -> Unit,
+    onToggleFollow: () -> Unit,
+    onRecordShare: () -> Unit,
+    onOpenSound: () -> Unit,
+    onOpenCreator: () -> Unit,
+    onTapHashtag: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val accent = parseHexColor(reel.accentColorHex)
+    var isPausedByUser by remember(reel.id) { mutableStateOf(false) }
+    var progress by remember(reel.id) { mutableFloatStateOf(0f) }
+    var captionExpanded by remember(reel.id) { mutableStateOf(false) }
+
+    // Double-tap heart burst state
+    var heartTapOffset by remember { mutableStateOf<Offset?>(null) }
+    var heartBurstCounter by remember { mutableStateOf(0) }
+    val heartScale = remember { Animatable(0f) }
+    val heartAlpha = remember { Animatable(0f) }
+
+    LaunchedEffect(heartBurstCounter) {
+        if (heartBurstCounter > 0) {
+            heartScale.snapTo(0.4f)
+            heartAlpha.snapTo(1f)
+            heartScale.animateTo(1.25f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
+            heartAlpha.animateTo(0f, tween(380))
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val density = LocalDensity.current
+
+        ReelVideoPlayer(
+            videoUrl = reel.videoUrl,
+            isActive = isActive,
+            isPausedByUser = isPausedByUser,
+            isMuted = isMuted,
+            accentColor = accent,
+            onProgressChanged = { progress = it },
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(reel.id) {
+                    detectTapGestures(
+                        onTap = { isPausedByUser = !isPausedByUser },
+                        onDoubleTap = { offset ->
+                            heartTapOffset = offset
+                            heartBurstCounter++
+                            onToggleLike(true)
+                        }
+                    )
+                }
+        )
+
+        // Readability gradient scrim at top & bottom
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to ObsidianBlack.copy(alpha = 0.55f),
+                        0.18f to Color.Transparent,
+                        0.60f to Color.Transparent,
+                        1.0f to ObsidianBlack.copy(alpha = 0.88f)
+                    )
+                )
+        )
+
+        // Play/Pause center badge
+        AnimatedVisibility(
+            visible = isPausedByUser,
+            enter = fadeIn() + scaleIn(initialScale = 0.8f),
+            exit = fadeOut() + scaleOut(targetScale = 0.8f),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(CircleShape)
+                    .background(ObsidianBlack.copy(alpha = 0.55f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isPausedByUser) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                    contentDescription = "Paused",
+                    tint = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.size(42.dp)
+                )
+            }
+        }
+
+        // Double-tap burst heart at tap location
+        val tapPos = heartTapOffset
+        if (tapPos != null && heartAlpha.value > 0.01f) {
+            val iconSizePx = with(density) { 96.dp.toPx() }
+            Icon(
+                imageVector = Icons.Rounded.Favorite,
+                contentDescription = null,
+                tint = PulseCoral,
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            (tapPos.x - iconSizePx / 2f).roundToInt(),
+                            (tapPos.y - iconSizePx / 2f).roundToInt()
+                        )
+                    }
+                    .size(96.dp)
+                    .scale(heartScale.value)
+                    .alpha(heartAlpha.value)
+            )
+        }
+
+        // Right Floating Action Rail
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 12.dp, bottom = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Creator Avatar + Follow Pill
+            Box(
+                modifier = Modifier
+                    .padding(bottom = 8.dp)
+                    .clickable(onClick = onOpenCreator),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(50.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(accent, NeonCyan)))
+                        .border(2.dp, Color.White, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val initial = reel.creatorName.firstOrNull()?.uppercaseChar() ?: 'V'
+                    Text(
+                        text = initial.toString(),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = if (isFollowing) ObsidianElevated else PulseCoral,
+                    modifier = Modifier
+                        .offset(y = 10.dp)
+                        .size(24.dp)
+                        .clickable(onClick = onToggleFollow)
+                        .testTag("reel_follow_badge_${reel.id}")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isFollowing) Icons.Rounded.Check else Icons.Rounded.Add,
+                            contentDescription = stringResource(if (isFollowing) R.string.action_following else R.string.action_follow),
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+
+            val likeScale by animateFloatAsState(
+                targetValue = if (isLiked) 1.18f else 1f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                label = "like_scale"
+            )
+
+            ReelActionIcon(
+                icon = if (isLiked) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                tint = if (isLiked) PulseCoral else Color.White,
+                countText = formatCompactCount(reel.likesCount),
+                contentDescription = stringResource(R.string.action_like),
+                iconScale = likeScale,
+                onClick = { onToggleLike(false) },
+                modifier = Modifier.testTag("reel_like_button_${reel.id}")
+            )
+
+            ReelActionIcon(
+                icon = Icons.Outlined.ChatBubbleOutline,
+                tint = Color.White,
+                countText = formatCompactCount(reel.commentsCount),
+                contentDescription = stringResource(R.string.action_comment),
+                onClick = onOpenComments,
+                modifier = Modifier.testTag("reel_comment_button_${reel.id}")
+            )
+
+            ReelActionIcon(
+                icon = if (isSaved) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
+                tint = if (isSaved) WarningAmber else Color.White,
+                countText = formatCompactCount(reel.bookmarksCount),
+                contentDescription = stringResource(R.string.action_bookmark),
+                onClick = onToggleBookmark,
+                modifier = Modifier.testTag("reel_bookmark_button_${reel.id}")
+            )
+
+            ReelActionIcon(
+                icon = Icons.Rounded.Share,
+                tint = Color.White,
+                countText = formatCompactCount(reel.sharesCount),
+                contentDescription = stringResource(R.string.action_share),
+                onClick = {
+                    onRecordShare()
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(
+                            Intent.EXTRA_TEXT,
+                            "Watch ${reel.creatorHandle}'s reel on VibeReel: ${reel.caption}"
+                        )
+                    }
+                    context.startActivity(Intent.createChooser(shareIntent, "Share Reel"))
+                },
+                modifier = Modifier.testTag("reel_share_button_${reel.id}")
+            )
+
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable(onClick = onOpenSound)
+                    .testTag("reel_sound_disc_${reel.id}")
+            ) {
+                SpinningSoundDisc(
+                    isSpinning = isActive && !isPausedByUser,
+                    accentColor = accent
+                )
+            }
+        }
+
+        // Bottom-Left Metadata Overlay
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth(0.76f)
+                .padding(start = 16.dp, bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.clickable(onClick = onOpenCreator)
+            ) {
+                Text(
+                    text = reel.creatorHandle,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                if (isFollowing) {
+                    Surface(
+                        color = Color.White.copy(alpha = 0.18f),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_following),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+
+            if (reel.caption.isNotBlank()) {
+                Text(
+                    text = reel.caption,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.94f),
+                    maxLines = if (captionExpanded) 5 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable { captionExpanded = !captionExpanded }
+                )
+            }
+
+            if (reel.hashtags.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    reel.hashtags.take(4).forEach { tag ->
+                        Text(
+                            text = tag,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = NeonCyan,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { onTapHashtag(tag) }
+                                .padding(vertical = 2.dp, horizontal = 2.dp)
+                        )
+                    }
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(ObsidianBlack.copy(alpha = 0.42f))
+                    .clickable(onClick = onOpenSound)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = NeonCyan,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = reel.soundTitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        // Sleek bottom progress bar
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.5.dp)
+                .align(Alignment.BottomCenter),
+            color = PulseCoral,
+            trackColor = Color.White.copy(alpha = 0.2f)
+        )
+    }
+}
+
+@Composable
+private fun ReelActionIcon(
+    icon: ImageVector,
+    tint: Color,
+    countText: String,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    iconScale: Float = 1f
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clickable(onClick = onClick)
+            .padding(vertical = 2.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier
+                .size(32.dp)
+                .scale(iconScale)
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = countText,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun FeedEmptyState(
+    isFollowingEmpty: Boolean,
+    onSwitchToForYou: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.img_empty_reels_1796826358507),
+            contentDescription = null,
+            modifier = Modifier
+                .size(180.dp)
+                .clip(RoundedCornerShape(24.dp))
+        )
+        Spacer(modifier = Modifier.height(20.dp))
+        Text(
+            text = stringResource(
+                if (isFollowingEmpty) R.string.feed_empty_following else R.string.feed_empty_all
+            ),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MistGray,
+            textAlign = TextAlign.Center
+        )
+        if (isFollowingEmpty) {
+            Spacer(modifier = Modifier.height(16.dp))
+            Button(
+                onClick = onSwitchToForYou,
+                colors = ButtonDefaults.buttonColors(containerColor = PulseCoral)
+            ) {
+                Text(stringResource(R.string.feed_explore_cta))
+            }
+        }
+    }
+}

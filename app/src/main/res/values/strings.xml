@@ -1,0 +1,66 @@
+<resources>
+    <string name="app_name">VibeReel</string>
+    <string name="auth_brand_title">VibeReel</string>
+    <string name="auth_headline">Create, loop, and feel the beat.</string>
+    <string name="auth_subheadline">Sign in to watch full-screen reels, save your favorite sounds, and share your own clips.</string>
+    <string name="auth_sign_in_google">Continue with Google</string>
+    <string name="auth_signing_in">Connecting…</string>
+
+    <string name="tab_feed">Home</string>
+    <string name="tab_discover">Discover</string>
+    <string name="tab_create">Create</string>
+    <string name="tab_inbox">Activity</string>
+    <string name="tab_profile">Profile</string>
+
+    <string name="feed_following">Following</string>
+    <string name="feed_for_you">For You</string>
+    <string name="feed_empty_following">Follow creators in For You or Discover to fill your Following feed.</string>
+    <string name="feed_empty_all">No reels here yet. Tap Create to post the first clip.</string>
+    <string name="feed_explore_cta">Explore For You</string>
+
+    <string name="action_like">Like</string>
+    <string name="action_comment">Comments</string>
+    <string name="action_bookmark">Save</string>
+    <string name="action_share">Share</string>
+    <string name="action_follow">Follow</string>
+    <string name="action_following">Following</string>
+    <string name="action_mute">Mute</string>
+    <string name="action_unmute">Unmute</string>
+
+    <string name="comments_title">Comments</string>
+    <string name="comments_placeholder">Add a comment…</string>
+    <string name="comments_empty">Be the first to drop a comment.</string>
+    <string name="comments_send">Post</string>
+
+    <string name="discover_search_hint">Search reels, creators, sounds, #tags</string>
+    <string name="discover_trending_sounds">Trending Sounds</string>
+    <string name="discover_explore_reels">Explore Reels</string>
+
+    <string name="create_title">New Reel</string>
+    <string name="create_pick_video">Pick Video from Device</string>
+    <string name="create_use_sample">Or Choose a Studio Clip</string>
+    <string name="create_caption_label">Caption</string>
+    <string name="create_caption_hint">Write a punchy caption…</string>
+    <string name="create_sound_label">Sound Track</string>
+    <string name="create_hashtags_label">Hashtags</string>
+    <string name="create_visibility_public">Public</string>
+    <string name="create_visibility_private">Private</string>
+    <string name="create_publish">Post Reel</string>
+    <string name="create_publishing">Posting…</string>
+
+    <string name="inbox_title">Activity</string>
+    <string name="inbox_empty">Your likes, saves, and followed creators will appear here.</string>
+
+    <string name="profile_edit">Edit Profile</string>
+    <string name="profile_sign_out">Sign Out</string>
+    <string name="profile_tab_videos">Videos</string>
+    <string name="profile_tab_liked">Liked</string>
+    <string name="profile_tab_saved">Saved</string>
+    <string name="profile_empty_videos">Share your first short clip with the community.</string>
+    <string name="profile_empty_liked">Double-tap any reel you love to save it here.</string>
+    <string name="profile_empty_saved">Bookmark reels to rewatch them anytime.</string>
+    <string name="edit_profile_title">Edit Creator Profile</string>
+    <string name="save_changes">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="delete">Delete</string>
+</resources>
