@@ -60,22 +60,35 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Restore google-services.json from secret if needed
+      - name: Prepare google-services.json
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            echo "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          if [ ! -f app/google-services.json ]; then
+            if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+              echo "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            elif [ -f google-services.json ]; then
+              cp google-services.json app/google-services.json
+            else
+              CANDIDATE=$(ls -1 google-services*.json app/google-services*.json 2>/dev/null | head -n 1 || true)
+              if [ -n "$CANDIDATE" ]; then
+                cp "$CANDIDATE" app/google-services.json
+              fi
+            fi
+          fi
+          if [ ! -f app/google-services.json ]; then
+            echo "::error::Missing app/google-services.json. Upload it to app/google-services.json in your repo or set the GOOGLE_SERVICES_JSON GitHub Actions secret."
+            exit 1
           fi
 
       - name: Make gradlew executable
         run: chmod +x gradlew
 
       - name: Run unit tests
-        run: ./gradlew :app:testDebugUnitTest
+        run: ./gradlew :app:testDebugUnitTest --no-build-cache
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug
+        run: ./gradlew :app:assembleDebug --no-build-cache
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
@@ -116,12 +129,21 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Restore google-services.json from secret if needed
+      - name: Prepare google-services.json
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            echo "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          if [ ! -f app/google-services.json ]; then
+            if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+              echo "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            elif [ -f google-services.json ]; then
+              cp google-services.json app/google-services.json
+            else
+              CANDIDATE=$(ls -1 google-services*.json app/google-services*.json 2>/dev/null | head -n 1 || true)
+              if [ -n "$CANDIDATE" ]; then
+                cp "$CANDIDATE" app/google-services.json
+              fi
+            fi
           fi
 
       - name: Check release signing secrets
@@ -147,7 +169,7 @@ jobs:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease :app:bundleRelease
+        run: ./gradlew :app:assembleRelease :app:bundleRelease --no-build-cache
 
       - name: Upload Release Artifacts
         if: steps.signing.outputs.enabled == 'true'
