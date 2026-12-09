@@ -1,15 +1,7 @@
 package com.example.data.model
 
-import androidx.annotation.Keep
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
-import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.ServerTimestamp
-
-@Keep
-@IgnoreExtraProperties
 data class UserProfile(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val handle: String = "",
     val displayName: String = "",
@@ -18,14 +10,12 @@ data class UserProfile(
     val followersCount: Long = 0L,
     val followingCount: Long = 0L,
     val totalLikesCount: Long = 0L,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
 )
 
-@Keep
-@IgnoreExtraProperties
 data class Reel(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val creatorHandle: String = "",
     val creatorName: String = "",
@@ -40,30 +30,18 @@ data class Reel(
     val commentsCount: Long = 0L,
     val bookmarksCount: Long = 0L,
     val sharesCount: Long = 0L,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
 )
 
-@Keep
-@IgnoreExtraProperties
 data class ReelComment(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val authorHandle: String = "",
     val authorAvatarUrl: String? = null,
     val reelVisibility: String = "public",
     val text: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null
-)
-
-@Keep
-@IgnoreExtraProperties
-data class UserEngagementRef(
-    @DocumentId val id: String = "",
-    val userId: String = "",
-    val targetId: String = "",
-    val targetHandle: String? = null,
-    @ServerTimestamp val createdAt: Timestamp? = null
+    val createdAt: Long = 0L
 )
 
 sealed interface UiState<out T> {

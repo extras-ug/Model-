@@ -2,118 +2,149 @@ package com.example.data.repository
 
 import android.content.Context
 import android.net.Uri
-import com.example.R
-import com.example.data.firebase.OperationType
-import com.example.data.firebase.handleFirestoreError
+import com.example.data.local.AppDatabase
+import com.example.data.local.FollowingCreatorEntity
+import com.example.data.local.ReelCommentEntity
+import com.example.data.local.ReelEntity
+import com.example.data.local.UserProfileEntity
+import com.example.data.local.VibeReelDao
 import com.example.data.model.Reel
 import com.example.data.model.ReelComment
 import com.example.data.model.UserProfile
 import com.example.data.model.VibeReelCatalog
-import com.google.firebase.Firebase
-import com.google.firebase.Timestamp
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 
 class VibeReelRepository(
-    private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val dao: VibeReelDao
 ) {
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        AppDatabase.getInstance(context).vibeReelDao()
     )
 
-    private fun requireUserId(): String {
-        return auth.currentUser?.uid
-            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
-    }
+    fun observeUserProfile(userId: String = LOCAL_USER_ID): Flow<UserProfile?> =
+        dao.observeUserProfile(userId).map { it?.toDomain() }
 
-    fun observeUserProfile(userId: String): Flow<UserProfile?> = flow {
-        val uid = requireUserId()
-        require(userId.isNotBlank()) { "User ID must not be blank" }
-        val docRef = db.collection("users").document(userId)
-        emitAll(
-            docRef.snapshots()
-                .map { snapshot ->
-                    snapshot.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                }
-                .catch { error ->
-                    handleFlowError(error, OperationType.GET, docRef.path, uid)
-                    throw error
-                }
-        )
-    }
+    fun observePublicReels(): Flow<List<Reel>> =
+        dao.observePublicReels().map { entities -> entities.map { it.toDomain() } }
 
-    suspend fun getCreatorProfile(userId: String): Result<UserProfile?> {
-        val path = "users/$userId"
+    fun observeMyReels(userId: String = LOCAL_USER_ID): Flow<List<Reel>> =
+        dao.observeMyReels(userId).map { entities -> entities.map { it.toDomain() } }
+
+    fun observeLikedReelIds(): Flow<Set<String>> =
+        dao.observeLikedReelIds().map { it.toSet() }
+
+    fun observeSavedReelIds(): Flow<Set<String>> =
+        dao.observeSavedReelIds().map { it.toSet() }
+
+    fun observeFollowingIds(): Flow<Set<String>> =
+        dao.observeFollowingIds().map { it.toSet() }
+
+    fun observeComments(reelId: String): Flow<List<ReelComment>> =
+        dao.observeComments(reelId).map { entities -> entities.map { it.toDomain() } }
+
+    suspend fun ensureInitialData(): Result<Unit> {
         return try {
-            requireUserId()
-            require(userId.isNotBlank()) { "Creator ID must not be blank" }
-            val snapshot = db.collection("users").document(userId).get().await()
-            val profile = snapshot.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            Result.success(profile)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.GET, path)
-            Result.failure(e)
-        }
-    }
+            val now = System.currentTimeMillis()
+            if (dao.countUserProfile(LOCAL_USER_ID) == 0) {
+                dao.upsertUserProfile(
+                    UserProfileEntity(
+                        userId = LOCAL_USER_ID,
+                        handle = "@vibe_creator",
+                        displayName = "Vibe Creator",
+                        bio = "Creating short loops on VibeReel",
+                        avatarUrl = null,
+                        followersCount = 0L,
+                        followingCount = 0L,
+                        totalLikesCount = 0L,
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                )
+            }
 
-    suspend fun ensureUserProfile(user: FirebaseUser): Result<Unit> {
-        val uid = user.uid
-        val path = "users/$uid"
-        return try {
-            val activeUid = requireUserId()
-            check(activeUid == uid) { "Signed-in user mismatch" }
-            val docRef = db.collection("users").document(uid)
-            val existing = docRef.get().await()
-            if (!existing.exists()) {
-                val rawName = user.displayName?.trim().takeUnless { it.isNullOrBlank() } ?: "Creator"
-                val safeName = rawName.take(50)
-                val baseHandle = rawName.lowercase()
-                    .replace(Regex("[^a-z0-9_]"), "")
-                    .ifBlank { "creator" }
-                    .take(20)
-                val handle = "@$baseHandle"
-                val avatar = user.photoUrl?.toString()?.take(500)
-                val payload = mapOf(
-                    "userId" to uid,
-                    "handle" to handle,
-                    "displayName" to safeName,
-                    "bio" to "Creating short loops on VibeReel",
-                    "avatarUrl" to avatar,
-                    "followersCount" to 0L,
-                    "followingCount" to 0L,
-                    "totalLikesCount" to 0L,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                ).filterValues { it != null } as Map<String, Any>
-                docRef.set(payload).await()
+            if (dao.countReels() == 0) {
+                val starterCreators = listOf(
+                    Triple("@kairo_lens", "Kairo V.", "#FF2D55"),
+                    Triple("@nova_moves", "Nova Chen", "#00F0FF"),
+                    Triple("@mira_audio", "Mira Studio", "#8B5CF6"),
+                    Triple("@zane_cuts", "Zane Ortiz", "#10B981"),
+                    Triple("@echo_frames", "Echo Motion", "#F59E0B"),
+                    Triple("@lumen_clips", "Lumen Visuals", "#FF2D55")
+                )
+                val starterVideos = listOf(
+                    Triple(
+                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
+                        "Chasing neon reflections after midnight. Shot handheld at 60fps #cinematography #vibe",
+                        VibeReelCatalog.sounds[0].title
+                    ),
+                    Triple(
+                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
+                        "Packing light and catching the last train out of the city #travel #edit",
+                        VibeReelCatalog.sounds[1].title
+                    ),
+                    Triple(
+                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
+                        "Timing every jump cut to the snare hit is pure therapy #music #vibe",
+                        VibeReelCatalog.sounds[3].title
+                    ),
+                    Triple(
+                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoy.mp4",
+                        "Sunday studio ritual: warm light, lo-fi chords, zero rush #lifestyle #music",
+                        VibeReelCatalog.sounds[2].title
+                    ),
+                    Triple(
+                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerMeltdowns.mp4",
+                        "Testing macro focus pulls on our portable rig #tech #cinematography",
+                        VibeReelCatalog.sounds[0].title
+                    ),
+                    Triple(
+                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/WeAreGoingOnBullrun.mp4",
+                        "Coastline speed ramp from golden hour into twilight #travel #edit",
+                        VibeReelCatalog.sounds[1].title
+                    )
+                )
+
+                val starterEntities = starterVideos.mapIndexed { idx, videoTriple ->
+                    val creator = starterCreators[idx]
+                    val tags = Regex("#[a-zA-Z0-9_]+")
+                        .findAll(videoTriple.second)
+                        .map { it.value.lowercase() }
+                        .distinct()
+                        .take(8)
+                        .toList()
+                    val timestamp = now - (idx * 60_000L)
+                    ReelEntity(
+                        id = "starter_reel_${idx + 1}",
+                        userId = "starter_creator_${idx + 1}",
+                        creatorHandle = creator.first,
+                        creatorName = creator.second,
+                        creatorAvatarUrl = null,
+                        videoUrl = videoTriple.first,
+                        caption = videoTriple.second,
+                        soundTitle = videoTriple.third,
+                        hashtagsSerialized = tags.joinToString("|"),
+                        accentColorHex = creator.third,
+                        visibility = "public",
+                        likesCount = (120L - idx * 14L).coerceAtLeast(12L),
+                        commentsCount = 0L,
+                        bookmarksCount = (24L - idx * 3L).coerceAtLeast(3L),
+                        sharesCount = (8L - idx).coerceAtLeast(1L),
+                        createdAt = timestamp,
+                        updatedAt = timestamp
+                    )
+                }
+                dao.insertReels(starterEntities)
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
             Result.failure(e)
         }
     }
@@ -124,10 +155,7 @@ class VibeReelRepository(
         handle: String,
         bio: String
     ): Result<Unit> {
-        val path = "users/$userId"
         return try {
-            val uid = requireUserId()
-            check(uid == userId) { "Cannot edit another user's profile" }
             val cleanName = displayName.trim().take(50)
             require(cleanName.isNotEmpty()) { "Display name cannot be empty" }
             val formattedHandle = handle.trim().let {
@@ -136,213 +164,17 @@ class VibeReelRepository(
             require(formattedHandle.length >= 2) { "Handle must be at least 2 characters" }
             val cleanBio = bio.trim().take(160)
 
-            db.collection("users").document(uid).update(
-                mapOf(
-                    "displayName" to cleanName,
-                    "handle" to formattedHandle,
-                    "bio" to cleanBio,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            dao.updateUserProfile(
+                userId = userId,
+                displayName = cleanName,
+                handle = formattedHandle,
+                bio = cleanBio,
+                updatedAt = System.currentTimeMillis()
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
-            Result.failure(e)
-        }
-    }
-
-    fun observePublicReels(): Flow<List<Reel>> = flow {
-        val uid = requireUserId()
-        val path = "reels"
-        emitAll(
-            db.collection(path)
-                .whereEqualTo("visibility", "public")
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(Reel::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
-                }
-                .catch { error ->
-                    handleFlowError(error, OperationType.LIST, path, uid)
-                    throw error
-                }
-        )
-    }
-
-    fun observeMyReels(userId: String): Flow<List<Reel>> = flow {
-        val uid = requireUserId()
-        check(uid == userId) { "User mismatch" }
-        val path = "reels"
-        emitAll(
-            db.collection(path)
-                .whereEqualTo("userId", uid)
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(Reel::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
-                }
-                .catch { error ->
-                    handleFlowError(error, OperationType.LIST, path, uid)
-                    throw error
-                }
-        )
-    }
-
-    fun observeLikedReelIds(userId: String): Flow<Set<String>> = flow {
-        val uid = requireUserId()
-        check(uid == userId) { "User mismatch" }
-        val path = "users/$uid/liked_reels"
-        emitAll(
-            db.collection("users").document(uid).collection("liked_reels")
-                .snapshots()
-                .map { snapshot -> snapshot.documents.map { it.id }.toSet() }
-                .catch { error ->
-                    handleFlowError(error, OperationType.LIST, path, uid)
-                    throw error
-                }
-        )
-    }
-
-    fun observeSavedReelIds(userId: String): Flow<Set<String>> = flow {
-        val uid = requireUserId()
-        check(uid == userId) { "User mismatch" }
-        val path = "users/$uid/saved_reels"
-        emitAll(
-            db.collection("users").document(uid).collection("saved_reels")
-                .snapshots()
-                .map { snapshot -> snapshot.documents.map { it.id }.toSet() }
-                .catch { error ->
-                    handleFlowError(error, OperationType.LIST, path, uid)
-                    throw error
-                }
-        )
-    }
-
-    fun observeFollowingIds(userId: String): Flow<Set<String>> = flow {
-        val uid = requireUserId()
-        check(uid == userId) { "User mismatch" }
-        val path = "users/$uid/following"
-        emitAll(
-            db.collection("users").document(uid).collection("following")
-                .snapshots()
-                .map { snapshot -> snapshot.documents.map { it.id }.toSet() }
-                .catch { error ->
-                    handleFlowError(error, OperationType.LIST, path, uid)
-                    throw error
-                }
-        )
-    }
-
-    fun observeComments(reelId: String): Flow<List<ReelComment>> = flow {
-        val uid = requireUserId()
-        require(reelId.isNotBlank()) { "Reel ID cannot be blank" }
-        val path = "reels/$reelId/comments"
-        emitAll(
-            db.collection("reels").document(reelId).collection("comments")
-                .whereEqualTo("reelVisibility", "public")
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(ReelComment::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
-                }
-                .catch { error ->
-                    handleFlowError(error, OperationType.LIST, path, uid)
-                    throw error
-                }
-        )
-    }
-
-    suspend fun seedStarterReelsIfEmpty(user: FirebaseUser): Result<Unit> {
-        val path = "reels"
-        return try {
-            val uid = requireUserId()
-            val existing = db.collection("reels")
-                .whereEqualTo("visibility", "public")
-                .limit(1)
-                .get()
-                .await()
-            if (!existing.isEmpty) {
-                return Result.success(Unit)
-            }
-
-            val starterCreators = listOf(
-                Triple("@kairo_lens", "Kairo V.", "#FF2D55"),
-                Triple("@nova_moves", "Nova Chen", "#00F0FF"),
-                Triple("@mira_audio", "Mira Studio", "#8B5CF6"),
-                Triple("@zane_cuts", "Zane Ortiz", "#10B981"),
-                Triple("@echo_frames", "Echo Motion", "#F59E0B"),
-                Triple("@lumen_clips", "Lumen Visuals", "#FF2D55")
-            )
-            val starterVideos = listOf(
-                Triple(
-                    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
-                    "Chasing neon reflections after midnight. Shot handheld at 60fps #cinematography #vibe",
-                    VibeReelCatalog.sounds[0].title
-                ),
-                Triple(
-                    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
-                    "Packing light and catching the last train out of the city #travel #edit",
-                    VibeReelCatalog.sounds[1].title
-                ),
-                Triple(
-                    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
-                    "Timing every jump cut to the snare hit is pure therapy #music #vibe",
-                    VibeReelCatalog.sounds[3].title
-                ),
-                Triple(
-                    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoy.mp4",
-                    "Sunday studio ritual: warm light, lo-fi chords, zero rush #lifestyle #music",
-                    VibeReelCatalog.sounds[2].title
-                ),
-                Triple(
-                    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerMeltdowns.mp4",
-                    "Testing macro focus pulls on our portable rig #tech #cinematography",
-                    VibeReelCatalog.sounds[0].title
-                ),
-                Triple(
-                    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/WeAreGoingOnBullrun.mp4",
-                    "Coastline speed ramp from golden hour into twilight #travel #edit",
-                    VibeReelCatalog.sounds[1].title
-                )
-            )
-
-            val batch = db.batch()
-            starterVideos.forEachIndexed { idx, videoTriple ->
-                val creator = starterCreators[idx]
-                val docRef = db.collection("reels").document("starter_reel_${idx + 1}")
-                val tags = Regex("#[a-zA-Z0-9_]+")
-                    .findAll(videoTriple.second)
-                    .map { it.value.lowercase() }
-                    .distinct()
-                    .take(8)
-                    .toList()
-                val payload = mapOf(
-                    "userId" to uid,
-                    "creatorHandle" to creator.first,
-                    "creatorName" to creator.second,
-                    "videoUrl" to videoTriple.first,
-                    "caption" to videoTriple.second,
-                    "soundTitle" to videoTriple.third,
-                    "hashtags" to tags,
-                    "accentColorHex" to creator.third,
-                    "visibility" to "public",
-                    "likesCount" to 0L,
-                    "commentsCount" to 0L,
-                    "bookmarksCount" to 0L,
-                    "sharesCount" to 0L,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                batch.set(docRef, payload)
-            }
-            batch.commit().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }
@@ -356,9 +188,7 @@ class VibeReelRepository(
         visibility: String,
         profile: UserProfile?
     ): Result<String> {
-        var path = "reels"
         return try {
-            val uid = requireUserId()
             val cleanUrl = videoUrl.trim().take(1000)
             require(cleanUrl.isNotEmpty()) { "Please choose a video first." }
             val cleanCaption = caption.trim().take(300)
@@ -372,145 +202,72 @@ class VibeReelRepository(
                 .distinct()
                 .take(8)
             val safeVisibility = if (visibility == "private") "private" else "public"
-            val handle = profile?.handle?.takeIf { it.length >= 2 } ?: "@creator"
-            val name = profile?.displayName?.takeIf { it.isNotBlank() } ?: "Creator"
+            val handle = profile?.handle?.takeIf { it.length >= 2 } ?: "@vibe_creator"
+            val name = profile?.displayName?.takeIf { it.isNotBlank() } ?: "Vibe Creator"
+            val reelId = "reel_${UUID.randomUUID()}"
+            val now = System.currentTimeMillis()
 
-            val docRef = db.collection("reels").document()
-            path = docRef.path
-            val payload = mapOf(
-                "userId" to uid,
-                "creatorHandle" to handle.take(32),
-                "creatorName" to name.take(50),
-                "creatorAvatarUrl" to profile?.avatarUrl?.take(500),
-                "videoUrl" to cleanUrl,
-                "caption" to cleanCaption,
-                "soundTitle" to cleanSound,
-                "hashtags" to cleanTags,
-                "accentColorHex" to accentColorHex.take(16),
-                "visibility" to safeVisibility,
-                "likesCount" to 0L,
-                "commentsCount" to 0L,
-                "bookmarksCount" to 0L,
-                "sharesCount" to 0L,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            ).filterValues { it != null } as Map<String, Any>
-
-            docRef.set(payload).await()
-            Result.success(docRef.id)
+            dao.insertReel(
+                ReelEntity(
+                    id = reelId,
+                    userId = LOCAL_USER_ID,
+                    creatorHandle = handle.take(32),
+                    creatorName = name.take(50),
+                    creatorAvatarUrl = profile?.avatarUrl?.take(500),
+                    videoUrl = cleanUrl,
+                    caption = cleanCaption,
+                    soundTitle = cleanSound,
+                    hashtagsSerialized = cleanTags.joinToString("|"),
+                    accentColorHex = accentColorHex.take(16),
+                    visibility = safeVisibility,
+                    likesCount = 0L,
+                    commentsCount = 0L,
+                    bookmarksCount = 0L,
+                    sharesCount = 0L,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+            Result.success(reelId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
             Result.failure(e)
         }
     }
 
     suspend fun deleteReel(reelId: String): Result<Unit> {
-        val path = "reels/$reelId"
         return try {
-            requireUserId()
             require(reelId.isNotBlank()) { "Reel ID cannot be blank" }
-            db.collection("reels").document(reelId).delete().await()
+            dao.deleteReelCascade(reelId)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }
 
     suspend fun toggleLike(reel: Reel, currentlyLiked: Boolean): Result<Unit> {
-        val path = "reels/${reel.id}"
         return try {
-            val uid = requireUserId()
             require(reel.id.isNotBlank()) { "Reel ID cannot be blank" }
-            val batch = db.batch()
-            val likeRef = db.collection("users").document(uid)
-                .collection("liked_reels").document(reel.id)
-            val reelRef = db.collection("reels").document(reel.id)
-
-            if (currentlyLiked) {
-                batch.delete(likeRef)
-                if (reel.likesCount > 0L) {
-                    batch.update(
-                        reelRef,
-                        mapOf(
-                            "likesCount" to FieldValue.increment(-1L),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
-            } else {
-                val payload = mapOf(
-                    "userId" to uid,
-                    "targetId" to reel.id,
-                    "targetHandle" to reel.creatorHandle.take(32),
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-                batch.set(likeRef, payload)
-                batch.update(
-                    reelRef,
-                    mapOf(
-                        "likesCount" to FieldValue.increment(1L),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-            }
-            batch.commit().await()
+            dao.toggleLike(reel.id, currentlyLiked, System.currentTimeMillis())
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }
 
     suspend fun toggleBookmark(reel: Reel, currentlySaved: Boolean): Result<Unit> {
-        val path = "reels/${reel.id}"
         return try {
-            val uid = requireUserId()
             require(reel.id.isNotBlank()) { "Reel ID cannot be blank" }
-            val batch = db.batch()
-            val saveRef = db.collection("users").document(uid)
-                .collection("saved_reels").document(reel.id)
-            val reelRef = db.collection("reels").document(reel.id)
-
-            if (currentlySaved) {
-                batch.delete(saveRef)
-                if (reel.bookmarksCount > 0L) {
-                    batch.update(
-                        reelRef,
-                        mapOf(
-                            "bookmarksCount" to FieldValue.increment(-1L),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
-            } else {
-                val payload = mapOf(
-                    "userId" to uid,
-                    "targetId" to reel.id,
-                    "targetHandle" to reel.creatorHandle.take(32),
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-                batch.set(saveRef, payload)
-                batch.update(
-                    reelRef,
-                    mapOf(
-                        "bookmarksCount" to FieldValue.increment(1L),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-            }
-            batch.commit().await()
+            dao.toggleBookmark(reel.id, currentlySaved, System.currentTimeMillis())
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }
@@ -520,32 +277,24 @@ class VibeReelRepository(
         creatorHandle: String,
         currentlyFollowing: Boolean
     ): Result<Unit> {
-        val safeTargetKey = targetKey.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
-        val path = "users/${auth.currentUser?.uid ?: "unauth"}/following/$safeTargetKey"
         return try {
-            val uid = requireUserId()
+            val safeTargetKey = targetKey.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
             require(safeTargetKey.isNotBlank()) { "Target creator key must not be blank" }
-            val batch = db.batch()
-            val followRef = db.collection("users").document(uid)
-                .collection("following").document(safeTargetKey)
-
             if (currentlyFollowing) {
-                batch.delete(followRef)
+                dao.deleteFollowing(safeTargetKey)
             } else {
-                val payload = mapOf(
-                    "userId" to uid,
-                    "targetId" to safeTargetKey,
-                    "targetHandle" to creatorHandle.take(32),
-                    "createdAt" to FieldValue.serverTimestamp()
+                dao.insertFollowing(
+                    FollowingCreatorEntity(
+                        targetKey = safeTargetKey,
+                        targetHandle = creatorHandle.take(32),
+                        createdAt = System.currentTimeMillis()
+                    )
                 )
-                batch.set(followRef, payload)
             }
-            batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }
@@ -555,92 +304,54 @@ class VibeReelRepository(
         text: String,
         profile: UserProfile?
     ): Result<Unit> {
-        val path = "reels/${reel.id}/comments"
         return try {
-            val uid = requireUserId()
             require(reel.id.isNotBlank()) { "Reel ID cannot be blank" }
             val cleanText = text.trim().take(280)
             require(cleanText.isNotEmpty()) { "Comment cannot be empty" }
-            val handle = profile?.handle?.takeIf { it.length >= 2 } ?: "@creator"
+            val handle = profile?.handle?.takeIf { it.length >= 2 } ?: "@vibe_creator"
+            val now = System.currentTimeMillis()
 
-            val batch = db.batch()
-            val commentRef = db.collection("reels").document(reel.id)
-                .collection("comments").document()
-            val reelRef = db.collection("reels").document(reel.id)
-
-            val payload = mapOf(
-                "userId" to uid,
-                "authorHandle" to handle.take(32),
-                "authorAvatarUrl" to profile?.avatarUrl?.take(500),
-                "reelVisibility" to reel.visibility,
-                "text" to cleanText,
-                "createdAt" to FieldValue.serverTimestamp()
-            ).filterValues { it != null } as Map<String, Any>
-
-            batch.set(commentRef, payload)
-            batch.update(
-                reelRef,
-                mapOf(
-                    "commentsCount" to FieldValue.increment(1L),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
+            dao.addCommentAndIncrement(
+                comment = ReelCommentEntity(
+                    id = "comment_${UUID.randomUUID()}",
+                    reelId = reel.id,
+                    userId = LOCAL_USER_ID,
+                    authorHandle = handle.take(32),
+                    authorAvatarUrl = profile?.avatarUrl?.take(500),
+                    reelVisibility = reel.visibility,
+                    text = cleanText,
+                    createdAt = now
+                ),
+                now = now
             )
-            batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
             Result.failure(e)
         }
     }
 
     suspend fun deleteComment(reel: Reel, commentId: String): Result<Unit> {
-        val path = "reels/${reel.id}/comments/$commentId"
         return try {
-            requireUserId()
             require(reel.id.isNotBlank() && commentId.isNotBlank()) { "IDs cannot be blank" }
-            val batch = db.batch()
-            val commentRef = db.collection("reels").document(reel.id)
-                .collection("comments").document(commentId)
-            val reelRef = db.collection("reels").document(reel.id)
-
-            batch.delete(commentRef)
-            if (reel.commentsCount > 0L) {
-                batch.update(
-                    reelRef,
-                    mapOf(
-                        "commentsCount" to FieldValue.increment(-1L),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-            }
-            batch.commit().await()
+            dao.deleteCommentAndDecrement(reel.id, commentId, System.currentTimeMillis())
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }
 
     suspend fun recordShare(reelId: String): Result<Unit> {
-        val path = "reels/$reelId"
         return try {
-            requireUserId()
             require(reelId.isNotBlank()) { "Reel ID cannot be blank" }
-            db.collection("reels").document(reelId).update(
-                mapOf(
-                    "sharesCount" to FieldValue.increment(1L),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            dao.incrementSharesCount(reelId, System.currentTimeMillis())
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
@@ -664,19 +375,7 @@ class VibeReelRepository(
             }
         }
 
-    private fun handleFlowError(
-        error: Throwable,
-        operationType: OperationType,
-        path: String,
-        uid: String
-    ) {
-        val firestoreError = generateSequence(error) { it.cause }
-            .filterIsInstance<FirebaseFirestoreException>()
-            .firstOrNull()
-        if (firestoreError == null && error is CancellationException) throw error
-        val exceptionToLog = firestoreError ?: (error as? Exception)
-        if (exceptionToLog != null && auth.currentUser?.uid == uid) {
-            handleFirestoreError(exceptionToLog, operationType, path)
-        }
+    companion object {
+        const val LOCAL_USER_ID = "local_user"
     }
 }

@@ -12,9 +12,6 @@ import com.example.data.model.ReelComment
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.repository.VibeReelRepository
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -36,7 +33,7 @@ fun Reel.creatorFollowKey(): String {
 @OptIn(ExperimentalCoroutinesApi::class)
 class VibeReelViewModel(
     private val repository: VibeReelRepository,
-    private val currentUserId: String
+    private val currentUserId: String = VibeReelRepository.LOCAL_USER_ID
 ) : ViewModel() {
 
     private val _selectedTab = MutableStateFlow(MainTab.FEED)
@@ -68,7 +65,8 @@ class VibeReelViewModel(
 
     val userProfile: StateFlow<UserProfile?> = repository.observeUserProfile(currentUserId)
         .catch { error ->
-            unwrapFirestoreError(error, "Error observing profile")
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing profile", error)
             emit(null)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
@@ -76,35 +74,40 @@ class VibeReelViewModel(
     val publicReelsState: StateFlow<UiState<List<Reel>>> = repository.observePublicReels()
         .map<List<Reel>, UiState<List<Reel>>> { UiState.Success(it) }
         .catch { error ->
-            val msg = unwrapFirestoreError(error, "Error observing reels")
-            emit(UiState.Error(msg))
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing reels", error)
+            emit(UiState.Error(error.message ?: "Unable to load reels"))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
 
     val myReels: StateFlow<List<Reel>> = repository.observeMyReels(currentUserId)
         .catch { error ->
-            unwrapFirestoreError(error, "Error observing user reels")
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing user reels", error)
             emit(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
-    val likedReelIds: StateFlow<Set<String>> = repository.observeLikedReelIds(currentUserId)
+    val likedReelIds: StateFlow<Set<String>> = repository.observeLikedReelIds()
         .catch { error ->
-            unwrapFirestoreError(error, "Error observing likes")
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing likes", error)
             emit(emptySet())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptySet())
 
-    val savedReelIds: StateFlow<Set<String>> = repository.observeSavedReelIds(currentUserId)
+    val savedReelIds: StateFlow<Set<String>> = repository.observeSavedReelIds()
         .catch { error ->
-            unwrapFirestoreError(error, "Error observing saves")
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing saves", error)
             emit(emptySet())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptySet())
 
-    val followingIds: StateFlow<Set<String>> = repository.observeFollowingIds(currentUserId)
+    val followingIds: StateFlow<Set<String>> = repository.observeFollowingIds()
         .catch { error ->
-            unwrapFirestoreError(error, "Error observing following")
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing following", error)
             emit(emptySet())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptySet())
@@ -117,8 +120,9 @@ class VibeReelViewModel(
                 repository.observeComments(reelId)
                     .map<List<ReelComment>, UiState<List<ReelComment>>> { UiState.Success(it) }
                     .catch { error ->
-                        val msg = unwrapFirestoreError(error, "Error observing comments")
-                        emit(UiState.Error(msg))
+                        if (error is CancellationException) throw error
+                        Log.w(TAG, "Error observing comments", error)
+                        emit(UiState.Error(error.message ?: "Unable to load comments"))
                     }
             }
         }
@@ -126,9 +130,7 @@ class VibeReelViewModel(
 
     init {
         viewModelScope.launch {
-            val user = Firebase.auth.currentUser ?: return@launch
-            repository.ensureUserProfile(user)
-            repository.seedStarterReelsIfEmpty(user)
+            repository.ensureInitialData()
         }
     }
 
@@ -298,16 +300,6 @@ class VibeReelViewModel(
                 _isPublishing.value = false
             }
         }
-    }
-
-    private fun unwrapFirestoreError(error: Throwable, logLabel: String): String {
-        val firestoreError = generateSequence(error) { it.cause }
-            .filterIsInstance<FirebaseFirestoreException>()
-            .firstOrNull()
-        if (firestoreError == null && error is CancellationException) throw error
-        val rootError = firestoreError ?: error
-        Log.w(TAG, logLabel, rootError)
-        return rootError.message ?: "Unable to sync data"
     }
 
     private companion object {

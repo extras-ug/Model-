@@ -48,7 +48,7 @@ jobs:
           elif [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
             echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
           else
-            echo "::warning::debug.keystore.base64 not found; generating a CI debug keystore (add debug.keystore.base64 or DEBUG_KEYSTORE_BASE64 secret for Google Sign-In)."
+            echo "::notice::debug.keystore.base64 not found; generating a CI debug keystore."
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
@@ -58,27 +58,6 @@ jobs:
               -keysize 2048 \
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
-          fi
-
-      - name: Prepare google-services.json
-        env:
-          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-        run: |
-          if [ ! -f app/google-services.json ]; then
-            if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-              echo "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            elif [ -f google-services.json ]; then
-              cp google-services.json app/google-services.json
-            else
-              CANDIDATE=$(ls -1 google-services*.json app/google-services*.json 2>/dev/null | head -n 1 || true)
-              if [ -n "$CANDIDATE" ]; then
-                cp "$CANDIDATE" app/google-services.json
-              fi
-            fi
-          fi
-          if [ ! -f app/google-services.json ]; then
-            echo "::error::Missing app/google-services.json. Upload it to app/google-services.json in your repo or set the GOOGLE_SERVICES_JSON GitHub Actions secret."
-            exit 1
           fi
 
       - name: Make gradlew executable

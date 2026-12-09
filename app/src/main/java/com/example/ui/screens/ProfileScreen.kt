@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -82,8 +81,7 @@ fun ProfileScreen(
     followingCount: Int,
     onUpdateProfile: (displayName: String, handle: String, bio: String) -> Unit,
     onDeleteReel: (String) -> Unit,
-    onSelectReel: (Reel) -> Unit,
-    onSignOut: () -> Unit
+    onSelectReel: (Reel) -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var showEditDialog by remember { mutableStateOf(false) }
@@ -130,14 +128,14 @@ fun ProfileScreen(
                 fontWeight = FontWeight.Bold
             )
             IconButton(
-                onClick = onSignOut,
+                onClick = { showEditDialog = true },
                 modifier = Modifier
                     .size(48.dp)
-                    .testTag("sign_out_button")
+                    .testTag("top_edit_profile_button")
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Logout,
-                    contentDescription = stringResource(R.string.profile_sign_out),
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = stringResource(R.string.profile_edit),
                     tint = MistGray
                 )
             }

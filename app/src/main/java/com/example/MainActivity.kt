@@ -45,10 +45,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,7 +57,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -69,8 +66,6 @@ import com.example.data.model.MainTab
 import com.example.data.model.Reel
 import com.example.data.model.UiState
 import com.example.data.repository.VibeReelRepository
-import com.example.ui.auth.AuthManager
-import com.example.ui.auth.AuthScreen
 import com.example.ui.screens.CommentsBottomSheet
 import com.example.ui.screens.CreateReelScreen
 import com.example.ui.screens.CreatorProfileBottomSheet
@@ -87,10 +82,6 @@ import com.example.ui.theme.PulseCoral
 import com.example.ui.theme.VibeReelTheme
 import com.example.ui.viewmodel.VibeReelViewModel
 import com.example.ui.viewmodel.creatorFollowKey
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -109,31 +100,12 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AppContent() {
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
-
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
-        }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
-    }
-
-    val user = currentUser
-    if (user == null) {
-        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
-    } else {
-        key(user.uid) {
-            VibeReelMainShell(currentUserId = user.uid)
-        }
-    }
+    VibeReelMainShell(currentUserId = VibeReelRepository.LOCAL_USER_ID)
 }
 
 @Composable
 fun VibeReelMainShell(currentUserId: String) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val viewModel: VibeReelViewModel = viewModel(
         key = currentUserId,
@@ -142,9 +114,7 @@ fun VibeReelMainShell(currentUserId: String) {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
-                VibeReelViewModel(VibeReelRepository(db), currentUserId)
+                VibeReelViewModel(VibeReelRepository(app), currentUserId)
             }
         }
     )
@@ -310,8 +280,7 @@ fun VibeReelMainShell(currentUserId: String) {
                                 followingCount = followingIds.size,
                                 onUpdateProfile = viewModel::updateProfile,
                                 onDeleteReel = viewModel::deleteMyReel,
-                                onSelectReel = { reel -> overlayReelId = reel.id },
-                                onSignOut = { AuthManager.signOut(credentialManager, scope) }
+                                onSelectReel = { reel -> overlayReelId = reel.id }
                             )
                         }
                     }
