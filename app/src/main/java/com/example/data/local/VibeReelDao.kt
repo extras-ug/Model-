@@ -36,6 +36,12 @@ interface VibeReelDao {
     @Query("SELECT COUNT(*) FROM reels")
     suspend fun countReels(): Int
 
+    @Query("SELECT * FROM reels")
+    suspend fun getAllReelsSnapshot(): List<ReelEntity>
+
+    @Query("UPDATE reels SET videoUrl = :videoUrl, updatedAt = :updatedAt WHERE id = :reelId")
+    suspend fun updateReelVideoUrl(reelId: String, videoUrl: String, updatedAt: Long)
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertReelsIfAbsent(reels: List<ReelEntity>)
 

@@ -158,63 +158,63 @@ class VibeReelRepository(
                 )
                 val starterVideos = listOf(
                     Triple(
-                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
-                        "Chasing neon reflections after midnight. Shot handheld at 60fps #cinematography #elijah",
+                        "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
+                        "Chasing botanical golden hour motion. Shot handheld at 60fps #cinematography #elijah",
                         VibeReelCatalog.sounds[0].title
                     ),
                     Triple(
-                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
-                        "Packing light and catching the last express train out of downtown #travel #edit",
+                        "https://flutter.github.io/assets-for-api-docs/assets/videos/butterfly.mp4",
+                        "Monarch wing speed ramp & emerald color grade breakdown #travel #edit",
                         VibeReelCatalog.sounds[1].title
                     ),
                     Triple(
-                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
-                        "Timing every jump cut cleanly to the snare drop #music #elijah",
+                        "https://test-videos.co.uk/vids/jellyfish/mp4/h264/360/Jellyfish_360_10s_1MB.mp4",
+                        "Bioluminescent pulse synced cleanly to the snare drop #music #elijah",
                         VibeReelCatalog.sounds[3].title
                     ),
                     Triple(
-                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoy.mp4",
-                        "Sunday studio ritual: warm light, lo-fi chords, zero rush #lifestyle #music",
+                        "https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4",
+                        "Sunday studio ritual: sunlit macro lens, lo-fi chords, zero rush #lifestyle #music",
                         VibeReelCatalog.sounds[2].title
                     ),
                     Triple(
-                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerMeltdowns.mp4",
-                        "Testing macro focus pulls on our handheld cinema rig #tech #cinematography",
+                        "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4",
+                        "Testing focus pulls & keyframe pacing on our mobile cinema rig #tech #cinematography",
                         VibeReelCatalog.sounds[0].title
                     ),
                     Triple(
-                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/WeAreGoingOnBullrun.mp4",
-                        "Coastline speed ramp from golden hour straight into twilight #travel #edit",
+                        "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/friday.mp4",
+                        "Afternoon studio sprint straight into twilight grading #travel #edit",
                         VibeReelCatalog.sounds[1].title
                     ),
                     Triple(
-                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
+                        "https://media.w3.org/2010/05/bunny/trailer.mp4",
                         "3D character animation pass & keyframe lighting breakdown #edit #elijah",
                         VibeReelCatalog.sounds[4].title
                     ),
                     Triple(
-                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4",
-                        "Surreal mechanical architecture & dark studio sound design #architecture #tech",
+                        "https://media.w3.org/2010/05/video/movie_300.mp4",
+                        "Architectural light study & spatial room acoustic pass #architecture #tech",
                         VibeReelCatalog.sounds[2].title
                     ),
                     Triple(
-                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4",
+                        "https://media.w3.org/2010/05/sintel/trailer.mp4",
                         "Epic fantasy color grading before & after LUT compare #cinematography #edit",
                         VibeReelCatalog.sounds[0].title
                     ),
                     Triple(
-                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/SubaruOutbackOnStreetAndDirt.mp4",
-                        "From city asphalt to mountain gravel at sunset #travel #lifestyle",
+                        "https://test-videos.co.uk/vids/sintel/mp4/h264/360/Sintel_360_10s_1MB.mp4",
+                        "Wide anamorphic crop & film grain texture test #travel #lifestyle",
                         VibeReelCatalog.sounds[3].title
                     ),
                     Triple(
-                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4",
-                        "VFX compositing layers and futuristic city skyline tracking #tech #cinematography",
+                        "https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4",
+                        "VFX compositing layers and futuristic skyline tracking #tech #cinematography",
                         VibeReelCatalog.sounds[1].title
                     ),
                     Triple(
-                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/WhatCarCanYouGetForAGrand.mp4",
-                        "Behind the scenes: filming automotive B-roll on a creator budget #lifestyle #elijah",
+                        "https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4",
+                        "Behind the scenes: mastering 4:3/16:9 adaptive reel exports on Elijah #lifestyle #elijah",
                         VibeReelCatalog.sounds[4].title
                     )
                 )
@@ -249,6 +249,15 @@ class VibeReelRepository(
                     )
                 }
                 dao.insertReelsIfAbsent(starterEntities)
+            }
+
+            // Migrate any previously seeded dead HTTP-403 bucket URLs in persisted Room rows
+            val existingReels = dao.getAllReelsSnapshot()
+            existingReels.forEach { reel ->
+                val resolved = VibeReelCatalog.resolvePlayableVideoUrl(reel.videoUrl)
+                if (resolved != reel.videoUrl) {
+                    dao.updateReelVideoUrl(reel.id, resolved, now)
+                }
             }
 
             if (dao.countBankAccounts() == 0) {

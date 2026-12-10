@@ -387,7 +387,7 @@ private fun AdBreakPageItem(
 ) {
     val campaign = adBreak.campaign
     val videoUrl = adBreak.linkedReel?.videoUrl
-        ?: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4"
+        ?: com.example.data.model.VibeReelCatalog.DEFAULT_FALLBACK_VIDEO_URL
     val accent = parseHexColor(adBreak.linkedReel?.accentColorHex ?: "#FF2D55")
     var isPausedByUser by remember(adBreak.slotId) { mutableStateOf(false) }
     var progress by remember(adBreak.slotId) { mutableFloatStateOf(0f) }

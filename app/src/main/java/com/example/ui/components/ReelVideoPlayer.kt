@@ -64,8 +64,13 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
+import com.example.R
+import com.example.data.model.VibeReelCatalog
 import com.example.ui.theme.MistGray
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.ObsidianBlack
@@ -88,16 +93,34 @@ fun ReelVideoPlayer(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    var retryToken by remember(videoUrl) { mutableIntStateOf(0) }
-    var isBuffering by remember(videoUrl) { mutableStateOf(true) }
-    var hasVideoError by remember(videoUrl) { mutableStateOf(false) }
+    val resolvedPrimaryUrl = remember(videoUrl) {
+        VibeReelCatalog.resolvePlayableVideoUrl(videoUrl)
+    }
+    val localFallbackUri = remember(context) {
+        "android.resource://${context.packageName}/${R.raw.elijah_fallback_clip}"
+    }
 
-    val exoPlayer = remember(videoUrl, retryToken) {
-        ExoPlayer.Builder(context).build().apply {
-            repeatMode = Player.REPEAT_MODE_ONE
-            setMediaItem(MediaItem.fromUri(Uri.parse(videoUrl)))
-            prepare()
-        }
+    var retryToken by remember(resolvedPrimaryUrl) { mutableIntStateOf(0) }
+    var useLocalFallback by remember(resolvedPrimaryUrl) { mutableStateOf(false) }
+    var isBuffering by remember(resolvedPrimaryUrl) { mutableStateOf(true) }
+    var hasVideoError by remember(resolvedPrimaryUrl) { mutableStateOf(false) }
+
+    val exoPlayer = remember(resolvedPrimaryUrl, retryToken) {
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent("ElijahApp/1.0 (Android; Media3 ExoPlayer)")
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(8_000)
+            .setReadTimeoutMs(12_000)
+        val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .build()
+            .apply {
+                repeatMode = Player.REPEAT_MODE_ONE
+                setMediaItem(MediaItem.fromUri(Uri.parse(resolvedPrimaryUrl)))
+                prepare()
+            }
     }
 
     DisposableEffect(exoPlayer) {
@@ -110,8 +133,17 @@ fun ReelVideoPlayer(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                hasVideoError = true
-                isBuffering = false
+                if (!useLocalFallback) {
+                    useLocalFallback = true
+                    hasVideoError = false
+                    isBuffering = true
+                    exoPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(localFallbackUri)))
+                    exoPlayer.prepare()
+                    exoPlayer.playWhenReady = isActive && !isPausedByUser
+                } else {
+                    hasVideoError = true
+                    isBuffering = false
+                }
             }
         }
         exoPlayer.addListener(listener)
@@ -186,29 +218,31 @@ fun ReelVideoPlayer(
             onDispose { exoPlayer.removeListener(sizeListener) }
         }
 
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                AspectRatioFrameLayout(ctx).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    val textureView = TextureView(ctx).apply {
-                        layoutParams = FrameLayout.LayoutParams(
-                            FrameLayout.LayoutParams.MATCH_PARENT,
-                            FrameLayout.LayoutParams.MATCH_PARENT
+        androidx.compose.runtime.key(exoPlayer) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    AspectRatioFrameLayout(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
                         )
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        val textureView = TextureView(ctx).apply {
+                            layoutParams = FrameLayout.LayoutParams(
+                                FrameLayout.LayoutParams.MATCH_PARENT,
+                                FrameLayout.LayoutParams.MATCH_PARENT
+                            )
+                        }
+                        addView(textureView)
+                        exoPlayer.setVideoTextureView(textureView)
                     }
-                    addView(textureView)
-                    exoPlayer.setVideoTextureView(textureView)
+                },
+                update = { frame ->
+                    frame.setAspectRatio(aspectRatio)
                 }
-            },
-            update = { frame ->
-                frame.setAspectRatio(aspectRatio)
-            }
-        )
+            )
+        }
 
         AnimatedVisibility(
             visible = isBuffering && isActive && !hasVideoError,
@@ -254,6 +288,7 @@ fun ReelVideoPlayer(
                     )
                     OutlinedButton(
                         onClick = {
+                            useLocalFallback = false
                             hasVideoError = false
                             isBuffering = true
                             retryToken++

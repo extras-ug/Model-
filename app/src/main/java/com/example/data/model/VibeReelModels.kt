@@ -182,47 +182,75 @@ object VibeReelCatalog {
         SoundTrack("Original Sound", "Creator Audio", 110, "#10B981")
     )
 
+    const val DEFAULT_FALLBACK_VIDEO_URL =
+        "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"
+
+    private val legacyVideoUrlReplacements = mapOf(
+        "ForBiggerBlazes.mp4" to "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
+        "ForBiggerEscapes.mp4" to "https://flutter.github.io/assets-for-api-docs/assets/videos/butterfly.mp4",
+        "ForBiggerFun.mp4" to "https://test-videos.co.uk/vids/jellyfish/mp4/h264/360/Jellyfish_360_10s_1MB.mp4",
+        "ForBiggerJoy.mp4" to "https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4",
+        "ForBiggerMeltdowns.mp4" to "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4",
+        "WeAreGoingOnBullrun.mp4" to "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/friday.mp4",
+        "BigBuckBunny.mp4" to "https://media.w3.org/2010/05/bunny/trailer.mp4",
+        "ElephantsDream.mp4" to "https://media.w3.org/2010/05/video/movie_300.mp4",
+        "Sintel.mp4" to "https://media.w3.org/2010/05/sintel/trailer.mp4",
+        "SubaruOutbackOnStreetAndDirt.mp4" to "https://test-videos.co.uk/vids/sintel/mp4/h264/360/Sintel_360_10s_1MB.mp4",
+        "TearsOfSteel.mp4" to "https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4",
+        "WhatCarCanYouGetForAGrand.mp4" to "https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4"
+    )
+
+    fun resolvePlayableVideoUrl(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return DEFAULT_FALLBACK_VIDEO_URL
+        if (trimmed.contains("gtv-videos-bucket/sample/", ignoreCase = true)) {
+            val fileName = trimmed.substringAfterLast('/').substringBefore('?')
+            return legacyVideoUrlReplacements[fileName] ?: DEFAULT_FALLBACK_VIDEO_URL
+        }
+        return trimmed
+    }
+
     val libraryVideoClips = listOf(
         LibraryVideoClip(
             id = "clip_blaze",
-            label = "Cinematic Firelight",
-            videoUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
+            label = "Botanical Macro Blossom",
+            videoUrl = "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
             defaultSound = "Midnight Synthwave",
-            defaultCaption = "Chasing golden hour shadows on set tonight.",
+            defaultCaption = "Golden hour macro blossoms moving in slow breeze.",
             defaultHashtags = listOf("#cinematography", "#elijah", "#nightshift"),
             accentHex = "#FF2D55"
         ),
         LibraryVideoClip(
             id = "clip_escape",
-            label = "Urban Escape Cut",
-            videoUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
+            label = "Monarch Motion Cut",
+            videoUrl = "https://flutter.github.io/assets-for-api-docs/assets/videos/butterfly.mp4",
             defaultSound = "Neon Drift (Sped Up)",
-            defaultCaption = "Weekend getaway transition hit different.",
+            defaultCaption = "Nature flight transition timed to the synth beat.",
             defaultHashtags = listOf("#travel", "#transitions", "#weekend"),
             accentHex = "#00F0FF"
         ),
         LibraryVideoClip(
             id = "clip_fun",
-            label = "Studio Energy Loop",
-            videoUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
+            label = "Deep Ocean Jellyfish",
+            videoUrl = "https://test-videos.co.uk/vids/jellyfish/mp4/h264/360/Jellyfish_360_10s_1MB.mp4",
             defaultSound = "Solar Flare Bass",
-            defaultCaption = "When the beat drops right on the frame cut.",
+            defaultCaption = "Bioluminescent neon pulse in 60fps clarity.",
             defaultHashtags = listOf("#music", "#edit", "#fyp"),
             accentHex = "#8B5CF6"
         ),
         LibraryVideoClip(
             id = "clip_joy",
-            label = "Bright Motion Reel",
-            videoUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoy.mp4",
+            label = "Bright Honeybee Garden",
+            videoUrl = "https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4",
             defaultSound = "Velvet Skyline Lo-Fi",
-            defaultCaption = "Slow mornings, fresh coffee, clean frames.",
+            defaultCaption = "Slow mornings, fresh frames, warm sunlight.",
             defaultHashtags = listOf("#lifestyle", "#lofi", "#aesthetic"),
             accentHex = "#10B981"
         ),
         LibraryVideoClip(
             id = "clip_bunny",
             label = "3D Animation Reel",
-            videoUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
+            videoUrl = "https://media.w3.org/2010/05/bunny/trailer.mp4",
             defaultSound = "Original Sound",
             defaultCaption = "Blender open-cinema keyframes and vibrant grading.",
             defaultHashtags = listOf("#animation", "#studio", "#edit"),
