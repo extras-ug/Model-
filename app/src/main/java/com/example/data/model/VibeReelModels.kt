@@ -138,7 +138,7 @@ sealed interface UiState<out T> {
 
 enum class MainTab {
     FEED,
-    DISCOVER,
+    ELIJAH,
     SERVICES,
     PROFILE
 }

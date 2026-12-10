@@ -2,6 +2,7 @@
     <string name="app_name">Elijah</string>
 
     <string name="tab_feed">Home</string>
+    <string name="tab_elijah">Elijah</string>
     <string name="tab_discover">Discover</string>
     <string name="tab_create">Create</string>
     <string name="tab_services">Services</string>

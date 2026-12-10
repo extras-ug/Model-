@@ -19,8 +19,16 @@ import com.example.data.model.ServiceSection
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.repository.VibeReelRepository
+import com.example.science.ElijahScienceClient
+import com.example.science.ElijahScienceUiState
+import com.example.science.MoleculeEditorTool
+import com.example.science.MoleculeGraph
+import com.example.science.ScienceDomain
 import com.example.studio.ArchitectureRoom
 import com.example.studio.StudioExportRecord
+import com.example.studio.StudioToolId
+import java.util.UUID
+import kotlin.math.hypot
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -69,6 +77,9 @@ class VibeReelViewModel(
     private val _selectedLedgerPersonId = MutableStateFlow<String>(VibeReelRepository.OWNER_PERSON_ID)
     val selectedLedgerPersonId: StateFlow<String> = _selectedLedgerPersonId.asStateFlow()
 
+    private val _showDiscoverOverlay = MutableStateFlow(false)
+    val showDiscoverOverlay: StateFlow<Boolean> = _showDiscoverOverlay.asStateFlow()
+
     private val _showCreateSheet = MutableStateFlow(false)
     val showCreateSheet: StateFlow<Boolean> = _showCreateSheet.asStateFlow()
 
@@ -77,6 +88,21 @@ class VibeReelViewModel(
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    private val moleculeUndoStack = ArrayDeque<MoleculeGraph>()
+    private var draggingAtomId: String? = null
+
+    private val _elijahScienceState = MutableStateFlow(
+        ElijahScienceClient.defaultPresets.first().let { initialMol ->
+            ElijahScienceUiState(
+                elements = ElijahScienceClient.defaultElements,
+                presets = ElijahScienceClient.defaultPresets,
+                molecule = initialMol,
+                analysis = ElijahScienceClient.analyzeLocally(initialMol)
+            )
+        }
+    )
+    val elijahScienceState: StateFlow<ElijahScienceUiState> = _elijahScienceState.asStateFlow()
 
     val userProfile: StateFlow<UserProfile?> = repository.observeUserProfile(currentUserId)
         .catch { error ->
@@ -225,11 +251,21 @@ class VibeReelViewModel(
     }
 
     fun selectTab(tab: MainTab) {
+        _showDiscoverOverlay.value = false
         _selectedTab.value = tab
+    }
+
+    fun openDiscoverOverlay() {
+        _showDiscoverOverlay.value = true
+    }
+
+    fun closeDiscoverOverlay() {
+        _showDiscoverOverlay.value = false
     }
 
     fun openServicesSection(section: ServiceSection) {
         _selectedServiceSection.value = section
+        _showDiscoverOverlay.value = false
         _selectedTab.value = MainTab.SERVICES
     }
 
@@ -260,7 +296,7 @@ class VibeReelViewModel(
     fun jumpToHashtagInDiscover(tag: String) {
         _selectedHashtag.value = tag.lowercase()
         _searchQuery.value = ""
-        _selectedTab.value = MainTab.DISCOVER
+        _showDiscoverOverlay.value = true
     }
 
     fun openComments(reelId: String) {
@@ -613,6 +649,296 @@ class VibeReelViewModel(
         viewModelScope.launch {
             repository.saveArchitectureProject(projectName, ceilingHeightMeters, costPerSqMeterUsd, rooms)
         }
+    }
+
+    // --- Elijah AI & Chemistry Molecule Editing ---
+
+    fun selectScienceDomain(domain: ScienceDomain) {
+        _elijahScienceState.value = _elijahScienceState.value.copy(selectedDomain = domain)
+    }
+
+    fun selectMoleculeTool(tool: MoleculeEditorTool) {
+        _elijahScienceState.value = _elijahScienceState.value.copy(
+            activeTool = tool,
+            pendingBondAtomId = null
+        )
+    }
+
+    fun selectMoleculeElement(symbol: String) {
+        _elijahScienceState.value = _elijahScienceState.value.copy(selectedElementSymbol = symbol)
+    }
+
+    fun selectMoleculeBondOrder(order: Int) {
+        _elijahScienceState.value = _elijahScienceState.value.copy(selectedBondOrder = order.coerceIn(1, 3))
+    }
+
+    fun updateScienceAiPrompt(prompt: String) {
+        _elijahScienceState.value = _elijahScienceState.value.copy(aiPrompt = prompt)
+    }
+
+    fun loadMoleculePreset(preset: MoleculeGraph) {
+        pushMoleculeUndo()
+        updateMoleculeAndAnalyze(
+            nextMol = preset,
+            selectedAtomId = null,
+            pendingBondAtomId = null
+        )
+    }
+
+    fun clearMoleculeCanvas() {
+        pushMoleculeUndo()
+        val empty = MoleculeGraph(
+            id = "custom_${System.currentTimeMillis()}",
+            name = "Custom Molecule",
+            atoms = emptyList(),
+            bonds = emptyList()
+        )
+        updateMoleculeAndAnalyze(empty, selectedAtomId = null, pendingBondAtomId = null)
+    }
+
+    fun undoMoleculeEdit() {
+        if (moleculeUndoStack.isEmpty()) return
+        val prev = moleculeUndoStack.removeLast()
+        updateMoleculeAndAnalyze(prev, selectedAtomId = null, pendingBondAtomId = null)
+    }
+
+    fun onMoleculeCanvasTap(nx: Float, ny: Float) {
+        val cur = _elijahScienceState.value
+        val hitAtom = findNearestAtom(cur.molecule, nx, ny, threshold = 0.085f)
+
+        when (cur.activeTool) {
+            MoleculeEditorTool.ADD_ATOM -> {
+                if (hitAtom != null) {
+                    _elijahScienceState.value = cur.copy(selectedAtomId = hitAtom.id)
+                } else {
+                    pushMoleculeUndo()
+                    val (nextMol, newId) = ElijahScienceClient.addAtomToGraph(
+                        graph = cur.molecule,
+                        elementSymbol = cur.selectedElementSymbol,
+                        x = nx,
+                        y = ny,
+                        bondToAtomId = cur.selectedAtomId,
+                        bondOrder = cur.selectedBondOrder
+                    )
+                    updateMoleculeAndAnalyze(nextMol, selectedAtomId = newId, pendingBondAtomId = null)
+                }
+            }
+
+            MoleculeEditorTool.BOND -> {
+                if (hitAtom != null) {
+                    val firstId = cur.pendingBondAtomId
+                    if (firstId == null) {
+                        _elijahScienceState.value = cur.copy(pendingBondAtomId = hitAtom.id, selectedAtomId = hitAtom.id)
+                    } else if (firstId == hitAtom.id) {
+                        _elijahScienceState.value = cur.copy(pendingBondAtomId = null)
+                    } else {
+                        pushMoleculeUndo()
+                        val nextMol = ElijahScienceClient.toggleOrCycleBond(
+                            cur.molecule,
+                            firstId,
+                            hitAtom.id,
+                            cur.selectedBondOrder
+                        )
+                        updateMoleculeAndAnalyze(nextMol, selectedAtomId = hitAtom.id, pendingBondAtomId = null)
+                    }
+                } else {
+                    _elijahScienceState.value = cur.copy(pendingBondAtomId = null)
+                }
+            }
+
+            MoleculeEditorTool.SELECT_MOVE -> {
+                _elijahScienceState.value = cur.copy(selectedAtomId = hitAtom?.id)
+            }
+
+            MoleculeEditorTool.ERASE -> {
+                if (hitAtom != null) {
+                    pushMoleculeUndo()
+                    val nextMol = ElijahScienceClient.removeAtomFromGraph(cur.molecule, hitAtom.id)
+                    updateMoleculeAndAnalyze(nextMol, selectedAtomId = null, pendingBondAtomId = null)
+                } else {
+                    val hitBond = findNearestBond(cur.molecule, nx, ny, threshold = 0.055f)
+                    if (hitBond != null) {
+                        pushMoleculeUndo()
+                        val nextMol = ElijahScienceClient.removeBondFromGraph(cur.molecule, hitBond.id)
+                        updateMoleculeAndAnalyze(nextMol, selectedAtomId = null, pendingBondAtomId = null)
+                    }
+                }
+            }
+        }
+    }
+
+    fun onMoleculeDragStart(nx: Float, ny: Float) {
+        val cur = _elijahScienceState.value
+        val hit = findNearestAtom(cur.molecule, nx, ny, threshold = 0.10f)
+        draggingAtomId = hit?.id
+        if (hit != null) {
+            pushMoleculeUndo()
+            _elijahScienceState.value = cur.copy(selectedAtomId = hit.id)
+        }
+    }
+
+    fun onMoleculeDrag(nx: Float, ny: Float) {
+        val atomId = draggingAtomId ?: return
+        val cur = _elijahScienceState.value
+        val nextMol = ElijahScienceClient.moveAtomInGraph(cur.molecule, atomId, nx, ny)
+        _elijahScienceState.value = cur.copy(
+            molecule = nextMol,
+            analysis = ElijahScienceClient.analyzeLocally(nextMol)
+        )
+    }
+
+    fun runElijahScienceAi(promptText: String) {
+        val cur = _elijahScienceState.value
+        val cleanPrompt = promptText.trim().ifBlank { "Analyze ${cur.molecule.name}" }
+        _elijahScienceState.value = cur.copy(isProcessing = true, aiPrompt = cleanPrompt)
+        viewModelScope.launch {
+            val (fromServer, nextMol, pair) = ElijahScienceClient.runAiScienceQuery(
+                prompt = cleanPrompt,
+                molecule = cur.molecule,
+                domain = cur.selectedDomain,
+                useServer = cur.useServerLogic,
+                serverBaseUrl = cur.serverUrl
+            )
+            if (nextMol != cur.molecule) pushMoleculeUndo()
+            _elijahScienceState.value = _elijahScienceState.value.copy(
+                molecule = nextMol,
+                analysis = pair.first,
+                aiLastAction = pair.second.first,
+                aiExplanation = pair.second.second,
+                undoStackSize = moleculeUndoStack.size,
+                isProcessing = false,
+                serverConnected = fromServer
+            )
+        }
+    }
+
+    fun exportMoleculeMolFile(context: Context) {
+        val mol = _elijahScienceState.value.molecule
+        viewModelScope.launch {
+            ElijahScienceClient.exportMolV2000File(context, mol).onSuccess { file ->
+                repository.saveStudioExport(
+                    StudioExportRecord(
+                        id = UUID.randomUUID().toString(),
+                        toolId = StudioToolId.PDF,
+                        fileName = file.name,
+                        filePath = file.absolutePath,
+                        summary = "Saved ${mol.name} (${_elijahScienceState.value.analysis.formula}) .MOL structure",
+                        executedOnServer = false
+                    )
+                )
+                _statusMessage.value = "Saved ${file.name} (${_elijahScienceState.value.analysis.formula})"
+            }.onFailure {
+                _statusMessage.value = it.localizedMessage ?: "Failed to export .MOL"
+            }
+        }
+    }
+
+    fun setScienceServerConfig(useServer: Boolean, serverUrl: String) {
+        val cleanUrl = serverUrl.trim().ifBlank { "http://10.0.2.2:8787" }
+        _elijahScienceState.value = _elijahScienceState.value.copy(
+            useServerLogic = useServer,
+            serverUrl = cleanUrl,
+            isProcessing = true
+        )
+        viewModelScope.launch {
+            val (ok, remotePresets) = if (useServer) {
+                ElijahScienceClient.fetchServerPresets(cleanUrl)
+            } else {
+                false to ElijahScienceClient.defaultPresets
+            }
+            val (analyzedOnServer, analysis) = ElijahScienceClient.analyzeMolecule(
+                _elijahScienceState.value.molecule,
+                useServer,
+                cleanUrl
+            )
+            _elijahScienceState.value = _elijahScienceState.value.copy(
+                presets = remotePresets,
+                analysis = analysis,
+                serverConnected = ok || analyzedOnServer,
+                isProcessing = false
+            )
+            _statusMessage.value = if (ok || analyzedOnServer) {
+                "Connected to Elijah Science Server ($cleanUrl)"
+            } else {
+                "Server offline — running local chemistry & AI bridge"
+            }
+        }
+    }
+
+    private fun pushMoleculeUndo() {
+        if (moleculeUndoStack.size >= 25) moleculeUndoStack.removeFirst()
+        moleculeUndoStack.addLast(_elijahScienceState.value.molecule)
+    }
+
+    private fun updateMoleculeAndAnalyze(
+        nextMol: MoleculeGraph,
+        selectedAtomId: String?,
+        pendingBondAtomId: String?
+    ) {
+        val cur = _elijahScienceState.value
+        val localAnalysis = ElijahScienceClient.analyzeLocally(nextMol)
+        _elijahScienceState.value = cur.copy(
+            molecule = nextMol,
+            analysis = localAnalysis,
+            selectedAtomId = selectedAtomId,
+            pendingBondAtomId = pendingBondAtomId,
+            undoStackSize = moleculeUndoStack.size
+        )
+        if (cur.useServerLogic) {
+            viewModelScope.launch {
+                val (fromServer, serverAnalysis) = ElijahScienceClient.analyzeMolecule(
+                    nextMol,
+                    true,
+                    cur.serverUrl
+                )
+                if (_elijahScienceState.value.molecule == nextMol) {
+                    _elijahScienceState.value = _elijahScienceState.value.copy(
+                        analysis = serverAnalysis,
+                        serverConnected = fromServer
+                    )
+                }
+            }
+        }
+    }
+
+    private fun findNearestAtom(
+        graph: MoleculeGraph,
+        nx: Float,
+        ny: Float,
+        threshold: Float
+    ) = graph.atoms
+        .map { it to hypot((it.x - nx).toDouble(), (it.y - ny).toDouble()).toFloat() }
+        .filter { it.second <= threshold }
+        .minByOrNull { it.second }
+        ?.first
+
+    private fun findNearestBond(
+        graph: MoleculeGraph,
+        nx: Float,
+        ny: Float,
+        threshold: Float
+    ) = graph.bonds.firstOrNull { bond ->
+        val a1 = graph.atoms.firstOrNull { it.id == bond.fromId } ?: return@firstOrNull false
+        val a2 = graph.atoms.firstOrNull { it.id == bond.toId } ?: return@firstOrNull false
+        pointToSegmentDistance(nx, ny, a1.x, a1.y, a2.x, a2.y) <= threshold
+    }
+
+    private fun pointToSegmentDistance(
+        px: Float,
+        py: Float,
+        x1: Float,
+        y1: Float,
+        x2: Float,
+        y2: Float
+    ): Float {
+        val dx = x2 - x1
+        val dy = y2 - y1
+        val lenSq = dx * dx + dy * dy
+        if (lenSq == 0f) return hypot((px - x1).toDouble(), (py - y1).toDouble()).toFloat()
+        val t = (((px - x1) * dx + (py - y1) * dy) / lenSq).coerceIn(0f, 1f)
+        val projX = x1 + t * dx
+        val projY = y1 + t * dy
+        return hypot((px - projX).toDouble(), (py - projY).toDouble()).toFloat()
     }
 
     private companion object {

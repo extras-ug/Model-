@@ -24,14 +24,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -76,6 +76,7 @@ import com.example.ui.screens.CreateReelScreen
 import com.example.ui.screens.CreativeStudioScreen
 import com.example.ui.screens.CreatorProfileBottomSheet
 import com.example.ui.screens.DiscoverScreen
+import com.example.ui.screens.ElijahScienceAiScreen
 import com.example.ui.screens.FeedScreen
 import com.example.ui.screens.InboxScreen
 import com.example.ui.screens.ProfileScreen
@@ -150,6 +151,8 @@ fun ElijahMainShell(currentUserId: String) {
     val savedArchitectureProject by viewModel.savedArchitectureProject.collectAsStateWithLifecycle()
     val activeCommentReelId by viewModel.activeCommentReelId.collectAsStateWithLifecycle()
     val activeCommentsState by viewModel.activeCommentsState.collectAsStateWithLifecycle()
+    val showDiscoverOverlay by viewModel.showDiscoverOverlay.collectAsStateWithLifecycle()
+    val elijahScienceState by viewModel.elijahScienceState.collectAsStateWithLifecycle()
     val showCreateSheet by viewModel.showCreateSheet.collectAsStateWithLifecycle()
     val isPublishing by viewModel.isPublishing.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
@@ -177,6 +180,8 @@ fun ElijahMainShell(currentUserId: String) {
         BackHandler { overlayReelId = null }
     } else if (activeStudioTool != null) {
         BackHandler { activeStudioTool = null }
+    } else if (showDiscoverOverlay) {
+        BackHandler { viewModel.closeDiscoverOverlay() }
     } else if (showActivityOverlay) {
         BackHandler { showActivityOverlay = false }
     } else if (selectedTab != MainTab.FEED && !showCreateSheet) {
@@ -250,7 +255,7 @@ fun ElijahMainShell(currentUserId: String) {
                             onSelectFeedMode = viewModel::selectFeedMode,
                             onOpenDiscover = {
                                 overlayReelId = null
-                                viewModel.selectTab(MainTab.DISCOVER)
+                                viewModel.openDiscoverOverlay()
                             },
                             onToggleMute = viewModel::toggleMute,
                             onToggleLike = viewModel::toggleLike,
@@ -315,6 +320,34 @@ fun ElijahMainShell(currentUserId: String) {
                                 )
                             }
                         }
+                    } else if (showDiscoverOverlay) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            DiscoverScreen(
+                                reelsState = publicReelsState,
+                                searchQuery = searchQuery,
+                                selectedHashtag = selectedHashtag,
+                                onSearchQueryChange = viewModel::setSearchQuery,
+                                onSelectHashtag = viewModel::selectHashtag,
+                                onSelectReel = { reel -> overlayReelId = reel.id },
+                                onSelectSound = { title -> activeSoundTitle = title }
+                            )
+                            IconButton(
+                                onClick = viewModel::closeDiscoverOverlay,
+                                modifier = Modifier
+                                    .statusBarsPadding()
+                                    .padding(top = 8.dp, end = 16.dp)
+                                    .align(Alignment.TopEnd)
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(ObsidianSurface)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = Color.White
+                                )
+                            }
+                        }
                     } else {
                         when (selectedTab) {
                             MainTab.FEED -> FeedScreen(
@@ -327,7 +360,7 @@ fun ElijahMainShell(currentUserId: String) {
                                 adCampaigns = adCampaigns,
                                 isMuted = isMuted,
                                 onSelectFeedMode = viewModel::selectFeedMode,
-                                onOpenDiscover = { viewModel.selectTab(MainTab.DISCOVER) },
+                                onOpenDiscover = viewModel::openDiscoverOverlay,
                                 onToggleMute = viewModel::toggleMute,
                                 onToggleLike = viewModel::toggleLike,
                                 onOpenComments = { reel -> viewModel.openComments(reel.id) },
@@ -343,14 +376,22 @@ fun ElijahMainShell(currentUserId: String) {
                                 onOpenAdsManager = { viewModel.openServicesSection(ServiceSection.ADS) }
                             )
 
-                            MainTab.DISCOVER -> DiscoverScreen(
-                                reelsState = publicReelsState,
-                                searchQuery = searchQuery,
-                                selectedHashtag = selectedHashtag,
-                                onSearchQueryChange = viewModel::setSearchQuery,
-                                onSelectHashtag = viewModel::selectHashtag,
-                                onSelectReel = { reel -> overlayReelId = reel.id },
-                                onSelectSound = { title -> activeSoundTitle = title }
+                            MainTab.ELIJAH -> ElijahScienceAiScreen(
+                                state = elijahScienceState,
+                                onSelectDomain = viewModel::selectScienceDomain,
+                                onSelectTool = viewModel::selectMoleculeTool,
+                                onSelectElement = viewModel::selectMoleculeElement,
+                                onSelectBondOrder = viewModel::selectMoleculeBondOrder,
+                                onLoadPreset = viewModel::loadMoleculePreset,
+                                onCanvasTapNormalized = viewModel::onMoleculeCanvasTap,
+                                onAtomDragStartNormalized = viewModel::onMoleculeDragStart,
+                                onAtomDragNormalized = viewModel::onMoleculeDrag,
+                                onUndo = viewModel::undoMoleculeEdit,
+                                onClearCanvas = viewModel::clearMoleculeCanvas,
+                                onExportMol = { viewModel.exportMoleculeMolFile(context) },
+                                onAiPromptChange = viewModel::updateScienceAiPrompt,
+                                onRunAi = viewModel::runElijahScienceAi,
+                                onSaveServerConfig = viewModel::setScienceServerConfig
                             )
 
                             MainTab.SERVICES -> ServicesScreen(
@@ -528,17 +569,17 @@ private fun ElijahBottomBar(
         )
 
         NavigationBarItem(
-            selected = selectedTab == MainTab.DISCOVER,
-            onClick = { onSelectTab(MainTab.DISCOVER) },
+            selected = selectedTab == MainTab.ELIJAH,
+            onClick = { onSelectTab(MainTab.ELIJAH) },
             icon = {
                 Icon(
-                    imageVector = if (selectedTab == MainTab.DISCOVER) Icons.Rounded.Explore else Icons.Outlined.Explore,
-                    contentDescription = stringResource(R.string.tab_discover)
+                    imageVector = if (selectedTab == MainTab.ELIJAH) Icons.Rounded.Science else Icons.Outlined.Science,
+                    contentDescription = stringResource(R.string.tab_elijah)
                 )
             },
-            label = { Text(stringResource(R.string.tab_discover)) },
+            label = { Text(stringResource(R.string.tab_elijah)) },
             colors = navItemColors,
-            modifier = Modifier.testTag("nav_discover")
+            modifier = Modifier.testTag("nav_elijah")
         )
 
         Box(
@@ -592,7 +633,7 @@ private fun ElijahBottomBar(
             },
             label = { Text(stringResource(R.string.tab_profile)) },
             colors = navItemColors,
-            modifier = Modifier.testTag("nav_services_profile")
+            modifier = Modifier.testTag("nav_profile")
         )
     }
 }
@@ -634,10 +675,10 @@ private fun ElijahNavigationRail(
             colors = railColors
         )
         NavigationRailItem(
-            selected = selectedTab == MainTab.DISCOVER,
-            onClick = { onSelectTab(MainTab.DISCOVER) },
-            icon = { Icon(Icons.Rounded.Explore, contentDescription = stringResource(R.string.tab_discover)) },
-            label = { Text(stringResource(R.string.tab_discover)) },
+            selected = selectedTab == MainTab.ELIJAH,
+            onClick = { onSelectTab(MainTab.ELIJAH) },
+            icon = { Icon(Icons.Rounded.Science, contentDescription = stringResource(R.string.tab_elijah)) },
+            label = { Text(stringResource(R.string.tab_elijah)) },
             colors = railColors
         )
         NavigationRailItem(
