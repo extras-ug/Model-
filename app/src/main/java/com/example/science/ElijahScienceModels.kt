@@ -65,8 +65,49 @@ enum class MoleculeEditorTool(val label: String) {
 
 enum class ScienceDomain(val label: String) {
     CHEMISTRY("Chemistry Lab"),
+    TECH_DEV("Tech Dev Lab"),
     AI_SCIENCE("AI Science")
 }
+
+enum class LogicGateType(val symbol: String) {
+    AND("AND"),
+    OR("OR"),
+    XOR("XOR"),
+    NAND("NAND"),
+    NOR("NOR")
+}
+
+data class LogicTruthRow(
+    val a: Boolean,
+    val b: Boolean,
+    val c: Boolean,
+    val stage1: Boolean,
+    val output: Boolean
+)
+
+data class TechDevUiState(
+    val activeToolTab: Int = 0, // 0 = Logic Circuit, 1 = IoT Firmware, 2 = API Schema
+    val gate1: LogicGateType = LogicGateType.XOR,
+    val gate2: LogicGateType = LogicGateType.AND,
+    val inA: Boolean = true,
+    val inB: Boolean = false,
+    val inC: Boolean = true,
+    val stage1Output: Boolean = true,
+    val finalOutput: Boolean = true,
+    val truthTable: List<LogicTruthRow> = emptyList(),
+    val logicVerilogCode: String = "",
+    val iotBoard: String = "ESP32-S3",
+    val iotSensor: String = "BME280 Environmental",
+    val iotPin: String = "GPIO_14",
+    val iotIntervalMs: Int = 2000,
+    val iotFirmwareCode: String = "",
+    val apiResourceName: String = "MoleculeAnalysis",
+    val apiMethod: String = "POST",
+    val apiEndpointPath: String = "/api/v1/moleculeanalysis",
+    val apiFieldsCsv: String = "id:string, formula:string, molarMass:number, verified:boolean",
+    val apiSchemaJson: String = "",
+    val lastTechSummary: String = ""
+)
 
 data class ElijahScienceUiState(
     val selectedDomain: ScienceDomain = ScienceDomain.CHEMISTRY,
@@ -84,10 +125,11 @@ data class ElijahScienceUiState(
     val undoStackSize: Int = 0,
     val aiPrompt: String = "",
     val aiLastAction: String = "",
-    val aiExplanation: String = "Select a preset molecule, use hand tools to add/move/replace/remove atoms, or apply editable functions below.",
+    val aiExplanation: String = "Select a preset molecule, use hand tools to add/move/replace/remove atoms, or switch to Tech Dev Lab.",
     val isProcessing: Boolean = false,
     val useServerLogic: Boolean = true,
     val serverUrl: String = "http://10.0.2.2:8787",
     val serverConnected: Boolean = false,
-    val lastMolExportPath: String? = null
+    val lastMolExportPath: String? = null,
+    val techDev: TechDevUiState = TechDevUiState()
 )

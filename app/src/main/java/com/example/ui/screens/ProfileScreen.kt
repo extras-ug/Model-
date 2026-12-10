@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -98,7 +99,8 @@ fun ProfileScreen(
     onSelectReel: (Reel) -> Unit,
     onOpenServiceSection: (ServiceSection) -> Unit,
     onOpenStudio: (StudioToolId) -> Unit,
-    onOpenActivity: () -> Unit
+    onOpenActivity: () -> Unit,
+    onSignOut: () -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var showEditDialog by remember { mutableStateOf(false) }
@@ -167,6 +169,18 @@ fun ProfileScreen(
                         imageVector = Icons.Rounded.Edit,
                         contentDescription = stringResource(R.string.profile_edit),
                         tint = MistGray
+                    )
+                }
+                IconButton(
+                    onClick = onSignOut,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("profile_sign_out_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Logout,
+                        contentDescription = "Sign Out",
+                        tint = PulseCoral
                     )
                 }
             }

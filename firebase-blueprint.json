@@ -2,248 +2,288 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Public creator profile for a VibeReel user (no PII such as email/phone).",
+      "description": "Public creator profile for an Elijah user (no PII such as email/phone).",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Firebase Auth UID of the user."
-        },
-        "handle": {
-          "type": "string",
-          "description": "Unique-style creator handle (2 to 30 chars)."
-        },
-        "displayName": {
-          "type": "string",
-          "description": "Creator display name (1 to 50 chars)."
-        },
-        "bio": {
-          "type": "string",
-          "description": "Optional short bio (up to 160 chars)."
-        },
-        "avatarUrl": {
-          "type": "string",
-          "description": "Optional profile avatar URL (up to 500 chars)."
-        },
-        "followersCount": {
-          "type": "integer",
-          "description": "Number of followers."
-        },
-        "followingCount": {
-          "type": "integer",
-          "description": "Number of followed creators."
-        },
-        "totalLikesCount": {
-          "type": "integer",
-          "description": "Total likes received across reels."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when profile was created (FieldValue.serverTimestamp())."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when profile was updated (FieldValue.serverTimestamp())."
-        }
+        "userId": { "type": "string", "description": "Firebase Auth UID of the user." },
+        "handle": { "type": "string", "description": "Creator handle (2 to 32 chars)." },
+        "displayName": { "type": "string", "description": "Creator display name (1 to 50 chars)." },
+        "bio": { "type": "string", "description": "Optional short bio (up to 160 chars)." },
+        "avatarUrl": { "type": "string", "description": "Optional profile avatar URL (up to 500 chars)." },
+        "followersCount": { "type": "integer", "description": "Number of followers." },
+        "followingCount": { "type": "integer", "description": "Number of followed creators." },
+        "totalLikesCount": { "type": "integer", "description": "Total likes received across reels." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
       },
-      "required": [
-        "userId",
-        "handle",
-        "displayName",
-        "followersCount",
-        "followingCount",
-        "totalLikesCount",
-        "createdAt",
-        "updatedAt"
-      ]
+      "required": ["userId", "handle", "displayName", "followersCount", "followingCount", "totalLikesCount", "createdAt", "updatedAt"]
     },
     "Reel": {
       "title": "Reel",
-      "description": "Short-form vertical video post in VibeReel.",
+      "description": "Short-form vertical video post in Elijah.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Creator UID."
-        },
-        "creatorHandle": {
-          "type": "string",
-          "description": "Creator handle displayed on the reel."
-        },
-        "creatorName": {
-          "type": "string",
-          "description": "Creator display name."
-        },
-        "creatorAvatarUrl": {
-          "type": "string",
-          "description": "Optional avatar URL of the creator."
-        },
-        "videoUrl": {
-          "type": "string",
-          "description": "HTTPS stream URL or app-local video file URI."
-        },
-        "caption": {
-          "type": "string",
-          "description": "Reel caption (up to 300 chars)."
-        },
-        "soundTitle": {
-          "type": "string",
-          "description": "Sound/music track title (up to 100 chars)."
-        },
-        "hashtags": {
-          "type": "array",
-          "description": "Up to 8 hashtags for discovery."
-        },
-        "accentColorHex": {
-          "type": "string",
-          "description": "Visual accent hex color for thumbnail/cover styling."
-        },
-        "visibility": {
-          "type": "string",
-          "enum": ["public", "private"],
-          "description": "Visibility of the reel."
-        },
-        "likesCount": {
-          "type": "integer",
-          "description": "Total likes count."
-        },
-        "commentsCount": {
-          "type": "integer",
-          "description": "Total comments count."
-        },
-        "bookmarksCount": {
-          "type": "integer",
-          "description": "Total bookmarks count."
-        },
-        "sharesCount": {
-          "type": "integer",
-          "description": "Total shares count."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server creation timestamp."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server update timestamp."
-        }
+        "userId": { "type": "string" },
+        "creatorHandle": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "creatorAvatarUrl": { "type": "string" },
+        "videoUrl": { "type": "string" },
+        "caption": { "type": "string" },
+        "soundTitle": { "type": "string" },
+        "hashtags": { "type": "array", "items": { "type": "string" } },
+        "accentColorHex": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "likesCount": { "type": "integer" },
+        "commentsCount": { "type": "integer" },
+        "bookmarksCount": { "type": "integer" },
+        "sharesCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "userId",
-        "creatorHandle",
-        "creatorName",
-        "videoUrl",
-        "caption",
-        "soundTitle",
-        "hashtags",
-        "accentColorHex",
-        "visibility",
-        "likesCount",
-        "commentsCount",
-        "bookmarksCount",
-        "sharesCount",
-        "createdAt",
-        "updatedAt"
-      ]
+      "required": ["userId", "creatorHandle", "creatorName", "videoUrl", "caption", "soundTitle", "hashtags", "accentColorHex", "visibility", "likesCount", "commentsCount", "bookmarksCount", "sharesCount", "createdAt", "updatedAt"]
     },
     "ReelComment": {
       "title": "ReelComment",
       "description": "Comment on a Reel.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Author UID."
-        },
-        "authorHandle": {
-          "type": "string",
-          "description": "Author handle."
-        },
-        "authorAvatarUrl": {
-          "type": "string",
-          "description": "Optional author avatar URL."
-        },
-        "reelVisibility": {
-          "type": "string",
-          "enum": ["public", "private"],
-          "description": "Denormalized visibility from parent reel for flat evaluation."
-        },
-        "text": {
-          "type": "string",
-          "description": "Comment text (1 to 280 chars)."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server creation timestamp."
-        }
+        "userId": { "type": "string" },
+        "authorHandle": { "type": "string" },
+        "authorAvatarUrl": { "type": "string" },
+        "reelVisibility": { "type": "string", "enum": ["public", "private"] },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "userId",
-        "authorHandle",
-        "reelVisibility",
-        "text",
-        "createdAt"
-      ]
+      "required": ["userId", "authorHandle", "reelVisibility", "text", "createdAt"]
     },
     "UserEngagementRef": {
       "title": "UserEngagementRef",
       "description": "Reference record for liked reels, saved reels, or followed creators.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Owner UID."
-        },
-        "targetId": {
-          "type": "string",
-          "description": "Reel ID or Creator ID."
-        },
-        "targetHandle": {
-          "type": "string",
-          "description": "Optional target creator handle."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server creation timestamp."
-        }
+        "userId": { "type": "string" },
+        "targetId": { "type": "string" },
+        "targetHandle": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "userId",
-        "targetId",
-        "createdAt"
-      ]
+      "required": ["userId", "targetId", "createdAt"]
+    },
+    "ShareRecord": {
+      "title": "ShareRecord",
+      "description": "Recorded share event for a reel.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "reelId": { "type": "string" },
+        "targetChannel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "reelId", "targetChannel", "createdAt"]
+    },
+    "BankAccount": {
+      "title": "BankAccount",
+      "description": "User's primary Elijah checking wallet and virtual card settings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "accountNumber": { "type": "string" },
+        "accountHolder": { "type": "string" },
+        "tierLabel": { "type": "string" },
+        "balance": { "type": "number" },
+        "currency": { "type": "string" },
+        "cardFrozen": { "type": "boolean" },
+        "virtualCardLast4": { "type": "string" },
+        "monthlySpendLimit": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "accountNumber", "accountHolder", "tierLabel", "balance", "currency", "cardFrozen", "virtualCardLast4", "monthlySpendLimit", "createdAt", "updatedAt"]
+    },
+    "PersonAccount": {
+      "title": "PersonAccount",
+      "description": "Person account ledger keyed by standalone Elijah ID (e.g. 0732884216).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "handle": { "type": "string" },
+        "accountNumber": { "type": "string" },
+        "balance": { "type": "number" },
+        "accentColorHex": { "type": "string" },
+        "isOwner": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "handle", "accountNumber", "balance", "accentColorHex", "isOwner", "createdAt", "updatedAt"]
+    },
+    "BankTransaction": {
+      "title": "BankTransaction",
+      "description": "Per-person financial transaction history entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "personId": { "type": "string" },
+        "counterpartyId": { "type": "string" },
+        "counterpartyName": { "type": "string" },
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "category": { "type": "string", "enum": ["DEPOSIT", "TRANSFER", "SAVINGS", "LOAN", "AD_SPEND", "UTILITY", "REWARD"] },
+        "amount": { "type": "number" },
+        "isCredit": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "personId", "counterpartyId", "counterpartyName", "title", "subtitle", "category", "amount", "isCredit", "createdAt"]
+    },
+    "SavingsVault": {
+      "title": "SavingsVault",
+      "description": "High-yield goal savings vault.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "targetAmount": { "type": "number" },
+        "savedAmount": { "type": "number" },
+        "apyPercent": { "type": "number" },
+        "accentColorHex": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "targetAmount", "savedAmount", "apyPercent", "accentColorHex", "createdAt", "updatedAt"]
+    },
+    "LoanRecord": {
+      "title": "LoanRecord",
+      "description": "Creator instant credit loan record and repayment status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "purpose": { "type": "string" },
+        "principalAmount": { "type": "number" },
+        "remainingAmount": { "type": "number" },
+        "aprPercent": { "type": "number" },
+        "termMonths": { "type": "integer" },
+        "monthlyPayment": { "type": "number" },
+        "status": { "type": "string", "enum": ["ACTIVE", "PAID"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "purpose", "principalAmount", "remainingAmount", "aprPercent", "termMonths", "monthlyPayment", "status", "createdAt", "updatedAt"]
+    },
+    "AdCampaign": {
+      "title": "AdCampaign",
+      "description": "Promoted reel ad campaign synced with 10-reel feed ad breaks.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "reelId": { "type": "string" },
+        "campaignTitle": { "type": "string" },
+        "goal": { "type": "string" },
+        "targetAudience": { "type": "string" },
+        "dailyBudget": { "type": "number" },
+        "totalBudget": { "type": "number" },
+        "impressions": { "type": "integer" },
+        "clicks": { "type": "integer" },
+        "status": { "type": "string", "enum": ["ACTIVE", "PAUSED", "COMPLETED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "reelId", "campaignTitle", "goal", "targetAudience", "dailyBudget", "totalBudget", "impressions", "clicks", "status", "createdAt", "updatedAt"]
+    },
+    "StudioExport": {
+      "title": "StudioExport",
+      "description": "Exported artifact metadata for PDF, PS, Illustrator, Premiere, Audition, Architecture, and Science.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "toolId": { "type": "string", "enum": ["pdf", "ps", "illustrator", "premiere", "audition", "architecture"] },
+        "fileName": { "type": "string" },
+        "filePath": { "type": "string" },
+        "summary": { "type": "string" },
+        "executedOnServer": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "toolId", "fileName", "filePath", "summary", "executedOnServer", "createdAt"]
+    },
+    "ArchitectureProject": {
+      "title": "ArchitectureProject",
+      "description": "Persistent CAD & BIM floor plan project using native Firestore rooms array.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectName": { "type": "string" },
+        "ceilingHeightMeters": { "type": "number" },
+        "costPerSqMeterUsd": { "type": "number" },
+        "rooms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "name": { "type": "string" },
+              "widthMeters": { "type": "number" },
+              "lengthMeters": { "type": "number" },
+              "doors": { "type": "integer" },
+              "windows": { "type": "integer" },
+              "accentHex": { "type": "string" }
+            }
+          }
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "projectName", "ceilingHeightMeters", "costPerSqMeterUsd", "rooms", "createdAt", "updatedAt"]
+    },
+    "SavedMolecule": {
+      "title": "SavedMolecule",
+      "description": "Saved custom chemistry molecule graph from the Elijah interactive editor.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "iupac": { "type": "string" },
+        "description": { "type": "string" },
+        "formula": { "type": "string" },
+        "molarMass": { "type": "number" },
+        "atoms": { "type": "array", "items": { "type": "object" } },
+        "bonds": { "type": "array", "items": { "type": "object" } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "formula", "molarMass", "atoms", "bonds", "createdAt", "updatedAt"]
+    },
+    "TechProject": {
+      "title": "TechProject",
+      "description": "Saved technology development project (digital logic circuit, IoT firmware, or API schema).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "toolType": { "type": "string", "enum": ["LOGIC_CIRCUIT", "IOT_FIRMWARE", "API_SCHEMA"] },
+        "summary": { "type": "string" },
+        "configData": { "type": "object" },
+        "generatedArtifact": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "toolType", "summary", "configData", "generatedArtifact", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
-    "/users/{userId}": {
-      "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Public creator profiles keyed by UID."
-    },
-    "/users/{userId}/liked_reels/{reelId}": {
-      "schema": { "$ref": "#/entities/UserEngagementRef" },
-      "description": "Reels liked by the user."
-    },
-    "/users/{userId}/saved_reels/{reelId}": {
-      "schema": { "$ref": "#/entities/UserEngagementRef" },
-      "description": "Reels bookmarked by the user."
-    },
-    "/users/{userId}/following/{creatorId}": {
-      "schema": { "$ref": "#/entities/UserEngagementRef" },
-      "description": "Creators followed by the user."
-    },
-    "/reels/{reelId}": {
-      "schema": { "$ref": "#/entities/Reel" },
-      "description": "Short-form video reels."
-    },
-    "/reels/{reelId}/comments/{commentId}": {
-      "schema": { "$ref": "#/entities/ReelComment" },
-      "description": "Comments belonging to a reel."
-    }
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Creator profiles keyed by UID." },
+    "/users/{userId}/liked_reels/{reelId}": { "schema": { "$ref": "#/entities/UserEngagementRef" }, "description": "Reels liked by the user." },
+    "/users/{userId}/saved_reels/{reelId}": { "schema": { "$ref": "#/entities/UserEngagementRef" }, "description": "Reels saved by the user." },
+    "/users/{userId}/following/{creatorId}": { "schema": { "$ref": "#/entities/UserEngagementRef" }, "description": "Creators followed by the user." },
+    "/users/{userId}/shared_reels/{shareId}": { "schema": { "$ref": "#/entities/ShareRecord" }, "description": "Reel share logs recorded by the user." },
+    "/users/{userId}/bank_accounts/{accountId}": { "schema": { "$ref": "#/entities/BankAccount" }, "description": "Primary checking wallet and card settings." },
+    "/users/{userId}/people/{personId}": { "schema": { "$ref": "#/entities/PersonAccount" }, "description": "People accounts with standalone Elijah IDs." },
+    "/users/{userId}/transactions/{txId}": { "schema": { "$ref": "#/entities/BankTransaction" }, "description": "Immutable per-person transaction history." },
+    "/users/{userId}/savings_vaults/{vaultId}": { "schema": { "$ref": "#/entities/SavingsVault" }, "description": "Savings vaults." },
+    "/users/{userId}/loans/{loanId}": { "schema": { "$ref": "#/entities/LoanRecord" }, "description": "Creator loans." },
+    "/users/{userId}/ad_campaigns/{campaignId}": { "schema": { "$ref": "#/entities/AdCampaign" }, "description": "Promoted reel ad campaigns." },
+    "/users/{userId}/studio_exports/{exportId}": { "schema": { "$ref": "#/entities/StudioExport" }, "description": "Creative and studio file export records." },
+    "/users/{userId}/architecture_projects/{projectId}": { "schema": { "$ref": "#/entities/ArchitectureProject" }, "description": "Architecture CAD floor plan projects." },
+    "/users/{userId}/molecules/{moleculeId}": { "schema": { "$ref": "#/entities/SavedMolecule" }, "description": "Saved custom chemistry molecules." },
+    "/users/{userId}/tech_projects/{projectId}": { "schema": { "$ref": "#/entities/TechProject" }, "description": "Saved technology development prototypes." },
+    "/reels/{reelId}": { "schema": { "$ref": "#/entities/Reel" }, "description": "Short-form video reels." },
+    "/reels/{reelId}/comments/{commentId}": { "schema": { "$ref": "#/entities/ReelComment" }, "description": "Comments belonging to a reel." }
   }
 }

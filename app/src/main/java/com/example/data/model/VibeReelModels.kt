@@ -130,6 +130,36 @@ data class AdCampaign(
     val updatedAt: Long = 0L
 )
 
+data class SavedMoleculeRecord(
+    val id: String = "",
+    val name: String = "",
+    val iupac: String = "",
+    val description: String = "",
+    val formula: String = "",
+    val molarMass: Double = 0.0,
+    val atoms: List<com.example.science.MoleculeAtom> = emptyList(),
+    val bonds: List<com.example.science.MoleculeBond> = emptyList(),
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
+)
+
+enum class TechProjectType(val label: String) {
+    LOGIC_CIRCUIT("Logic Circuit"),
+    IOT_FIRMWARE("IoT Firmware"),
+    API_SCHEMA("API & Schema")
+}
+
+data class TechProjectRecord(
+    val id: String = "",
+    val name: String = "",
+    val toolType: TechProjectType = TechProjectType.LOGIC_CIRCUIT,
+    val summary: String = "",
+    val configData: Map<String, String> = emptyMap(),
+    val generatedArtifact: String = "",
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
+)
+
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
     data class Success<T>(val data: T) : UiState<T>

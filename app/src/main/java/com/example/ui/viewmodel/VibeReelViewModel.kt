@@ -14,19 +14,25 @@ import com.example.data.model.MainTab
 import com.example.data.model.PersonAccount
 import com.example.data.model.Reel
 import com.example.data.model.ReelComment
+import com.example.data.model.SavedMoleculeRecord
 import com.example.data.model.SavingsVault
 import com.example.data.model.ServiceSection
+import com.example.data.model.TechProjectRecord
+import com.example.data.model.TechProjectType
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.repository.VibeReelRepository
 import com.example.science.ElijahScienceClient
 import com.example.science.ElijahScienceUiState
+import com.example.science.LogicGateType
 import com.example.science.MoleculeEditorTool
 import com.example.science.MoleculeGraph
 import com.example.science.ScienceDomain
+import com.example.science.TechDevUiState
 import com.example.studio.ArchitectureRoom
 import com.example.studio.StudioExportRecord
 import com.example.studio.StudioToolId
+import com.google.firebase.firestore.FirebaseFirestoreException
 import java.util.UUID
 import kotlin.math.hypot
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -35,6 +41,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -50,7 +57,9 @@ fun Reel.creatorFollowKey(): String {
 @OptIn(ExperimentalCoroutinesApi::class)
 class VibeReelViewModel(
     private val repository: VibeReelRepository,
-    private val currentUserId: String = VibeReelRepository.LOCAL_USER_ID
+    private val currentUserId: String,
+    initialDisplayName: String? = null,
+    initialPhotoUrl: String? = null
 ) : ViewModel() {
 
     private val _selectedTab = MutableStateFlow(MainTab.FEED)
@@ -98,11 +107,19 @@ class VibeReelViewModel(
                 elements = ElijahScienceClient.defaultElements,
                 presets = ElijahScienceClient.defaultPresets,
                 molecule = initialMol,
-                analysis = ElijahScienceClient.analyzeLocally(initialMol)
+                analysis = ElijahScienceClient.analyzeLocally(initialMol),
+                techDev = ElijahScienceClient.evaluateTechDevLocally(TechDevUiState())
             )
         }
     )
     val elijahScienceState: StateFlow<ElijahScienceUiState> = _elijahScienceState.asStateFlow()
+
+    private fun unwrapFirestoreMessage(error: Throwable, fallback: String): String {
+        val fsError = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        return fsError?.message ?: error.message ?: fallback
+    }
 
     val userProfile: StateFlow<UserProfile?> = repository.observeUserProfile(currentUserId)
         .catch { error ->
@@ -117,7 +134,7 @@ class VibeReelViewModel(
         .catch { error ->
             if (error is CancellationException) throw error
             Log.w(TAG, "Error observing reels", error)
-            emit(UiState.Error(error.message ?: "Unable to load reels"))
+            emit(UiState.Error(unwrapFirestoreMessage(error, "Unable to load reels")))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
 
@@ -228,25 +245,47 @@ class VibeReelViewModel(
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
 
-    val activeCommentsState: StateFlow<UiState<List<ReelComment>>> = _activeCommentReelId
-        .flatMapLatest { reelId ->
-            if (reelId.isNullOrBlank()) {
-                flowOf<UiState<List<ReelComment>>>(UiState.Success(emptyList()))
-            } else {
-                repository.observeComments(reelId)
-                    .map<List<ReelComment>, UiState<List<ReelComment>>> { UiState.Success(it) }
-                    .catch { error ->
-                        if (error is CancellationException) throw error
-                        Log.w(TAG, "Error observing comments", error)
-                        emit(UiState.Error(error.message ?: "Unable to load comments"))
-                    }
-            }
+    val savedMolecules: StateFlow<List<SavedMoleculeRecord>> = repository.observeSavedMolecules()
+        .catch { error ->
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing saved molecules", error)
+            emit(emptyList())
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
+    val techProjects: StateFlow<List<TechProjectRecord>> = repository.observeTechProjects()
+        .catch { error ->
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing tech projects", error)
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
+    val activeCommentsState: StateFlow<UiState<List<ReelComment>>> = combine(
+        _activeCommentReelId,
+        myReels
+    ) { reelId, ownReels ->
+        reelId to ownReels
+    }.flatMapLatest { (reelId, ownReels) ->
+        if (reelId.isNullOrBlank()) {
+            flowOf<UiState<List<ReelComment>>>(UiState.Success(emptyList()))
+        } else {
+            val isPrivateOwner = ownReels.firstOrNull { it.id == reelId }?.visibility == "private"
+            repository.observeComments(reelId, isPrivateOwnerOnly = isPrivateOwner)
+                .map<List<ReelComment>, UiState<List<ReelComment>>> { UiState.Success(it) }
+                .catch { error ->
+                    if (error is CancellationException) throw error
+                    Log.w(TAG, "Error observing comments", error)
+                    emit(UiState.Error(unwrapFirestoreMessage(error, "Unable to load comments")))
+                }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
 
     init {
         viewModelScope.launch {
-            repository.ensureInitialData()
+            repository.ensureInitialData(initialDisplayName, initialPhotoUrl).onFailure { err ->
+                Log.w(TAG, "Initial seed warning", err)
+            }
         }
     }
 
@@ -980,6 +1019,154 @@ class VibeReelViewModel(
             } else {
                 "Server offline — running local chemistry & AI bridge"
             }
+        }
+    }
+
+    // --- Cloud Save/Load for Chemistry Molecules & Technology Development Tools ---
+
+    fun saveCurrentMoleculeToCloud() {
+        val cur = _elijahScienceState.value
+        viewModelScope.launch {
+            repository.saveMoleculeGraph(cur.molecule, cur.analysis)
+                .onSuccess { saved ->
+                    _statusMessage.value = "Saved ${saved.name} (${saved.formula}) to Cloud Firestore"
+                }
+                .onFailure { err ->
+                    _statusMessage.value = err.localizedMessage ?: "Failed to save molecule"
+                }
+        }
+    }
+
+    fun loadSavedMolecule(record: SavedMoleculeRecord) {
+        pushMoleculeUndo()
+        val loaded = MoleculeGraph(
+            id = record.id,
+            name = record.name,
+            iupac = record.iupac,
+            description = record.description,
+            atoms = record.atoms,
+            bonds = record.bonds
+        )
+        updateMoleculeAndAnalyze(loaded, selectedAtomId = null, pendingBondAtomId = null)
+        _statusMessage.value = "Loaded ${record.name} (${record.formula})"
+    }
+
+    fun deleteSavedMolecule(moleculeId: String) {
+        viewModelScope.launch {
+            repository.deleteSavedMolecule(moleculeId)
+                .onSuccess { _statusMessage.value = "Deleted saved molecule" }
+                .onFailure { _statusMessage.value = it.localizedMessage ?: "Delete failed" }
+        }
+    }
+
+    fun selectTechToolTab(tabIndex: Int) {
+        val nextTech = ElijahScienceClient.evaluateTechDevLocally(
+            _elijahScienceState.value.techDev.copy(activeToolTab = tabIndex.coerceIn(0, 2))
+        )
+        _elijahScienceState.value = _elijahScienceState.value.copy(techDev = nextTech)
+    }
+
+    fun setLogicGate1(gate: LogicGateType) {
+        val nextTech = ElijahScienceClient.evaluateTechDevLocally(
+            _elijahScienceState.value.techDev.copy(gate1 = gate)
+        )
+        _elijahScienceState.value = _elijahScienceState.value.copy(techDev = nextTech)
+    }
+
+    fun setLogicGate2(gate: LogicGateType) {
+        val nextTech = ElijahScienceClient.evaluateTechDevLocally(
+            _elijahScienceState.value.techDev.copy(gate2 = gate)
+        )
+        _elijahScienceState.value = _elijahScienceState.value.copy(techDev = nextTech)
+    }
+
+    fun toggleLogicInput(pin: Char) {
+        val t = _elijahScienceState.value.techDev
+        val updated = when (pin) {
+            'A' -> t.copy(inA = !t.inA)
+            'B' -> t.copy(inB = !t.inB)
+            else -> t.copy(inC = !t.inC)
+        }
+        _elijahScienceState.value = _elijahScienceState.value.copy(
+            techDev = ElijahScienceClient.evaluateTechDevLocally(updated)
+        )
+    }
+
+    fun setIotConfig(board: String, sensor: String, pin: String, intervalMs: Int) {
+        val updated = _elijahScienceState.value.techDev.copy(
+            iotBoard = board,
+            iotSensor = sensor,
+            iotPin = pin,
+            iotIntervalMs = intervalMs
+        )
+        _elijahScienceState.value = _elijahScienceState.value.copy(
+            techDev = ElijahScienceClient.evaluateTechDevLocally(updated)
+        )
+    }
+
+    fun setApiSchemaConfig(resourceName: String, method: String, endpointPath: String, fieldsCsv: String) {
+        val updated = _elijahScienceState.value.techDev.copy(
+            apiResourceName = resourceName,
+            apiMethod = method,
+            apiEndpointPath = endpointPath,
+            apiFieldsCsv = fieldsCsv
+        )
+        _elijahScienceState.value = _elijahScienceState.value.copy(
+            techDev = ElijahScienceClient.evaluateTechDevLocally(updated)
+        )
+    }
+
+    fun runTechDevEvaluation() {
+        val cur = _elijahScienceState.value
+        _elijahScienceState.value = cur.copy(isProcessing = true)
+        viewModelScope.launch {
+            val (fromServer, nextTech) = ElijahScienceClient.evaluateTechDevWithServer(
+                state = cur.techDev,
+                useServer = cur.useServerLogic,
+                serverBaseUrl = cur.serverUrl
+            )
+            _elijahScienceState.value = _elijahScienceState.value.copy(
+                techDev = nextTech,
+                serverConnected = fromServer || _elijahScienceState.value.serverConnected,
+                isProcessing = false
+            )
+        }
+    }
+
+    fun saveCurrentTechProject(customTitle: String) {
+        val tech = _elijahScienceState.value.techDev
+        viewModelScope.launch {
+            val (type, cfg, artifact) = when (tech.activeToolTab) {
+                1 -> Triple(
+                    TechProjectType.IOT_FIRMWARE,
+                    mapOf("board" to tech.iotBoard, "sensor" to tech.iotSensor, "pin" to tech.iotPin, "intervalMs" to tech.iotIntervalMs.toString()),
+                    tech.iotFirmwareCode
+                )
+                2 -> Triple(
+                    TechProjectType.API_SCHEMA,
+                    mapOf("resource" to tech.apiResourceName, "method" to tech.apiMethod, "endpoint" to tech.apiEndpointPath),
+                    tech.apiSchemaJson
+                )
+                else -> Triple(
+                    TechProjectType.LOGIC_CIRCUIT,
+                    mapOf("gate1" to tech.gate1.symbol, "gate2" to tech.gate2.symbol, "inA" to tech.inA.toString(), "inB" to tech.inB.toString(), "inC" to tech.inC.toString(), "output" to tech.finalOutput.toString()),
+                    tech.logicVerilogCode
+                )
+            }
+            val title = customTitle.trim().ifBlank { "${type.label} Prototype" }
+            repository.saveTechProject(title, type, tech.lastTechSummary, cfg, artifact)
+                .onSuccess { saved ->
+                    _statusMessage.value = "Saved ${saved.name} to Cloud Firestore"
+                }
+                .onFailure { _statusMessage.value = it.localizedMessage ?: "Save failed" }
+        }
+    }
+
+    fun deleteTechProject(projectId: String) {
+        viewModelScope.launch {
+            repository.deleteTechProject(projectId)
+                .onSuccess { _statusMessage.value = "Deleted tech prototype" }
+                .onFailure { _statusMessage.value = it.localizedMessage ?: "Delete failed" }
         }
     }
 

@@ -8,7 +8,10 @@ const {
   analyzeMolecule,
   buildMolV2000,
   runAiScienceAssistant,
-  applyEditableFunction
+  applyEditableFunction,
+  simulateLogicCircuit,
+  generateIotFirmware,
+  generateApiSchema
 } = require('./elijahScienceAiLogic');
 
 const PORT = Number(process.env.PORT || 8787);
@@ -175,6 +178,25 @@ const server = http.createServer((req, res) => {
           molV2000: molText,
           downloadUrl: `http://${req.headers.host || `localhost:${PORT}`}/api/studio/files/${encodeURIComponent(fileName)}`
         });
+      } catch (e) {
+        sendJson(res, 400, { ok: false, error: e.message });
+      }
+    });
+    return;
+  }
+
+  if (req.method === 'POST' && req.url === '/api/elijah/tech/evaluate') {
+    readJsonBody(req, (err, parsed) => {
+      if (err) return sendJson(res, 400, { ok: false, error: err.message });
+      try {
+        const toolType = String(parsed.toolType || 'LOGIC_CIRCUIT');
+        const params = parsed.params || {};
+        const result = toolType === 'IOT_FIRMWARE'
+          ? generateIotFirmware(params)
+          : toolType === 'API_SCHEMA'
+            ? generateApiSchema(params)
+            : simulateLogicCircuit(params);
+        sendJson(res, 200, { ok: true, result });
       } catch (e) {
         sendJson(res, 400, { ok: false, error: e.message });
       }

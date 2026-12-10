@@ -48,8 +48,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,12 +67,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.auth.AuthManager
+import com.example.auth.authStateFlow
 import com.example.data.model.MainTab
 import com.example.data.model.Reel
 import com.example.data.model.ServiceSection
 import com.example.data.model.UiState
 import com.example.data.repository.VibeReelRepository
 import com.example.studio.StudioToolId
+import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CommentsBottomSheet
 import com.example.ui.screens.CreateReelScreen
 import com.example.ui.screens.CreativeStudioScreen
@@ -90,6 +95,9 @@ import com.example.ui.theme.PulseCoral
 import com.example.ui.theme.VibeReelTheme
 import com.example.ui.viewmodel.VibeReelViewModel
 import com.example.ui.viewmodel.creatorFollowKey
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -108,11 +116,37 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AppContent() {
-    ElijahMainShell(currentUserId = VibeReelRepository.LOCAL_USER_ID)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val auth = remember { Firebase.auth }
+    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+
+    val user = currentUser
+    if (user == null) {
+        AuthScreen()
+    } else {
+        key(user.uid) {
+            ElijahMainShell(
+                currentUserId = user.uid,
+                initialDisplayName = user.displayName,
+                initialPhotoUrl = user.photoUrl?.toString(),
+                onSignOut = {
+                    scope.launch {
+                        AuthManager.signOut(context)
+                    }
+                }
+            )
+        }
+    }
 }
 
 @Composable
-fun ElijahMainShell(currentUserId: String) {
+fun ElijahMainShell(
+    currentUserId: String,
+    initialDisplayName: String?,
+    initialPhotoUrl: String?,
+    onSignOut: () -> Unit
+) {
     val context = LocalContext.current
 
     val viewModel: VibeReelViewModel = viewModel(
@@ -122,7 +156,12 @@ fun ElijahMainShell(currentUserId: String) {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                VibeReelViewModel(VibeReelRepository(app), currentUserId)
+                VibeReelViewModel(
+                    repository = VibeReelRepository(app, currentUserId),
+                    currentUserId = currentUserId,
+                    initialDisplayName = initialDisplayName,
+                    initialPhotoUrl = initialPhotoUrl
+                )
             }
         }
     )
@@ -149,6 +188,8 @@ fun ElijahMainShell(currentUserId: String) {
     val adCampaigns by viewModel.adCampaigns.collectAsStateWithLifecycle()
     val studioExports by viewModel.studioExports.collectAsStateWithLifecycle()
     val savedArchitectureProject by viewModel.savedArchitectureProject.collectAsStateWithLifecycle()
+    val savedMolecules by viewModel.savedMolecules.collectAsStateWithLifecycle()
+    val techProjects by viewModel.techProjects.collectAsStateWithLifecycle()
     val activeCommentReelId by viewModel.activeCommentReelId.collectAsStateWithLifecycle()
     val activeCommentsState by viewModel.activeCommentsState.collectAsStateWithLifecycle()
     val showDiscoverOverlay by viewModel.showDiscoverOverlay.collectAsStateWithLifecycle()
@@ -398,7 +439,21 @@ fun ElijahMainShell(currentUserId: String) {
                                 onExportMol = { viewModel.exportMoleculeMolFile(context) },
                                 onAiPromptChange = viewModel::updateScienceAiPrompt,
                                 onRunAi = viewModel::runElijahScienceAi,
-                                onSaveServerConfig = viewModel::setScienceServerConfig
+                                onSaveServerConfig = viewModel::setScienceServerConfig,
+                                savedMolecules = savedMolecules,
+                                techProjects = techProjects,
+                                onSaveMoleculeToCloud = viewModel::saveCurrentMoleculeToCloud,
+                                onLoadSavedMolecule = viewModel::loadSavedMolecule,
+                                onDeleteSavedMolecule = viewModel::deleteSavedMolecule,
+                                onSelectTechToolTab = viewModel::selectTechToolTab,
+                                onSelectLogicGate1 = viewModel::setLogicGate1,
+                                onSelectLogicGate2 = viewModel::setLogicGate2,
+                                onToggleLogicInput = viewModel::toggleLogicInput,
+                                onUpdateIotConfig = viewModel::setIotConfig,
+                                onUpdateApiConfig = viewModel::setApiSchemaConfig,
+                                onRunTechEval = viewModel::runTechDevEvaluation,
+                                onSaveTechProject = viewModel::saveCurrentTechProject,
+                                onDeleteTechProject = viewModel::deleteTechProject
                             )
 
                             MainTab.SERVICES -> ServicesScreen(
@@ -453,7 +508,8 @@ fun ElijahMainShell(currentUserId: String) {
                                 onSelectReel = { reel -> overlayReelId = reel.id },
                                 onOpenServiceSection = viewModel::openServicesSection,
                                 onOpenStudio = { tool -> activeStudioTool = tool },
-                                onOpenActivity = { showActivityOverlay = true }
+                                onOpenActivity = { showActivityOverlay = true },
+                                onSignOut = onSignOut
                             )
                         }
                     }

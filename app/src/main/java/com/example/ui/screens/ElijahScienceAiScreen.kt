@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FindReplace
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material3.AlertDialog
@@ -79,8 +80,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.SavedMoleculeRecord
+import com.example.data.model.TechProjectRecord
 import com.example.science.ChemElementSpec
 import com.example.science.ElijahScienceUiState
+import com.example.science.LogicGateType
 import com.example.science.MoleculeEditorTool
 import com.example.science.MoleculeGraph
 import com.example.science.ScienceDomain
@@ -125,7 +129,21 @@ fun ElijahScienceAiScreen(
     onExportMol: () -> Unit,
     onAiPromptChange: (String) -> Unit,
     onRunAi: (String) -> Unit,
-    onSaveServerConfig: (Boolean, String) -> Unit
+    onSaveServerConfig: (Boolean, String) -> Unit,
+    savedMolecules: List<SavedMoleculeRecord> = emptyList(),
+    techProjects: List<TechProjectRecord> = emptyList(),
+    onSaveMoleculeToCloud: () -> Unit = {},
+    onLoadSavedMolecule: (SavedMoleculeRecord) -> Unit = {},
+    onDeleteSavedMolecule: (String) -> Unit = {},
+    onSelectTechToolTab: (Int) -> Unit = {},
+    onSelectLogicGate1: (LogicGateType) -> Unit = {},
+    onSelectLogicGate2: (LogicGateType) -> Unit = {},
+    onToggleLogicInput: (Char) -> Unit = {},
+    onUpdateIotConfig: (String, String, String, Int) -> Unit = { _, _, _, _ -> },
+    onUpdateApiConfig: (String, String, String, String) -> Unit = { _, _, _, _ -> },
+    onRunTechEval: () -> Unit = {},
+    onSaveTechProject: (String) -> Unit = {},
+    onDeleteTechProject: (String) -> Unit = {}
 ) {
     var showServerDialog by remember { mutableStateOf(false) }
     var showMolPreviewDialog by remember { mutableStateOf(false) }
@@ -241,6 +259,7 @@ fun ElijahScienceAiScreen(
                         Icon(
                             imageVector = when (domain) {
                                 ScienceDomain.CHEMISTRY -> Icons.Rounded.Biotech
+                                ScienceDomain.TECH_DEV -> Icons.Rounded.Memory
                                 ScienceDomain.AI_SCIENCE -> Icons.Rounded.AutoAwesome
                             },
                             contentDescription = domain.label,
@@ -323,10 +342,38 @@ fun ElijahScienceAiScreen(
                     }
 
                     item {
+                        SavedMoleculesCloudCard(
+                            savedMolecules = savedMolecules,
+                            onSaveCurrentMolecule = onSaveMoleculeToCloud,
+                            onLoadMolecule = onLoadSavedMolecule,
+                            onDeleteMolecule = onDeleteSavedMolecule
+                        )
+                    }
+
+                    item {
                         AiSciencePromptCard(
                             state = state,
                             onPromptChange = onAiPromptChange,
                             onRunAi = onRunAi
+                        )
+                    }
+                }
+
+                ScienceDomain.TECH_DEV -> {
+                    item {
+                        TechDevWorkspaceSection(
+                            techState = state.techDev,
+                            savedProjects = techProjects,
+                            isProcessing = state.isProcessing,
+                            onSelectToolTab = onSelectTechToolTab,
+                            onSelectGate1 = onSelectLogicGate1,
+                            onSelectGate2 = onSelectLogicGate2,
+                            onToggleLogicInput = onToggleLogicInput,
+                            onUpdateIotConfig = onUpdateIotConfig,
+                            onUpdateApiConfig = onUpdateApiConfig,
+                            onRunEvaluation = onRunTechEval,
+                            onSaveProject = onSaveTechProject,
+                            onDeleteProject = onDeleteTechProject
                         )
                     }
                 }

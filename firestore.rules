@@ -77,6 +77,138 @@ service cloud.firestore {
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
+    function isValidShareRecord(data, expectedUserId) {
+      return data.userId is string && data.userId == expectedUserId &&
+             data.reelId is string && isValidId(data.reelId) &&
+             data.targetChannel is string && data.targetChannel.size() >= 1 && data.targetChannel.size() <= 40 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidBankAccount(data, expectedUserId) {
+      return data.userId is string && data.userId == expectedUserId &&
+             data.accountNumber is string && data.accountNumber.size() >= 1 && data.accountNumber.size() <= 32 &&
+             data.accountHolder is string && data.accountHolder.size() >= 1 && data.accountHolder.size() <= 60 &&
+             data.tierLabel is string && data.tierLabel.size() >= 1 && data.tierLabel.size() <= 80 &&
+             data.balance is number && data.balance >= 0 &&
+             data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 8 &&
+             data.cardFrozen is bool &&
+             data.virtualCardLast4 is string && data.virtualCardLast4.size() == 4 &&
+             data.monthlySpendLimit is number && data.monthlySpendLimit >= 100 && data.monthlySpendLimit <= 25000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPersonAccount(data, expectedUserId) {
+      return data.userId is string && data.userId == expectedUserId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             data.handle is string && data.handle.size() >= 2 && data.handle.size() <= 32 &&
+             data.accountNumber is string && data.accountNumber.size() >= 1 && data.accountNumber.size() <= 24 &&
+             data.balance is number && data.balance >= 0 &&
+             data.accentColorHex is string && data.accentColorHex.size() >= 4 && data.accentColorHex.size() <= 16 &&
+             data.isOwner is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBankTransaction(data, expectedUserId) {
+      return data.userId is string && data.userId == expectedUserId &&
+             data.personId is string && data.personId.size() >= 1 && data.personId.size() <= 128 &&
+             data.counterpartyId is string && data.counterpartyId.size() >= 1 && data.counterpartyId.size() <= 128 &&
+             data.counterpartyName is string && data.counterpartyName.size() >= 1 && data.counterpartyName.size() <= 80 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.subtitle is string && data.subtitle.size() <= 160 &&
+             data.category in ['DEPOSIT', 'TRANSFER', 'SAVINGS', 'LOAN', 'AD_SPEND', 'UTILITY', 'REWARD'] &&
+             data.amount is number && data.amount > 0 &&
+             data.isCredit is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidSavingsVault(data, expectedUserId) {
+      return data.userId is string && data.userId == expectedUserId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             data.targetAmount is number && data.targetAmount > 0 &&
+             data.savedAmount is number && data.savedAmount >= 0 &&
+             data.apyPercent is number && data.apyPercent >= 0 && data.apyPercent <= 50 &&
+             data.accentColorHex is string && data.accentColorHex.size() >= 4 && data.accentColorHex.size() <= 16 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidLoanRecord(data, expectedUserId) {
+      return data.userId is string && data.userId == expectedUserId &&
+             data.purpose is string && data.purpose.size() >= 1 && data.purpose.size() <= 80 &&
+             data.principalAmount is number && data.principalAmount >= 50 && data.principalAmount <= 10000 &&
+             data.remainingAmount is number && data.remainingAmount >= 0 &&
+             data.aprPercent is number && data.aprPercent >= 0 && data.aprPercent <= 100 &&
+             data.termMonths is int && data.termMonths in [3, 6, 12] &&
+             data.monthlyPayment is number && data.monthlyPayment > 0 &&
+             data.status in ['ACTIVE', 'PAID'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAdCampaign(data, expectedUserId) {
+      return data.userId is string && data.userId == expectedUserId &&
+             data.reelId is string && data.reelId.size() >= 1 && data.reelId.size() <= 128 &&
+             data.campaignTitle is string && data.campaignTitle.size() >= 1 && data.campaignTitle.size() <= 80 &&
+             data.goal is string && data.goal.size() >= 1 && data.goal.size() <= 32 &&
+             data.targetAudience is string && data.targetAudience.size() >= 1 && data.targetAudience.size() <= 64 &&
+             data.dailyBudget is number && data.dailyBudget >= 5 && data.dailyBudget <= 500 &&
+             data.totalBudget is number && data.totalBudget >= 5 &&
+             data.impressions is int && data.impressions >= 0 &&
+             data.clicks is int && data.clicks >= 0 &&
+             data.status in ['ACTIVE', 'PAUSED', 'COMPLETED'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidStudioExport(data, expectedUserId) {
+      return data.userId is string && data.userId == expectedUserId &&
+             data.toolId in ['pdf', 'ps', 'illustrator', 'premiere', 'audition', 'architecture'] &&
+             data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 120 &&
+             data.filePath is string && data.filePath.size() >= 1 && data.filePath.size() <= 500 &&
+             data.summary is string && data.summary.size() <= 300 &&
+             data.executedOnServer is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidArchitectureProject(data, expectedUserId) {
+      return data.userId is string && data.userId == expectedUserId &&
+             data.projectName is string && data.projectName.size() >= 1 && data.projectName.size() <= 80 &&
+             data.ceilingHeightMeters is number && data.ceilingHeightMeters > 0 && data.ceilingHeightMeters <= 20 &&
+             data.costPerSqMeterUsd is number && data.costPerSqMeterUsd >= 0 && data.costPerSqMeterUsd <= 50000 &&
+             data.rooms is list && data.rooms.size() <= 30 &&
+             (data.rooms.size() == 0 || (data.rooms[0] is map && data.rooms[0].name is string)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSavedMolecule(data, expectedUserId) {
+      return data.userId is string && data.userId == expectedUserId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             (!('iupac' in data) || (data.iupac is string && data.iupac.size() <= 120)) &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 240)) &&
+             data.formula is string && data.formula.size() >= 1 && data.formula.size() <= 64 &&
+             data.molarMass is number && data.molarMass >= 0 &&
+             data.atoms is list && data.atoms.size() <= 100 &&
+             (data.atoms.size() == 0 || (data.atoms[0] is map && data.atoms[0].element is string)) &&
+             data.bonds is list && data.bonds.size() <= 150 &&
+             (data.bonds.size() == 0 || (data.bonds[0] is map && data.bonds[0].order is int)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTechProject(data, expectedUserId) {
+      return data.userId is string && data.userId == expectedUserId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.toolType in ['LOGIC_CIRCUIT', 'IOT_FIRMWARE', 'API_SCHEMA'] &&
+             data.summary is string && data.summary.size() <= 300 &&
+             data.configData is map &&
+             data.generatedArtifact is string && data.generatedArtifact.size() <= 4000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     // --- Collection Rules ---
 
     match /users/{userId} {
@@ -134,6 +266,179 @@ service cloud.firestore {
                          isValidEngagementRef(incoming(), userId, creatorId);
         allow delete: if isOwner(userId) && isValidId(creatorId);
       }
+
+      match /shared_reels/{shareId} {
+        allow get: if isOwner(userId) && isValidId(shareId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(shareId) &&
+                         incoming().keys().hasAll(['userId', 'reelId', 'targetChannel', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'reelId', 'targetChannel', 'createdAt']) &&
+                         isValidShareRecord(incoming(), userId) &&
+                         exists(/databases/$(database)/documents/reels/$(incoming().reelId));
+      }
+
+      match /bank_accounts/{accountId} {
+        allow get: if isOwner(userId) && isValidId(accountId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(accountId) &&
+                         incoming().keys().hasAll(['userId', 'accountNumber', 'accountHolder', 'tierLabel', 'balance', 'currency', 'cardFrozen', 'virtualCardLast4', 'monthlySpendLimit', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'accountNumber', 'accountHolder', 'tierLabel', 'balance', 'currency', 'cardFrozen', 'virtualCardLast4', 'monthlySpendLimit', 'createdAt', 'updatedAt']) &&
+                         isValidBankAccount(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(accountId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidBankAccount(incoming(), userId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'cardFrozen', 'monthlySpendLimit', 'accountHolder', 'updatedAt']);
+      }
+
+      match /people/{personId} {
+        allow get: if isOwner(userId) && isValidId(personId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(personId) &&
+                         incoming().keys().hasAll(['userId', 'name', 'handle', 'accountNumber', 'balance', 'accentColorHex', 'isOwner', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'handle', 'accountNumber', 'balance', 'accentColorHex', 'isOwner', 'createdAt', 'updatedAt']) &&
+                         isValidPersonAccount(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(personId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().accountNumber == existing().accountNumber &&
+                         incoming().isOwner == existing().isOwner &&
+                         isValidPersonAccount(incoming(), userId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'name', 'handle', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(personId) && existing().isOwner == false;
+      }
+
+      match /transactions/{txId} {
+        allow get: if isOwner(userId) && isValidId(txId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(txId) &&
+                         incoming().keys().hasAll(['userId', 'personId', 'counterpartyId', 'counterpartyName', 'title', 'subtitle', 'category', 'amount', 'isCredit', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'personId', 'counterpartyId', 'counterpartyName', 'title', 'subtitle', 'category', 'amount', 'isCredit', 'createdAt']) &&
+                         isValidBankTransaction(incoming(), userId);
+      }
+
+      match /savings_vaults/{vaultId} {
+        allow get: if isOwner(userId) && isValidId(vaultId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(vaultId) &&
+                         incoming().keys().hasAll(['userId', 'name', 'targetAmount', 'savedAmount', 'apyPercent', 'accentColorHex', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'targetAmount', 'savedAmount', 'apyPercent', 'accentColorHex', 'createdAt', 'updatedAt']) &&
+                         isValidSavingsVault(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(vaultId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidSavingsVault(incoming(), userId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['savedAmount', 'name', 'targetAmount', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(vaultId) && existing().savedAmount == 0;
+      }
+
+      match /loans/{loanId} {
+        allow get: if isOwner(userId) && isValidId(loanId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(loanId) &&
+                         incoming().keys().hasAll(['userId', 'purpose', 'principalAmount', 'remainingAmount', 'aprPercent', 'termMonths', 'monthlyPayment', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'purpose', 'principalAmount', 'remainingAmount', 'aprPercent', 'termMonths', 'monthlyPayment', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().status == 'ACTIVE' &&
+                         isValidLoanRecord(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(loanId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().principalAmount == existing().principalAmount &&
+                         incoming().remainingAmount <= existing().remainingAmount &&
+                         isValidLoanRecord(incoming(), userId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['remainingAmount', 'status', 'updatedAt']);
+      }
+
+      match /ad_campaigns/{campaignId} {
+        allow get: if isOwner(userId) && isValidId(campaignId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(campaignId) &&
+                         incoming().keys().hasAll(['userId', 'reelId', 'campaignTitle', 'goal', 'targetAudience', 'dailyBudget', 'totalBudget', 'impressions', 'clicks', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'reelId', 'campaignTitle', 'goal', 'targetAudience', 'dailyBudget', 'totalBudget', 'impressions', 'clicks', 'status', 'createdAt', 'updatedAt']) &&
+                         isValidAdCampaign(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(campaignId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().impressions >= existing().impressions &&
+                         incoming().clicks >= existing().clicks &&
+                         isValidAdCampaign(incoming(), userId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'impressions', 'clicks', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(campaignId);
+      }
+
+      match /studio_exports/{exportId} {
+        allow get: if isOwner(userId) && isValidId(exportId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(exportId) &&
+                         incoming().keys().hasAll(['userId', 'toolId', 'fileName', 'filePath', 'summary', 'executedOnServer', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'toolId', 'fileName', 'filePath', 'summary', 'executedOnServer', 'createdAt']) &&
+                         isValidStudioExport(incoming(), userId);
+        allow delete: if isOwner(userId) && isValidId(exportId);
+      }
+
+      match /architecture_projects/{projectId} {
+        allow get: if isOwner(userId) && isValidId(projectId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(projectId) &&
+                         incoming().keys().hasAll(['userId', 'projectName', 'ceilingHeightMeters', 'costPerSqMeterUsd', 'rooms', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'projectName', 'ceilingHeightMeters', 'costPerSqMeterUsd', 'rooms', 'createdAt', 'updatedAt']) &&
+                         isValidArchitectureProject(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(projectId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidArchitectureProject(incoming(), userId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['projectName', 'ceilingHeightMeters', 'costPerSqMeterUsd', 'rooms', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(projectId);
+      }
+
+      match /molecules/{moleculeId} {
+        allow get: if isOwner(userId) && isValidId(moleculeId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(moleculeId) &&
+                         incoming().keys().hasAll(['userId', 'name', 'formula', 'molarMass', 'atoms', 'bonds', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'iupac', 'description', 'formula', 'molarMass', 'atoms', 'bonds', 'createdAt', 'updatedAt']) &&
+                         isValidSavedMolecule(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(moleculeId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidSavedMolecule(incoming(), userId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'iupac', 'description', 'formula', 'molarMass', 'atoms', 'bonds', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(moleculeId);
+      }
+
+      match /tech_projects/{projectId} {
+        allow get: if isOwner(userId) && isValidId(projectId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(projectId) &&
+                         incoming().keys().hasAll(['userId', 'name', 'toolType', 'summary', 'configData', 'generatedArtifact', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'toolType', 'summary', 'configData', 'generatedArtifact', 'createdAt', 'updatedAt']) &&
+                         isValidTechProject(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(projectId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTechProject(incoming(), userId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'toolType', 'summary', 'configData', 'generatedArtifact', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(projectId);
+      }
     }
 
     match /reels/{reelId} {
@@ -159,22 +464,17 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        isValidReel(incoming()) && (
-                         // Action 1: Owner edits caption/sound/hashtags/visibility
                          (existing().userId == request.auth.uid &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['caption', 'soundTitle', 'hashtags', 'visibility', 'creatorHandle', 'creatorName', 'creatorAvatarUrl', 'updatedAt'])) ||
-                         // Action 2: Community like toggle (+1 or -1) on accessible reel
+                          incoming().diff(existing()).affectedKeys().hasOnly(['caption', 'soundTitle', 'hashtags', 'visibility', 'creatorHandle', 'creatorName', 'creatorAvatarUrl', 'videoUrl', 'updatedAt'])) ||
                          ((existing().visibility == 'public' || existing().userId == request.auth.uid) &&
                           (incoming().likesCount == existing().likesCount + 1 || incoming().likesCount == existing().likesCount - 1) &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])) ||
-                         // Action 3: Community comment count (+1 or -1)
                          ((existing().visibility == 'public' || existing().userId == request.auth.uid) &&
                           (incoming().commentsCount == existing().commentsCount + 1 || incoming().commentsCount == existing().commentsCount - 1) &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'updatedAt'])) ||
-                         // Action 4: Community bookmark toggle (+1 or -1)
                          ((existing().visibility == 'public' || existing().userId == request.auth.uid) &&
                           (incoming().bookmarksCount == existing().bookmarksCount + 1 || incoming().bookmarksCount == existing().bookmarksCount - 1) &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['bookmarksCount', 'updatedAt'])) ||
-                         // Action 5: Share increment (+1)
                          ((existing().visibility == 'public' || existing().userId == request.auth.uid) &&
                           incoming().sharesCount == existing().sharesCount + 1 &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['sharesCount', 'updatedAt']))

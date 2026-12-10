@@ -822,4 +822,172 @@ object ElijahScienceClient {
             molV2000 = molV2000
         )
     }
+
+    // --- Technology Development Tools Logic (mirrors `server/elijahScienceAiLogic.js`) ---
+
+    fun evaluateLogicGate(gate: LogicGateType, a: Boolean, b: Boolean): Boolean = when (gate) {
+        LogicGateType.AND -> a && b
+        LogicGateType.OR -> a || b
+        LogicGateType.XOR -> a != b
+        LogicGateType.NAND -> !(a && b)
+        LogicGateType.NOR -> !(a || b)
+    }
+
+    fun evaluateTechDevLocally(state: TechDevUiState): TechDevUiState {
+        val stage1 = evaluateLogicGate(state.gate1, state.inA, state.inB)
+        val outY = evaluateLogicGate(state.gate2, stage1, state.inC)
+        val table = buildList {
+            for (a in listOf(false, true)) {
+                for (b in listOf(false, true)) {
+                    for (c in listOf(false, true)) {
+                        val s1 = evaluateLogicGate(state.gate1, a, b)
+                        val y = evaluateLogicGate(state.gate2, s1, c)
+                        add(LogicTruthRow(a, b, c, s1, y))
+                    }
+                }
+            }
+        }
+        fun verilogOp(g: LogicGateType, x: String, y: String): String = when (g) {
+            LogicGateType.AND -> "($x & $y)"
+            LogicGateType.OR -> "($x | $y)"
+            LogicGateType.XOR -> "($x ^ $y)"
+            LogicGateType.NAND -> "~($x & $y)"
+            LogicGateType.NOR -> "~($x | $y)"
+        }
+        val rtl = buildString {
+            appendLine("// Synthesizable Elijah Logic Pipeline")
+            appendLine("module elijah_logic_core(input logic a, input logic b, input logic c, output logic y);")
+            appendLine("  logic stage1;")
+            appendLine("  assign stage1 = ${verilogOp(state.gate1, "a", "b")}; // ${state.gate1.symbol}")
+            appendLine("  assign y      = ${verilogOp(state.gate2, "stage1", "c")}; // ${state.gate2.symbol}")
+            append("endmodule")
+        }
+
+        val cleanPin = state.iotPin.replace(Regex("[^A-Za-z0-9_]"), "_").ifBlank { "GPIO_14" }
+        val safeInterval = state.iotIntervalMs.coerceIn(100, 60000)
+        val fw = buildString {
+            appendLine("// Elijah IoT Target: ${state.iotBoard} | Sensor: ${state.iotSensor}")
+            appendLine("#include <Arduino.h>")
+            appendLine("#define SENSOR_PIN $cleanPin")
+            appendLine("const unsigned long TELEMETRY_MS = $safeInterval;")
+            appendLine()
+            appendLine("void setup() {")
+            appendLine("  Serial.begin(115200);")
+            appendLine("  pinMode(SENSOR_PIN, INPUT);")
+            appendLine("  Serial.println(\"Elijah ${state.iotBoard} initialized (${state.iotSensor})\");")
+            appendLine("}")
+            appendLine()
+            appendLine("void loop() {")
+            appendLine("  int raw = analogRead(SENSOR_PIN);")
+            appendLine("  Serial.printf(\"{\\\"board\\\":\\\"${state.iotBoard}\\\",\\\"raw\\\":%d}\\n\", raw);")
+            appendLine("  delay(TELEMETRY_MS);")
+            append("}")
+        }
+
+        val cleanResource = state.apiResourceName.replace(Regex("[^A-Za-z0-9_]"), "").ifBlank { "Resource" }
+        val cleanEndpoint = state.apiEndpointPath.trim().ifBlank { "/api/v1/${cleanResource.lowercase()}" }
+        val cleanMethod = state.apiMethod.trim().uppercase().ifBlank { "POST" }
+        val validTypes = setOf("string", "number", "integer", "boolean", "array", "object")
+        val propsObj = JSONObject()
+        val reqArr = JSONArray()
+        state.apiFieldsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.forEach { entry ->
+            val parts = entry.split(":")
+            val fieldName = parts.getOrNull(0)?.trim().orEmpty()
+            val fieldType = parts.getOrNull(1)?.trim()?.lowercase()?.takeIf { validTypes.contains(it) } ?: "string"
+            if (fieldName.isNotEmpty()) {
+                propsObj.put(fieldName, JSONObject().put("type", fieldType))
+                reqArr.put(fieldName)
+            }
+        }
+        val apiJson = JSONObject().apply {
+            put("openapi", "3.1.0")
+            put("endpoint", cleanEndpoint)
+            put("method", cleanMethod)
+            put(
+                "schema",
+                JSONObject().apply {
+                    put("title", cleanResource)
+                    put("type", "object")
+                    put("required", reqArr)
+                    put("properties", propsObj)
+                }
+            )
+        }.toString(2)
+
+        val summary = when (state.activeToolTab) {
+            0 -> "(${state.gate1.symbol}(A,B) -> ${state.gate2.symbol}(S1,C)) = ${if (outY) "HIGH (1)" else "LOW (0)"}"
+            1 -> "${state.iotBoard} firmware on $cleanPin @ ${safeInterval}ms for ${state.iotSensor}"
+            else -> "$cleanMethod $cleanEndpoint (${reqArr.length()} typed fields)"
+        }
+
+        return state.copy(
+            stage1Output = stage1,
+            finalOutput = outY,
+            truthTable = table,
+            logicVerilogCode = rtl,
+            iotFirmwareCode = fw,
+            apiSchemaJson = apiJson,
+            lastTechSummary = summary
+        )
+    }
+
+    suspend fun evaluateTechDevWithServer(
+        state: TechDevUiState,
+        useServer: Boolean,
+        serverBaseUrl: String
+    ): Pair<Boolean, TechDevUiState> = withContext(Dispatchers.IO) {
+        val localEvaluated = evaluateTechDevLocally(state)
+        if (!useServer) return@withContext false to localEvaluated
+        val toolType = when (state.activeToolTab) {
+            1 -> "IOT_FIRMWARE"
+            2 -> "API_SCHEMA"
+            else -> "LOGIC_CIRCUIT"
+        }
+        val remote = runCatching {
+            val url = URL("${serverBaseUrl.trim().trimEnd('/')}/api/elijah/tech/evaluate")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 2000
+                readTimeout = 3500
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            }
+            val paramsObj = JSONObject().apply {
+                put("gate1", state.gate1.symbol)
+                put("gate2", state.gate2.symbol)
+                put("inA", state.inA)
+                put("inB", state.inB)
+                put("inC", state.inC)
+                put("board", state.iotBoard)
+                put("sensor", state.iotSensor)
+                put("pin", state.iotPin)
+                put("intervalMs", state.iotIntervalMs)
+                put("resourceName", state.apiResourceName)
+                put("endpointPath", state.apiEndpointPath)
+                put("httpMethod", state.apiMethod)
+                put("fieldsCsv", state.apiFieldsCsv)
+            }
+            val payload = JSONObject().put("toolType", toolType).put("params", paramsObj)
+            OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+            val code = conn.responseCode
+            val text = (if (code in 200..299) conn.inputStream else conn.errorStream).bufferedReader().use { it.readText() }
+            conn.disconnect()
+            val json = JSONObject(text)
+            require(json.optBoolean("ok", false))
+            val res = json.getJSONObject("result")
+            val artifact = res.optString("generatedArtifact", "")
+            val summary = res.optString("summary", localEvaluated.lastTechSummary)
+            when (toolType) {
+                "IOT_FIRMWARE" -> localEvaluated.copy(iotFirmwareCode = artifact.ifBlank { localEvaluated.iotFirmwareCode }, lastTechSummary = summary)
+                "API_SCHEMA" -> localEvaluated.copy(apiSchemaJson = artifact.ifBlank { localEvaluated.apiSchemaJson }, lastTechSummary = summary)
+                else -> localEvaluated.copy(
+                    stage1Output = res.optBoolean("stage1Output", localEvaluated.stage1Output),
+                    finalOutput = res.optBoolean("finalOutput", localEvaluated.finalOutput),
+                    logicVerilogCode = artifact.ifBlank { localEvaluated.logicVerilogCode },
+                    lastTechSummary = summary
+                )
+            }
+        }.getOrNull()
+        if (remote != null) true to remote else false to localEvaluated
+    }
 }

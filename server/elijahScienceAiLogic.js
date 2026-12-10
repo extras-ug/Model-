@@ -500,11 +500,147 @@ function applyEditableFunction(molecule = {}, params = {}) {
   };
 }
 
+function evaluateLogicGate(gate, a, b) {
+  switch (String(gate || 'AND').toUpperCase()) {
+    case 'AND': return Boolean(a && b);
+    case 'OR': return Boolean(a || b);
+    case 'XOR': return Boolean(a !== b);
+    case 'NAND': return !(a && b);
+    case 'NOR': return !(a || b);
+    default: return Boolean(a && b);
+  }
+}
+
+function simulateLogicCircuit(params = {}) {
+  const gate1 = String(params.gate1 || 'XOR').toUpperCase();
+  const gate2 = String(params.gate2 || 'AND').toUpperCase();
+  const inA = Boolean(params.inA);
+  const inB = Boolean(params.inB);
+  const inC = Boolean(params.inC);
+  const stage1 = evaluateLogicGate(gate1, inA, inB);
+  const outY = evaluateLogicGate(gate2, stage1, inC);
+
+  const truthTable = [];
+  for (const a of [false, true]) {
+    for (const b of [false, true]) {
+      for (const c of [false, true]) {
+        const s1 = evaluateLogicGate(gate1, a, b);
+        const y = evaluateLogicGate(gate2, s1, c);
+        truthTable.push({ a, b, c, stage1: s1, y });
+      }
+    }
+  }
+
+  const verilogOp = (g, x, y) => {
+    switch (g) {
+      case 'AND': return `(${x} & ${y})`;
+      case 'OR': return `(${x} | ${y})`;
+      case 'XOR': return `(${x} ^ ${y})`;
+      case 'NAND': return `~(${x} & ${y})`;
+      case 'NOR': return `~(${x} | ${y})`;
+      default: return `(${x} & ${y})`;
+    }
+  };
+  const rtlCode = [
+    '// Synthesizable Elijah Logic Pipeline',
+    'module elijah_logic_core(input logic a, input logic b, input logic c, output logic y);',
+    `  logic stage1;`,
+    `  assign stage1 = ${verilogOp(gate1, 'a', 'b')}; // ${gate1}`,
+    `  assign y      = ${verilogOp(gate2, 'stage1', 'c')}; // ${gate2}`,
+    'endmodule'
+  ].join('\n');
+
+  return {
+    toolType: 'LOGIC_CIRCUIT',
+    gate1,
+    gate2,
+    stage1Output: stage1,
+    finalOutput: outY,
+    truthTable,
+    generatedArtifact: rtlCode,
+    summary: `(${gate1}(A,B) -> ${gate2}(Stage1,C)) = ${outY ? 'HIGH (1)' : 'LOW (0)'}`
+  };
+}
+
+function generateIotFirmware(params = {}) {
+  const board = String(params.board || 'ESP32-S3');
+  const sensor = String(params.sensor || 'BME280 Environmental');
+  const pin = String(params.pin || 'GPIO_14');
+  const intervalMs = Math.max(100, Math.min(60000, Number(params.intervalMs || 2000)));
+  const code = [
+    `// Elijah IoT Target: ${board} | Sensor: ${sensor}`,
+    '#include <Arduino.h>',
+    `#define SENSOR_PIN ${pin.replace(/[^A-Za-z0-9_]/g, '_')}`,
+    `const unsigned long TELEMETRY_MS = ${intervalMs};`,
+    '',
+    'void setup() {',
+    '  Serial.begin(115200);',
+    '  pinMode(SENSOR_PIN, INPUT);',
+    `  Serial.println("Elijah ${board} initialized (${sensor})");`,
+    '}',
+    '',
+    'void loop() {',
+    '  int raw = analogRead(SENSOR_PIN);',
+    `  Serial.printf("{\\"board\\":\\"${board}\\",\\"sensor\\":\\"${sensor}\\",\\"raw\\":%d}\\n", raw);`,
+    '  delay(TELEMETRY_MS);',
+    '}'
+  ].join('\n');
+  return {
+    toolType: 'IOT_FIRMWARE',
+    board,
+    sensor,
+    pin,
+    intervalMs,
+    generatedArtifact: code,
+    summary: `${board} firmware on ${pin} @ ${intervalMs}ms for ${sensor}`
+  };
+}
+
+function generateApiSchema(params = {}) {
+  const resource = String(params.resourceName || 'MoleculeAnalysis').replace(/[^A-Za-z0-9_]/g, '') || 'Resource';
+  const endpoint = String(params.endpointPath || `/api/v1/${resource.toLowerCase()}`);
+  const method = String(params.httpMethod || 'POST').toUpperCase();
+  const rawFields = String(params.fieldsCsv || 'id:string, formula:string, molarMass:number, verified:boolean');
+  const fields = rawFields.split(',').map((s) => s.trim()).filter(Boolean);
+  const props = {};
+  const required = [];
+  for (const f of fields) {
+    const [fname, ftypeRaw] = f.split(':').map((x) => x.trim());
+    if (!fname) continue;
+    const ftype = ['string', 'number', 'integer', 'boolean', 'array', 'object'].includes(ftypeRaw) ? ftypeRaw : 'string';
+    props[fname] = { type: ftype };
+    required.push(fname);
+  }
+  const spec = {
+    openapi: '3.1.0',
+    endpoint,
+    method,
+    schema: {
+      title: resource,
+      type: 'object',
+      required,
+      properties: props
+    }
+  };
+  return {
+    toolType: 'API_SCHEMA',
+    resource,
+    endpoint,
+    method,
+    generatedArtifact: JSON.stringify(spec, null, 2),
+    summary: `${method} ${endpoint} (${required.length} typed fields)`
+  };
+}
+
 module.exports = {
   ELEMENTS,
   MOLECULE_PRESETS,
   analyzeMolecule,
   buildMolV2000,
   runAiScienceAssistant,
-  applyEditableFunction
+  applyEditableFunction,
+  simulateLogicCircuit,
+  generateIotFirmware,
+  generateApiSchema
 };
+
