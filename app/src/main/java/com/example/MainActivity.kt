@@ -68,8 +68,10 @@ import com.example.data.model.MainTab
 import com.example.data.model.Reel
 import com.example.data.model.UiState
 import com.example.data.repository.VibeReelRepository
+import com.example.studio.StudioToolId
 import com.example.ui.screens.CommentsBottomSheet
 import com.example.ui.screens.CreateReelScreen
+import com.example.ui.screens.CreativeStudioScreen
 import com.example.ui.screens.CreatorProfileBottomSheet
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.FeedScreen
@@ -147,21 +149,26 @@ fun VibeReelMainShell(currentUserId: String) {
 
     var overlayReelId by remember { mutableStateOf<String?>(null) }
     var showActivityOverlay by remember { mutableStateOf(false) }
+    var activeStudioTool by remember { mutableStateOf<StudioToolId?>(null) }
     var activeSoundTitle by remember { mutableStateOf<String?>(null) }
     var activeCreatorReel by remember { mutableStateOf<Reel?>(null) }
     var preselectedCreateSound by remember { mutableStateOf<String?>(null) }
 
+    var localToastMessage by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(statusMessage) {
-        val msg = statusMessage
+    LaunchedEffect(statusMessage, localToastMessage) {
+        val msg = localToastMessage ?: statusMessage
         if (!msg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(msg)
+            localToastMessage = null
             viewModel.clearStatusMessage()
         }
     }
 
     if (overlayReelId != null) {
         BackHandler { overlayReelId = null }
+    } else if (activeStudioTool != null) {
+        BackHandler { activeStudioTool = null }
     } else if (showActivityOverlay) {
         BackHandler { showActivityOverlay = false }
     } else if (selectedTab != MainTab.FEED && !showCreateSheet) {
@@ -188,7 +195,7 @@ fun VibeReelMainShell(currentUserId: String) {
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
-                if (!useRail && !showCreateSheet && overlayReelId == null && !showActivityOverlay) {
+                if (!useRail && !showCreateSheet && overlayReelId == null && !showActivityOverlay && activeStudioTool == null) {
                     VibeReelBottomBar(
                         selectedTab = selectedTab,
                         onSelectTab = viewModel::selectTab,
@@ -205,7 +212,7 @@ fun VibeReelMainShell(currentUserId: String) {
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (useRail && !showCreateSheet && overlayReelId == null && !showActivityOverlay) {
+                if (useRail && !showCreateSheet && overlayReelId == null && !showActivityOverlay && activeStudioTool == null) {
                     VibeReelNavigationRail(
                         selectedTab = selectedTab,
                         onSelectTab = viewModel::selectTab,
@@ -245,6 +252,17 @@ fun VibeReelMainShell(currentUserId: String) {
                             onTapHashtag = { tag ->
                                 overlayReelId = null
                                 viewModel.jumpToHashtagInDiscover(tag)
+                            }
+                        )
+                    } else if (activeStudioTool != null) {
+                        CreativeStudioScreen(
+                            initialTool = activeStudioTool ?: StudioToolId.PDF,
+                            onBack = { activeStudioTool = null },
+                            onNotify = { msg -> localToastMessage = msg },
+                            onOpenCreateReel = {
+                                activeStudioTool = null
+                                preselectedCreateSound = null
+                                viewModel.openCreateSheet()
                             }
                         )
                     } else if (showActivityOverlay) {
@@ -334,7 +352,8 @@ fun VibeReelMainShell(currentUserId: String) {
                                 onOpenCreateReel = {
                                     preselectedCreateSound = null
                                     viewModel.openCreateSheet()
-                                }
+                                },
+                                onOpenStudio = { tool -> activeStudioTool = tool }
                             )
 
                             MainTab.PROFILE -> ProfileScreen(
@@ -349,6 +368,7 @@ fun VibeReelMainShell(currentUserId: String) {
                                 onDeleteReel = viewModel::deleteMyReel,
                                 onSelectReel = { reel -> overlayReelId = reel.id },
                                 onOpenServiceSection = viewModel::openServicesSection,
+                                onOpenStudio = { tool -> activeStudioTool = tool },
                                 onOpenActivity = { showActivityOverlay = true }
                             )
                         }

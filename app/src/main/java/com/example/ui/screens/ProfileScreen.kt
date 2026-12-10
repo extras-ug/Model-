@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.Architecture
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
@@ -70,7 +71,9 @@ import com.example.data.model.Reel
 import com.example.data.model.ServiceSection
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
+import com.example.studio.StudioToolId
 import com.example.ui.components.formatCompactCount
+import com.example.ui.theme.ElectricViolet
 import com.example.ui.theme.MistGray
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.ObsidianBlack
@@ -94,6 +97,7 @@ fun ProfileScreen(
     onDeleteReel: (String) -> Unit,
     onSelectReel: (Reel) -> Unit,
     onOpenServiceSection: (ServiceSection) -> Unit,
+    onOpenStudio: (StudioToolId) -> Unit,
     onOpenActivity: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -295,6 +299,12 @@ fun ProfileScreen(
                             icon = Icons.Rounded.Campaign,
                             tint = PulseCoral,
                             onClick = { onOpenServiceSection(ServiceSection.ADS) }
+                        )
+                        ProfileServicePill(
+                            label = "Studio",
+                            icon = Icons.Rounded.Architecture,
+                            tint = ElectricViolet,
+                            onClick = { onOpenStudio(StudioToolId.PDF) }
                         )
                     }
                 }

@@ -22,15 +22,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Architecture
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.PhotoFilter
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.TrendingUp
@@ -67,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.AdCampaign
 import com.example.data.model.BankAccount
 import com.example.data.model.Reel
+import com.example.studio.StudioToolId
 import com.example.ui.components.formatCompactCount
 import com.example.ui.theme.ElectricViolet
 import com.example.ui.theme.ErrorRed
@@ -411,7 +418,8 @@ fun MoreServicesSectionContent(
     onToggleCardFrozen: () -> Unit,
     onUpdateCardSpendLimit: (Double) -> Unit,
     onOpenActivity: () -> Unit,
-    onOpenAds: () -> Unit
+    onOpenAds: () -> Unit,
+    onOpenStudio: (StudioToolId) -> Unit
 ) {
     var activeBillCategory by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showLimitDialog by remember { mutableStateOf(false) }
@@ -506,6 +514,88 @@ fun MoreServicesSectionContent(
                     }
                 }
             }
+        }
+
+        item {
+            Text(
+                text = "Creative & Architecture Suite",
+                style = MaterialTheme.typography.titleMedium,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+        }
+
+        item {
+            ServiceActionRowCard(
+                title = ".PDF Document Studio",
+                subtitle = "Create, spec & preview real multi-page .pdf files",
+                icon = Icons.Rounded.PictureAsPdf,
+                accent = PulseCoral,
+                buttonLabel = "Open .PDF",
+                onClick = { onOpenStudio(StudioToolId.PDF) },
+                testTag = "service_open_pdf"
+            )
+        }
+
+        item {
+            ServiceActionRowCard(
+                title = "PS Raster Photo Lab",
+                subtitle = "Color grading, contrast/saturation sliders & PNG export",
+                icon = Icons.Rounded.PhotoFilter,
+                accent = NeonCyan,
+                buttonLabel = "Open PS",
+                onClick = { onOpenStudio(StudioToolId.PHOTOSHOP) },
+                testTag = "service_open_ps"
+            )
+        }
+
+        item {
+            ServiceActionRowCard(
+                title = "Illustrator Vector Studio",
+                subtitle = "Logo emblems, shapes & clean .SVG vector export",
+                icon = Icons.Rounded.Brush,
+                accent = WarningAmber,
+                buttonLabel = "Open AI",
+                onClick = { onOpenStudio(StudioToolId.ILLUSTRATOR) },
+                testTag = "service_open_illustrator"
+            )
+        }
+
+        item {
+            ServiceActionRowCard(
+                title = "Premiere Timeline Pro",
+                subtitle = "Trim cuts, speed ramps, LUTs & 9:16 reel framing",
+                icon = Icons.Rounded.Movie,
+                accent = ElectricViolet,
+                buttonLabel = "Open PR",
+                onClick = { onOpenStudio(StudioToolId.PREMIERE) },
+                testTag = "service_open_premiere"
+            )
+        }
+
+        item {
+            ServiceActionRowCard(
+                title = "Audition Audio Mixer",
+                subtitle = "Multi-track stem faders, noise gate & EQ mastering",
+                icon = Icons.Rounded.GraphicEq,
+                accent = SuccessMint,
+                buttonLabel = "Open AU",
+                onClick = { onOpenStudio(StudioToolId.AUDITION) },
+                testTag = "service_open_audition"
+            )
+        }
+
+        item {
+            ServiceActionRowCard(
+                title = "Architecture CAD & BIM",
+                subtitle = "2D floor plans, area/paint/flooring takeoff & .PDF",
+                icon = Icons.Rounded.Architecture,
+                accent = NeonCyan,
+                buttonLabel = "Open CAD",
+                onClick = { onOpenStudio(StudioToolId.ARCHITECTURE) },
+                testTag = "service_open_architecture"
+            )
         }
 
         item {

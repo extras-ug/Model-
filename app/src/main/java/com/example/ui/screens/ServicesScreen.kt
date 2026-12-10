@@ -27,6 +27,8 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.RequestQuote
 import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.Architecture
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
@@ -63,6 +65,7 @@ import com.example.data.model.LoanRecord
 import com.example.data.model.Reel
 import com.example.data.model.SavingsVault
 import com.example.data.model.ServiceSection
+import com.example.studio.StudioToolId
 import com.example.ui.theme.ElectricViolet
 import com.example.ui.theme.MistGray
 import com.example.ui.theme.NeonCyan
@@ -100,7 +103,8 @@ fun ServicesScreen(
     onClaimCreatorEarnings: () -> Unit,
     onToggleCardFrozen: () -> Unit,
     onUpdateCardSpendLimit: (Double) -> Unit,
-    onOpenCreateReel: () -> Unit
+    onOpenCreateReel: () -> Unit,
+    onOpenStudio: (StudioToolId) -> Unit
 ) {
     var hideBalance by remember { mutableStateOf(false) }
 
@@ -138,19 +142,50 @@ fun ServicesScreen(
                     color = MistGray
                 )
             }
-            IconButton(
-                onClick = onOpenActivity,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(ObsidianSurface)
-                    .testTag("services_activity_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.History,
-                    contentDescription = stringResource(R.string.tab_inbox),
-                    tint = NeonCyan
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = ElectricViolet.copy(alpha = 0.22f),
+                    modifier = Modifier
+                        .border(1.dp, ElectricViolet, RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onOpenStudio(StudioToolId.PDF) }
+                        .minimumInteractiveComponentSize()
+                        .testTag("services_open_studio_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Architecture,
+                            contentDescription = "Creative & Architecture Suite",
+                            tint = NeonCyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Studio & CAD",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onOpenActivity,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(ObsidianSurface)
+                        .testTag("services_activity_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = stringResource(R.string.tab_inbox),
+                        tint = NeonCyan
+                    )
+                }
             }
         }
 
@@ -277,6 +312,37 @@ fun ServicesScreen(
                     }
                 }
             }
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = ObsidianSurface,
+                    modifier = Modifier
+                        .border(1.dp, NeonCyan.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onOpenStudio(StudioToolId.ARCHITECTURE) }
+                        .minimumInteractiveComponentSize()
+                        .testTag("service_tab_creative_suite")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = "PDF, PS, AI, PR, AU, CAD",
+                            tint = NeonCyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "PDF • PS • CAD",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -324,7 +390,8 @@ fun ServicesScreen(
                     onToggleCardFrozen = onToggleCardFrozen,
                     onUpdateCardSpendLimit = onUpdateCardSpendLimit,
                     onOpenActivity = onOpenActivity,
-                    onOpenAds = { onSelectSection(ServiceSection.ADS) }
+                    onOpenAds = { onSelectSection(ServiceSection.ADS) },
+                    onOpenStudio = onOpenStudio
                 )
             }
         }
