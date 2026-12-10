@@ -16,21 +16,24 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -42,7 +45,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +75,7 @@ import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.FeedScreen
 import com.example.ui.screens.InboxScreen
 import com.example.ui.screens.ProfileScreen
+import com.example.ui.screens.ServicesScreen
 import com.example.ui.screens.SoundDetailBottomSheet
 import com.example.ui.theme.MistGray
 import com.example.ui.theme.NeonCyan
@@ -120,6 +123,7 @@ fun VibeReelMainShell(currentUserId: String) {
     )
 
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
+    val selectedServiceSection by viewModel.selectedServiceSection.collectAsStateWithLifecycle()
     val feedMode by viewModel.feedMode.collectAsStateWithLifecycle()
     val isMuted by viewModel.isMuted.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -130,6 +134,11 @@ fun VibeReelMainShell(currentUserId: String) {
     val likedReelIds by viewModel.likedReelIds.collectAsStateWithLifecycle()
     val savedReelIds by viewModel.savedReelIds.collectAsStateWithLifecycle()
     val followingIds by viewModel.followingIds.collectAsStateWithLifecycle()
+    val bankAccount by viewModel.bankAccount.collectAsStateWithLifecycle()
+    val bankTransactions by viewModel.bankTransactions.collectAsStateWithLifecycle()
+    val savingsVaults by viewModel.savingsVaults.collectAsStateWithLifecycle()
+    val loans by viewModel.loans.collectAsStateWithLifecycle()
+    val adCampaigns by viewModel.adCampaigns.collectAsStateWithLifecycle()
     val activeCommentReelId by viewModel.activeCommentReelId.collectAsStateWithLifecycle()
     val activeCommentsState by viewModel.activeCommentsState.collectAsStateWithLifecycle()
     val showCreateSheet by viewModel.showCreateSheet.collectAsStateWithLifecycle()
@@ -137,6 +146,7 @@ fun VibeReelMainShell(currentUserId: String) {
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
 
     var overlayReelId by remember { mutableStateOf<String?>(null) }
+    var showActivityOverlay by remember { mutableStateOf(false) }
     var activeSoundTitle by remember { mutableStateOf<String?>(null) }
     var activeCreatorReel by remember { mutableStateOf<Reel?>(null) }
     var preselectedCreateSound by remember { mutableStateOf<String?>(null) }
@@ -152,11 +162,19 @@ fun VibeReelMainShell(currentUserId: String) {
 
     if (overlayReelId != null) {
         BackHandler { overlayReelId = null }
+    } else if (showActivityOverlay) {
+        BackHandler { showActivityOverlay = false }
     } else if (selectedTab != MainTab.FEED && !showCreateSheet) {
         BackHandler { viewModel.selectTab(MainTab.FEED) }
     }
 
     val allPublicReels = (publicReelsState as? UiState.Success)?.data ?: emptyList()
+    val promotedReelIds = remember(adCampaigns) {
+        adCampaigns.filter { it.status == "ACTIVE" }.map { it.reelId }.toSet()
+    }
+    val combinedReels = remember(allPublicReels, myReels) {
+        (myReels + allPublicReels).distinctBy { it.id }
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -170,7 +188,7 @@ fun VibeReelMainShell(currentUserId: String) {
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
-                if (!useRail && !showCreateSheet && overlayReelId == null) {
+                if (!useRail && !showCreateSheet && overlayReelId == null && !showActivityOverlay) {
                     VibeReelBottomBar(
                         selectedTab = selectedTab,
                         onSelectTab = viewModel::selectTab,
@@ -187,7 +205,7 @@ fun VibeReelMainShell(currentUserId: String) {
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (useRail && !showCreateSheet && overlayReelId == null) {
+                if (useRail && !showCreateSheet && overlayReelId == null && !showActivityOverlay) {
                     VibeReelNavigationRail(
                         selectedTab = selectedTab,
                         onSelectTab = viewModel::selectTab,
@@ -200,15 +218,13 @@ fun VibeReelMainShell(currentUserId: String) {
 
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                     if (overlayReelId != null) {
-                        val combinedReels = remember(allPublicReels, myReels) {
-                            (myReels + allPublicReels).distinctBy { it.id }
-                        }
                         FeedScreen(
                             reelsState = UiState.Success(combinedReels),
                             feedMode = feedMode,
                             likedReelIds = likedReelIds,
                             savedReelIds = savedReelIds,
                             followingIds = followingIds,
+                            promotedReelIds = promotedReelIds,
                             isMuted = isMuted,
                             initialReelId = overlayReelId,
                             isOverlayViewer = true,
@@ -231,6 +247,32 @@ fun VibeReelMainShell(currentUserId: String) {
                                 viewModel.jumpToHashtagInDiscover(tag)
                             }
                         )
+                    } else if (showActivityOverlay) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            InboxScreen(
+                                reelsState = publicReelsState,
+                                likedReelIds = likedReelIds,
+                                savedReelIds = savedReelIds,
+                                followingIds = followingIds,
+                                onSelectReel = { reel -> overlayReelId = reel.id }
+                            )
+                            IconButton(
+                                onClick = { showActivityOverlay = false },
+                                modifier = Modifier
+                                    .statusBarsPadding()
+                                    .padding(top = 8.dp, end = 16.dp)
+                                    .align(Alignment.TopEnd)
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(ObsidianSurface)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = Color.White
+                                )
+                            }
+                        }
                     } else {
                         when (selectedTab) {
                             MainTab.FEED -> FeedScreen(
@@ -239,6 +281,7 @@ fun VibeReelMainShell(currentUserId: String) {
                                 likedReelIds = likedReelIds,
                                 savedReelIds = savedReelIds,
                                 followingIds = followingIds,
+                                promotedReelIds = promotedReelIds,
                                 isMuted = isMuted,
                                 onSelectFeedMode = viewModel::selectFeedMode,
                                 onOpenDiscover = { viewModel.selectTab(MainTab.DISCOVER) },
@@ -263,12 +306,35 @@ fun VibeReelMainShell(currentUserId: String) {
                                 onSelectSound = { title -> activeSoundTitle = title }
                             )
 
-                            MainTab.INBOX -> InboxScreen(
-                                reelsState = publicReelsState,
-                                likedReelIds = likedReelIds,
-                                savedReelIds = savedReelIds,
-                                followingIds = followingIds,
-                                onSelectReel = { reel -> overlayReelId = reel.id }
+                            MainTab.SERVICES -> ServicesScreen(
+                                selectedSection = selectedServiceSection,
+                                bankAccount = bankAccount,
+                                transactions = bankTransactions,
+                                savingsVaults = savingsVaults,
+                                loans = loans,
+                                adCampaigns = adCampaigns,
+                                availableReels = combinedReels,
+                                onSelectSection = viewModel::selectServiceSection,
+                                onOpenActivity = { showActivityOverlay = true },
+                                onDepositToBank = viewModel::depositToBank,
+                                onSendTransfer = viewModel::sendBankTransfer,
+                                onCreateSavingsVault = viewModel::createSavingsVault,
+                                onDepositToVault = viewModel::depositToSavingsVault,
+                                onWithdrawFromVault = viewModel::withdrawFromSavingsVault,
+                                onClaimVaultInterest = viewModel::claimVaultInterest,
+                                onApplyForLoan = viewModel::applyForLoan,
+                                onRepayLoan = viewModel::repayLoan,
+                                onLaunchAdCampaign = viewModel::launchAdCampaign,
+                                onToggleAdStatus = viewModel::toggleAdCampaignStatus,
+                                onBoostAdPerformance = viewModel::boostAdPerformance,
+                                onPayServiceBill = viewModel::payServiceBill,
+                                onClaimCreatorEarnings = viewModel::claimCreatorEarnings,
+                                onToggleCardFrozen = viewModel::toggleCardFrozen,
+                                onUpdateCardSpendLimit = viewModel::updateCardSpendLimit,
+                                onOpenCreateReel = {
+                                    preselectedCreateSound = null
+                                    viewModel.openCreateSheet()
+                                }
                             )
 
                             MainTab.PROFILE -> ProfileScreen(
@@ -278,9 +344,12 @@ fun VibeReelMainShell(currentUserId: String) {
                                 likedReelIds = likedReelIds,
                                 savedReelIds = savedReelIds,
                                 followingCount = followingIds.size,
+                                bankBalance = bankAccount?.balance ?: 0.0,
                                 onUpdateProfile = viewModel::updateProfile,
                                 onDeleteReel = viewModel::deleteMyReel,
-                                onSelectReel = { reel -> overlayReelId = reel.id }
+                                onSelectReel = { reel -> overlayReelId = reel.id },
+                                onOpenServiceSection = viewModel::openServicesSection,
+                                onOpenActivity = { showActivityOverlay = true }
                             )
                         }
                     }
@@ -436,17 +505,17 @@ private fun VibeReelBottomBar(
         }
 
         NavigationBarItem(
-            selected = selectedTab == MainTab.INBOX,
-            onClick = { onSelectTab(MainTab.INBOX) },
+            selected = selectedTab == MainTab.SERVICES,
+            onClick = { onSelectTab(MainTab.SERVICES) },
             icon = {
                 Icon(
-                    imageVector = if (selectedTab == MainTab.INBOX) Icons.Rounded.Notifications else Icons.Outlined.Notifications,
-                    contentDescription = stringResource(R.string.tab_inbox)
+                    imageVector = if (selectedTab == MainTab.SERVICES) Icons.Rounded.AccountBalanceWallet else Icons.Outlined.AccountBalanceWallet,
+                    contentDescription = stringResource(R.string.tab_services)
                 )
             },
-            label = { Text(stringResource(R.string.tab_inbox)) },
+            label = { Text(stringResource(R.string.tab_services)) },
             colors = navItemColors,
-            modifier = Modifier.testTag("nav_inbox")
+            modifier = Modifier.testTag("nav_services")
         )
 
         NavigationBarItem(
@@ -509,10 +578,10 @@ private fun VibeReelNavigationRail(
             colors = railColors
         )
         NavigationRailItem(
-            selected = selectedTab == MainTab.INBOX,
-            onClick = { onSelectTab(MainTab.INBOX) },
-            icon = { Icon(Icons.Rounded.Notifications, contentDescription = stringResource(R.string.tab_inbox)) },
-            label = { Text(stringResource(R.string.tab_inbox)) },
+            selected = selectedTab == MainTab.SERVICES,
+            onClick = { onSelectTab(MainTab.SERVICES) },
+            icon = { Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = stringResource(R.string.tab_services)) },
+            label = { Text(stringResource(R.string.tab_services)) },
             colors = railColors
         )
         NavigationRailItem(

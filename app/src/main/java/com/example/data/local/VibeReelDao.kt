@@ -137,4 +137,140 @@ interface VibeReelDao {
 
     @Query("UPDATE reels SET sharesCount = sharesCount + 1, updatedAt = :updatedAt WHERE id = :reelId")
     suspend fun incrementSharesCount(reelId: String, updatedAt: Long)
+
+    // --- Banking, Savings, Loans & Ads ---
+
+    @Query("SELECT * FROM bank_accounts WHERE accountId = :accountId LIMIT 1")
+    fun observeBankAccount(accountId: String): Flow<BankAccountEntity?>
+
+    @Query("SELECT * FROM bank_accounts WHERE accountId = :accountId LIMIT 1")
+    suspend fun getBankAccount(accountId: String): BankAccountEntity?
+
+    @Query("SELECT COUNT(*) FROM bank_accounts")
+    suspend fun countBankAccounts(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertBankAccount(account: BankAccountEntity)
+
+    @Query("UPDATE bank_accounts SET balance = balance + :delta, updatedAt = :updatedAt WHERE accountId = :accountId")
+    suspend fun adjustBankBalance(accountId: String, delta: Double, updatedAt: Long)
+
+    @Query("UPDATE bank_accounts SET cardFrozen = :frozen, updatedAt = :updatedAt WHERE accountId = :accountId")
+    suspend fun setCardFrozen(accountId: String, frozen: Boolean, updatedAt: Long)
+
+    @Query("UPDATE bank_accounts SET monthlySpendLimit = :limit, updatedAt = :updatedAt WHERE accountId = :accountId")
+    suspend fun setCardSpendLimit(accountId: String, limit: Double, updatedAt: Long)
+
+    @Query("SELECT * FROM bank_transactions ORDER BY createdAt DESC LIMIT 50")
+    fun observeTransactions(): Flow<List<BankTransactionEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTransaction(transaction: BankTransactionEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTransactions(transactions: List<BankTransactionEntity>)
+
+    @Transaction
+    suspend fun executeBankDeltaAndRecord(
+        accountId: String,
+        delta: Double,
+        transaction: BankTransactionEntity
+    ) {
+        adjustBankBalance(accountId, delta, transaction.createdAt)
+        insertTransaction(transaction)
+    }
+
+    @Query("SELECT * FROM savings_vaults ORDER BY updatedAt DESC")
+    fun observeSavingsVaults(): Flow<List<SavingsVaultEntity>>
+
+    @Query("SELECT * FROM savings_vaults WHERE id = :vaultId LIMIT 1")
+    suspend fun getSavingsVault(vaultId: String): SavingsVaultEntity?
+
+    @Query("SELECT COUNT(*) FROM savings_vaults")
+    suspend fun countSavingsVaults(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSavingsVault(vault: SavingsVaultEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSavingsVaults(vaults: List<SavingsVaultEntity>)
+
+    @Query("UPDATE savings_vaults SET savedAmount = savedAmount + :delta, updatedAt = :updatedAt WHERE id = :vaultId")
+    suspend fun adjustVaultBalance(vaultId: String, delta: Double, updatedAt: Long)
+
+    @Transaction
+    suspend fun transferBetweenBankAndVault(
+        accountId: String,
+        vaultId: String,
+        vaultDelta: Double,
+        transaction: BankTransactionEntity
+    ) {
+        adjustBankBalance(accountId, -vaultDelta, transaction.createdAt)
+        adjustVaultBalance(vaultId, vaultDelta, transaction.createdAt)
+        insertTransaction(transaction)
+    }
+
+    @Query("SELECT * FROM loans ORDER BY createdAt DESC")
+    fun observeLoans(): Flow<List<LoanEntity>>
+
+    @Query("SELECT * FROM loans WHERE id = :loanId LIMIT 1")
+    suspend fun getLoan(loanId: String): LoanEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertLoan(loan: LoanEntity)
+
+    @Transaction
+    suspend fun disburseLoan(
+        accountId: String,
+        loan: LoanEntity,
+        transaction: BankTransactionEntity
+    ) {
+        upsertLoan(loan)
+        adjustBankBalance(accountId, loan.principalAmount, transaction.createdAt)
+        insertTransaction(transaction)
+    }
+
+    @Transaction
+    suspend fun repayLoan(
+        accountId: String,
+        loanId: String,
+        paymentAmount: Double,
+        newRemaining: Double,
+        newStatus: String,
+        transaction: BankTransactionEntity
+    ) {
+        val existing = getLoan(loanId) ?: return
+        upsertLoan(
+            existing.copy(
+                remainingAmount = newRemaining,
+                status = newStatus,
+                updatedAt = transaction.createdAt
+            )
+        )
+        adjustBankBalance(accountId, -paymentAmount, transaction.createdAt)
+        insertTransaction(transaction)
+    }
+
+    @Query("SELECT * FROM ad_campaigns ORDER BY createdAt DESC")
+    fun observeAdCampaigns(): Flow<List<AdCampaignEntity>>
+
+    @Query("SELECT * FROM ad_campaigns WHERE id = :campaignId LIMIT 1")
+    suspend fun getAdCampaign(campaignId: String): AdCampaignEntity?
+
+    @Query("SELECT COUNT(*) FROM ad_campaigns")
+    suspend fun countAdCampaigns(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAdCampaign(campaign: AdCampaignEntity)
+
+    @Transaction
+    suspend fun launchAdCampaign(
+        accountId: String,
+        campaign: AdCampaignEntity,
+        transaction: BankTransactionEntity
+    ) {
+        upsertAdCampaign(campaign)
+        adjustBankBalance(accountId, -campaign.totalBudget, transaction.createdAt)
+        insertTransaction(transaction)
+    }
 }

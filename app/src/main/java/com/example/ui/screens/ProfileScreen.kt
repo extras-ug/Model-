@@ -21,12 +21,18 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.RequestQuote
+import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -61,15 +67,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.Reel
+import com.example.data.model.ServiceSection
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.ui.components.formatCompactCount
 import com.example.ui.theme.MistGray
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.ObsidianBlack
+import com.example.ui.theme.ObsidianElevated
 import com.example.ui.theme.ObsidianOutline
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.PulseCoral
+import com.example.ui.theme.SuccessMint
+import com.example.ui.theme.WarningAmber
 
 @Composable
 fun ProfileScreen(
@@ -79,9 +89,12 @@ fun ProfileScreen(
     likedReelIds: Set<String>,
     savedReelIds: Set<String>,
     followingCount: Int,
+    bankBalance: Double,
     onUpdateProfile: (displayName: String, handle: String, bio: String) -> Unit,
     onDeleteReel: (String) -> Unit,
-    onSelectReel: (Reel) -> Unit
+    onSelectReel: (Reel) -> Unit,
+    onOpenServiceSection: (ServiceSection) -> Unit,
+    onOpenActivity: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var showEditDialog by remember { mutableStateOf(false) }
@@ -127,17 +140,31 @@ fun ProfileScreen(
                 color = Color.White,
                 fontWeight = FontWeight.Bold
             )
-            IconButton(
-                onClick = { showEditDialog = true },
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("top_edit_profile_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = stringResource(R.string.profile_edit),
-                    tint = MistGray
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onOpenActivity,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("profile_activity_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = stringResource(R.string.tab_inbox),
+                        tint = NeonCyan
+                    )
+                }
+                IconButton(
+                    onClick = { showEditDialog = true },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("top_edit_profile_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = stringResource(R.string.profile_edit),
+                        tint = MistGray
+                    )
+                }
             }
         }
 
@@ -210,6 +237,67 @@ fun ProfileScreen(
                     text = stringResource(R.string.profile_edit),
                     color = Color.White
                 )
+            }
+
+            // Wallet & Creator Services Quick Access
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = ObsidianSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, ObsidianOutline, RoundedCornerShape(16.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "VibeBank Wallet",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MistGray
+                        )
+                        Text(
+                            text = "$${"%,.2f".format(bankBalance)}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = SuccessMint,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        ProfileServicePill(
+                            label = "Bank",
+                            icon = Icons.Rounded.AccountBalance,
+                            tint = NeonCyan,
+                            onClick = { onOpenServiceSection(ServiceSection.BANKING) }
+                        )
+                        ProfileServicePill(
+                            label = "Save",
+                            icon = Icons.Rounded.Savings,
+                            tint = SuccessMint,
+                            onClick = { onOpenServiceSection(ServiceSection.SAVINGS) }
+                        )
+                        ProfileServicePill(
+                            label = "Loans",
+                            icon = Icons.Rounded.RequestQuote,
+                            tint = WarningAmber,
+                            onClick = { onOpenServiceSection(ServiceSection.LOANS) }
+                        )
+                        ProfileServicePill(
+                            label = "Ads",
+                            icon = Icons.Rounded.Campaign,
+                            tint = PulseCoral,
+                            onClick = { onOpenServiceSection(ServiceSection.ADS) }
+                        )
+                    }
+                }
             }
         }
 
@@ -373,3 +461,25 @@ fun ProfileScreen(
         )
     }
 }
+
+@Composable
+private fun ProfileServicePill(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(ObsidianElevated)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(text = label, style = MaterialTheme.typography.labelSmall, color = Color.White)
+    }
+}
+

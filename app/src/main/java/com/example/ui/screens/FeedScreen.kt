@@ -115,6 +115,7 @@ fun FeedScreen(
     likedReelIds: Set<String>,
     savedReelIds: Set<String>,
     followingIds: Set<String>,
+    promotedReelIds: Set<String> = emptySet(),
     isMuted: Boolean,
     initialReelId: String? = null,
     isOverlayViewer: Boolean = false,
@@ -199,6 +200,7 @@ fun FeedScreen(
                             isLiked = likedReelIds.contains(reel.id),
                             isSaved = savedReelIds.contains(reel.id),
                             isFollowing = followingIds.contains(reel.creatorFollowKey()),
+                            isPromoted = promotedReelIds.contains(reel.id),
                             isMuted = isMuted,
                             onToggleMute = onToggleMute,
                             onToggleLike = { onlyIfNotLiked -> onToggleLike(reel, onlyIfNotLiked) },
@@ -333,6 +335,7 @@ private fun ReelPageItem(
     isLiked: Boolean,
     isSaved: Boolean,
     isFollowing: Boolean,
+    isPromoted: Boolean,
     isMuted: Boolean,
     onToggleMute: () -> Unit,
     onToggleLike: (Boolean) -> Unit,
@@ -592,6 +595,20 @@ private fun ReelPageItem(
                             text = stringResource(R.string.action_following),
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                if (isPromoted) {
+                    Surface(
+                        color = PulseCoral.copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = "Sponsored",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }

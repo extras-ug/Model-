@@ -4,8 +4,12 @@
     <string name="tab_feed">Home</string>
     <string name="tab_discover">Discover</string>
     <string name="tab_create">Create</string>
+    <string name="tab_services">Services</string>
     <string name="tab_inbox">Activity</string>
     <string name="tab_profile">Profile</string>
+
+    <string name="services_hub_title">Services &amp; Wallet</string>
+    <string name="services_hub_subtitle">Banking, Savings, Loans, Ads &amp; Creator Tools</string>
 
     <string name="feed_following">Following</string>
     <string name="feed_for_you">For You</string>

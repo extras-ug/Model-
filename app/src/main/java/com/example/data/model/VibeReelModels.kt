@@ -44,6 +44,77 @@ data class ReelComment(
     val createdAt: Long = 0L
 )
 
+data class BankAccount(
+    val accountId: String = "primary_wallet",
+    val accountNumber: String = "VR-4820-9914",
+    val accountHolder: String = "Vibe Creator",
+    val tierLabel: String = "Vibe Checking • Zero Fee",
+    val balance: Double = 2450.0,
+    val currency: String = "USD",
+    val cardFrozen: Boolean = false,
+    val virtualCardLast4: String = "8419",
+    val monthlySpendLimit: Double = 5000.0,
+    val updatedAt: Long = 0L
+)
+
+enum class TransactionCategory {
+    DEPOSIT,
+    TRANSFER,
+    SAVINGS,
+    LOAN,
+    AD_SPEND,
+    UTILITY,
+    REWARD
+}
+
+data class BankTransaction(
+    val id: String = "",
+    val title: String = "",
+    val subtitle: String = "",
+    val category: TransactionCategory = TransactionCategory.TRANSFER,
+    val amount: Double = 0.0,
+    val isCredit: Boolean = false,
+    val createdAt: Long = 0L
+)
+
+data class SavingsVault(
+    val id: String = "",
+    val name: String = "",
+    val targetAmount: Double = 0.0,
+    val savedAmount: Double = 0.0,
+    val apyPercent: Double = 6.5,
+    val accentColorHex: String = "#00F0FF",
+    val updatedAt: Long = 0L
+)
+
+data class LoanRecord(
+    val id: String = "",
+    val purpose: String = "",
+    val principalAmount: Double = 0.0,
+    val remainingAmount: Double = 0.0,
+    val aprPercent: Double = 8.9,
+    val termMonths: Int = 6,
+    val monthlyPayment: Double = 0.0,
+    val status: String = "ACTIVE",
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
+)
+
+data class AdCampaign(
+    val id: String = "",
+    val reelId: String = "",
+    val campaignTitle: String = "",
+    val goal: String = "Views",
+    val targetAudience: String = "#vibe",
+    val dailyBudget: Double = 25.0,
+    val totalBudget: Double = 100.0,
+    val impressions: Long = 0L,
+    val clicks: Long = 0L,
+    val status: String = "ACTIVE",
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
+)
+
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
     data class Success<T>(val data: T) : UiState<T>
@@ -53,8 +124,16 @@ sealed interface UiState<out T> {
 enum class MainTab {
     FEED,
     DISCOVER,
-    INBOX,
+    SERVICES,
     PROFILE
+}
+
+enum class ServiceSection {
+    BANKING,
+    SAVINGS,
+    LOANS,
+    ADS,
+    MORE
 }
 
 enum class FeedMode {
