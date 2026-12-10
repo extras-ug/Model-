@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -62,6 +61,7 @@ import com.example.data.model.AdCampaign
 import com.example.data.model.BankAccount
 import com.example.data.model.BankTransaction
 import com.example.data.model.LoanRecord
+import com.example.data.model.PersonAccount
 import com.example.data.model.Reel
 import com.example.data.model.SavingsVault
 import com.example.data.model.ServiceSection
@@ -81,15 +81,20 @@ import com.example.ui.theme.WarningAmber
 fun ServicesScreen(
     selectedSection: ServiceSection,
     bankAccount: BankAccount?,
+    people: List<PersonAccount>,
+    selectedPersonId: String,
+    selectedPersonTransactions: List<BankTransaction>,
     transactions: List<BankTransaction>,
     savingsVaults: List<SavingsVault>,
     loans: List<LoanRecord>,
     adCampaigns: List<AdCampaign>,
     availableReels: List<Reel>,
     onSelectSection: (ServiceSection) -> Unit,
+    onSelectPerson: (String) -> Unit,
     onOpenActivity: () -> Unit,
-    onDepositToBank: (Double, String) -> Unit,
-    onSendTransfer: (String, Double, String) -> Unit,
+    onAddPerson: (String, String, Double) -> Unit,
+    onDepositToPerson: (String, Double, String) -> Unit,
+    onTransferBetweenPeople: (String, String, Double, String) -> Unit,
     onCreateSavingsVault: (String, Double, Double, Double, String) -> Unit,
     onDepositToVault: (SavingsVault, Double) -> Unit,
     onWithdrawFromVault: (SavingsVault, Double) -> Unit,
@@ -98,7 +103,7 @@ fun ServicesScreen(
     onRepayLoan: (LoanRecord, Double) -> Unit,
     onLaunchAdCampaign: (String, String, String, String, Double, Int) -> Unit,
     onToggleAdStatus: (AdCampaign) -> Unit,
-    onBoostAdPerformance: (AdCampaign) -> Unit,
+    onOpenReel: (Reel) -> Unit,
     onPayServiceBill: (String, String, Double) -> Unit,
     onClaimCreatorEarnings: () -> Unit,
     onToggleCardFrozen: () -> Unit,
@@ -220,7 +225,7 @@ fun ServicesScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = bankAccount?.tierLabel ?: "Vibe Checking • Zero Fee",
+                            text = bankAccount?.tierLabel ?: "Elijah Checking • Zero Fee",
                             style = MaterialTheme.typography.labelMedium,
                             color = NeonCyan
                         )
@@ -253,7 +258,7 @@ fun ServicesScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Acct ${bankAccount?.accountNumber ?: "VR-4820-9914"}",
+                            text = "Acct ${bankAccount?.accountNumber ?: "EL-4820-9914"}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MistGray
                         )
@@ -351,9 +356,14 @@ fun ServicesScreen(
             when (selectedSection) {
                 ServiceSection.BANKING -> BankingSectionContent(
                     bankAccount = bankAccount,
-                    transactions = transactions,
-                    onDepositToBank = onDepositToBank,
-                    onSendTransfer = onSendTransfer,
+                    people = people,
+                    selectedPersonId = selectedPersonId,
+                    selectedPersonTransactions = selectedPersonTransactions,
+                    allTransactions = transactions,
+                    onSelectPerson = onSelectPerson,
+                    onAddPerson = onAddPerson,
+                    onDepositToPerson = onDepositToPerson,
+                    onTransferBetweenPeople = onTransferBetweenPeople,
                     onQuickJumpSection = onSelectSection
                 )
 
@@ -379,7 +389,7 @@ fun ServicesScreen(
                     bankBalance = bankAccount?.balance ?: 0.0,
                     onLaunchCampaign = onLaunchAdCampaign,
                     onToggleStatus = onToggleAdStatus,
-                    onBoostPerformance = onBoostAdPerformance,
+                    onOpenReel = onOpenReel,
                     onOpenCreateReel = onOpenCreateReel
                 )
 

@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import android.graphics.Bitmap
+import android.media.MediaPlayer
+import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,18 +30,22 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Architecture
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PhotoFilter
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Preview
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -47,9 +53,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,9 +73,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.studio.ArchitectureRoom
 import com.example.studio.StudioEngine
 import com.example.studio.StudioExportRecord
 import com.example.studio.StudioToolId
+import com.example.ui.components.ReelVideoPlayer
 import com.example.ui.components.parseHexColor
 import com.example.ui.theme.MistGray
 import com.example.ui.theme.NeonCyan
@@ -79,13 +88,19 @@ import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.PulseCoral
 import com.example.ui.theme.SuccessMint
 import kotlinx.coroutines.launch
+import java.io.File
 
 @Composable
 fun CreativeStudioScreen(
     initialTool: StudioToolId = StudioToolId.PDF,
+    exports: List<StudioExportRecord>,
+    savedArchitectureProject: Triple<String, Float, Pair<Float, List<ArchitectureRoom>>>?,
     onBack: () -> Unit,
     onNotify: (String) -> Unit,
-    onOpenCreateReel: () -> Unit
+    onSaveExport: (StudioExportRecord) -> Unit,
+    onDeleteExport: (StudioExportRecord) -> Unit,
+    onSaveArchitectureProject: (String, Float, Float, List<ArchitectureRoom>) -> Unit,
+    onPublishVideoToReels: (Uri) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -94,24 +109,100 @@ fun CreativeStudioScreen(
     var useServerMode by remember { mutableStateOf(false) }
     var serverUrl by remember { mutableStateOf("http://10.0.2.2:8787") }
     var showServerDialog by remember { mutableStateOf(false) }
-    val exports = remember { mutableStateListOf<StudioExportRecord>() }
-    var previewPdfPath by remember { mutableStateOf<String?>(null) }
-    var previewPdfBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var isExportingPremiere by remember { mutableStateOf(false) }
 
-    LaunchedEffect(previewPdfPath) {
-        previewPdfBitmap = previewPdfPath?.let { StudioEngine.renderPdfPreviewBitmap(it) }
+    // Previews for every file type
+    var previewRecord by remember { mutableStateOf<StudioExportRecord?>(null) }
+    var previewPdfPage by remember { mutableIntStateOf(0) }
+    var previewPdfResult by remember { mutableStateOf<Pair<Bitmap, Int>?>(null) }
+    var previewImageBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var previewTextContent by remember { mutableStateOf<String?>(null) }
+
+    var playingAudioId by remember { mutableStateOf<String?>(null) }
+    var activeAudioPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+
+    fun stopAudioPreview() {
+        runCatching {
+            activeAudioPlayer?.stop()
+            activeAudioPlayer?.release()
+        }
+        activeAudioPlayer = null
+        playingAudioId = null
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { stopAudioPreview() }
+    }
+
+    LaunchedEffect(previewRecord, previewPdfPage) {
+        val rec = previewRecord
+        if (rec == null) {
+            previewPdfResult = null
+            previewImageBitmap = null
+            previewTextContent = null
+            return@LaunchedEffect
+        }
+        val path = rec.filePath
+        val file = File(path)
+        when {
+            rec.fileName.endsWith(".pdf", ignoreCase = true) && file.exists() -> {
+                previewImageBitmap = null
+                previewTextContent = null
+                previewPdfResult = StudioEngine.renderPdfPageBitmap(path, previewPdfPage)
+            }
+            (rec.fileName.endsWith(".png", ignoreCase = true) ||
+                rec.fileName.endsWith(".jpg", ignoreCase = true) ||
+                rec.fileName.endsWith(".jpeg", ignoreCase = true)) && file.exists() -> {
+                previewPdfResult = null
+                previewTextContent = null
+                previewImageBitmap = StudioEngine.loadImageBitmapFromFile(path)
+            }
+            rec.fileName.endsWith(".svg", ignoreCase = true) && file.exists() -> {
+                previewPdfResult = null
+                val companionPng = File(path.replace(Regex("\\.svg$", RegexOption.IGNORE_CASE), ".png"))
+                previewImageBitmap = if (companionPng.exists()) {
+                    StudioEngine.loadImageBitmapFromFile(companionPng.absolutePath)
+                } else null
+                previewTextContent = runCatching { file.readText().take(1500) }.getOrNull()
+            }
+            rec.fileName.endsWith(".json", ignoreCase = true) && file.exists() -> {
+                previewPdfResult = null
+                previewImageBitmap = null
+                previewTextContent = runCatching { file.readText().take(2000) }.getOrNull()
+            }
+        }
     }
 
     fun recordResult(result: Result<StudioExportRecord>) {
         result.onSuccess { rec ->
-            exports.add(0, rec)
+            onSaveExport(rec)
             onNotify(rec.summary)
-            if (rec.fileName.endsWith(".pdf") && !rec.executedOnServer) {
-                previewPdfPath = rec.filePath
+            val f = File(rec.filePath)
+            if (f.exists() && (
+                    rec.fileName.endsWith(".pdf", ignoreCase = true) ||
+                        rec.fileName.endsWith(".mp4", ignoreCase = true) ||
+                        rec.fileName.endsWith(".png", ignoreCase = true) ||
+                        rec.fileName.endsWith(".jpg", ignoreCase = true) ||
+                        rec.fileName.endsWith(".svg", ignoreCase = true)
+                    )
+            ) {
+                previewPdfPage = 0
+                previewRecord = rec
             }
         }.onFailure { err ->
             onNotify(err.localizedMessage ?: "Studio operation failed")
         }
+    }
+
+    val latestPremierePath = remember(exports) {
+        exports.firstOrNull { it.toolId == StudioToolId.PREMIERE && it.fileName.endsWith(".mp4") && File(it.filePath).exists() }?.filePath
+    }
+    val latestAuditionPath = remember(exports) {
+        exports.firstOrNull {
+            it.toolId == StudioToolId.AUDITION &&
+                (it.fileName.endsWith(".wav") || it.fileName.endsWith(".m4a") || it.fileName.endsWith(".mp3")) &&
+                File(it.filePath).exists()
+        }?.filePath
     }
 
     Column(
@@ -143,7 +234,7 @@ fun CreativeStudioScreen(
                 }
                 Column {
                     Text(
-                        text = "Creative & Arch Suite",
+                        text = "Elijah Studio & CAD",
                         style = MaterialTheme.typography.titleLarge,
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
@@ -151,7 +242,7 @@ fun CreativeStudioScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (useServerMode) "Server Mode: $serverUrl" else "Imported Module Mode (Local)",
+                        text = if (useServerMode) "Server Mode: $serverUrl" else "Imported Module Mode (Local Files)",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (useServerMode) NeonCyan else SuccessMint,
                         maxLines = 1,
@@ -194,7 +285,7 @@ fun CreativeStudioScreen(
             }
         }
 
-        // Horizontal 6-tool Switcher (.PDF, PS, AI, PR, AU, ARCH)
+        // Horizontal 6-tool Switcher
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -254,6 +345,7 @@ fun CreativeStudioScreen(
                             scope.launch {
                                 val res = if (useServerMode) {
                                     StudioEngine.executeOnServer(
+                                        context,
                                         serverUrl,
                                         StudioToolId.PDF,
                                         mapOf("title" to title, "subtitle" to subtitle, "body" to body, "pageCount" to 1)
@@ -263,20 +355,44 @@ fun CreativeStudioScreen(
                                 }
                                 recordResult(res)
                             }
+                        },
+                        onImportPdf = { uri ->
+                            scope.launch {
+                                recordResult(StudioEngine.copyExternalPdfForPreview(context, uri))
+                            }
                         }
                     )
 
                     StudioToolId.PHOTOSHOP -> PhotoshopWorkspaceCard(
-                        onExportImage = { bmp, preset, brightness, contrast, saturation ->
+                        onExportImage = { bmp, preset, brightness, contrast, saturation, rotation, flipX, format ->
                             scope.launch {
                                 val res = if (useServerMode) {
                                     StudioEngine.executeOnServer(
+                                        context,
                                         serverUrl,
                                         StudioToolId.PHOTOSHOP,
-                                        mapOf("preset" to preset, "brightness" to brightness, "contrast" to contrast, "saturation" to saturation)
+                                        mapOf(
+                                            "preset" to preset,
+                                            "brightness" to brightness,
+                                            "contrast" to contrast,
+                                            "saturation" to saturation,
+                                            "rotationDegrees" to rotation,
+                                            "flipHorizontal" to flipX,
+                                            "format" to format
+                                        )
                                     )
                                 } else {
-                                    StudioEngine.exportPhotoshopImage(context, bmp, preset, brightness, contrast, saturation)
+                                    StudioEngine.exportPhotoshopImage(
+                                        context,
+                                        bmp,
+                                        preset,
+                                        brightness,
+                                        contrast,
+                                        saturation,
+                                        rotation,
+                                        flipX,
+                                        format
+                                    )
                                 }
                                 recordResult(res)
                             }
@@ -288,9 +404,16 @@ fun CreativeStudioScreen(
                             scope.launch {
                                 val res = if (useServerMode) {
                                     StudioEngine.executeOnServer(
+                                        context,
                                         serverUrl,
                                         StudioToolId.ILLUSTRATOR,
-                                        mapOf("shape" to shape.key, "label" to label, "fillHex" to fillHex, "strokeHex" to strokeHex, "strokeWidth" to strokeWidth)
+                                        mapOf(
+                                            "shape" to shape.key,
+                                            "label" to label,
+                                            "fillHex" to fillHex,
+                                            "strokeHex" to strokeHex,
+                                            "strokeWidth" to strokeWidth
+                                        )
                                     )
                                 } else {
                                     StudioEngine.exportIllustratorSvg(context, shape, label, fillHex, strokeHex, strokeWidth)
@@ -301,52 +424,113 @@ fun CreativeStudioScreen(
                     )
 
                     StudioToolId.PREMIERE -> PremiereWorkspaceCard(
-                        onExportSequence = { title, startPct, endPct, speed, ratio, lut ->
+                        isExporting = isExportingPremiere,
+                        latestMp4Path = latestPremierePath,
+                        onExportSequence = { source, title, startPct, endPct, speed, ratio, lut ->
                             scope.launch {
-                                val res = if (useServerMode) {
-                                    StudioEngine.executeOnServer(
-                                        serverUrl,
-                                        StudioToolId.PREMIERE,
-                                        mapOf("clipName" to title, "trimStart" to startPct, "trimEnd" to endPct, "speed" to speed, "aspectRatio" to ratio, "lut" to lut)
-                                    )
-                                } else {
-                                    StudioEngine.exportPremiereSequence(context, title, startPct, endPct, speed, ratio, lut)
+                                isExportingPremiere = true
+                                try {
+                                    val res = if (useServerMode) {
+                                        StudioEngine.executeOnServer(
+                                            context,
+                                            serverUrl,
+                                            StudioToolId.PREMIERE,
+                                            mapOf(
+                                                "clipName" to title,
+                                                "trimStart" to startPct,
+                                                "trimEnd" to endPct,
+                                                "speed" to speed,
+                                                "aspectRatio" to ratio,
+                                                "lut" to lut
+                                            )
+                                        )
+                                    } else {
+                                        StudioEngine.exportPremiereVideo(
+                                            context,
+                                            source,
+                                            title,
+                                            startPct,
+                                            endPct,
+                                            speed,
+                                            ratio,
+                                            lut
+                                        )
+                                    }
+                                    recordResult(res)
+                                } finally {
+                                    isExportingPremiere = false
                                 }
-                                recordResult(res)
                             }
                         },
-                        onSendToReelCreator = onOpenCreateReel
+                        onPostExportedToReels = { uri -> onPublishVideoToReels(uri) }
                     )
 
                     StudioToolId.AUDITION -> AuditionWorkspaceCard(
+                        latestAudioPath = latestAuditionPath,
                         onExportMix = { title, vocal, beat, sfx, nr, eq ->
                             scope.launch {
                                 val res = if (useServerMode) {
                                     StudioEngine.executeOnServer(
+                                        context,
                                         serverUrl,
                                         StudioToolId.AUDITION,
-                                        mapOf("mixTitle" to title, "vocalGain" to vocal, "beatGain" to beat, "sfxGain" to sfx, "noiseReduction" to nr, "eqPreset" to eq)
+                                        mapOf(
+                                            "mixTitle" to title,
+                                            "vocalGain" to vocal,
+                                            "beatGain" to beat,
+                                            "sfxGain" to sfx,
+                                            "noiseReduction" to nr,
+                                            "eqPreset" to eq
+                                        )
                                     )
                                 } else {
-                                    StudioEngine.exportAuditionMix(context, title, vocal, beat, sfx, nr, eq)
+                                    StudioEngine.exportAuditionWav(context, title, vocal, beat, sfx, nr, eq)
                                 }
                                 recordResult(res)
                             }
-                        }
+                        },
+                        onRecordingSaved = { rec ->
+                            onSaveExport(rec)
+                            onNotify("Saved recording ${rec.fileName}")
+                        },
+                        onImportAudio = { uri ->
+                            val rec = StudioEngine.registerExternalAudioFile(context, uri)
+                            if (rec != null) {
+                                onSaveExport(rec)
+                                onNotify(rec.summary)
+                            } else {
+                                onNotify("Failed to import audio")
+                            }
+                        },
+                        onNotify = onNotify
                     )
 
                     StudioToolId.ARCHITECTURE -> ArchitectureWorkspaceCard(
-                        onExportBlueprint = { projectName, rooms, ceilingMeters ->
+                        savedProject = savedArchitectureProject,
+                        onProjectChanged = onSaveArchitectureProject,
+                        onExportBlueprintPdf = { projectName, rooms, ceilingMeters, costPerSqM ->
                             scope.launch {
                                 val res = if (useServerMode) {
                                     StudioEngine.executeOnServer(
+                                        context,
                                         serverUrl,
                                         StudioToolId.ARCHITECTURE,
-                                        mapOf("projectName" to projectName, "rooms" to rooms, "ceilingHeightM" to ceilingMeters)
+                                        mapOf(
+                                            "projectName" to projectName,
+                                            "rooms" to rooms,
+                                            "ceilingHeightM" to ceilingMeters,
+                                            "costPerSqM" to costPerSqM
+                                        )
                                     )
                                 } else {
-                                    StudioEngine.exportArchitectureBlueprintPdf(context, projectName, rooms, ceilingMeters)
+                                    StudioEngine.exportArchitectureBlueprintPdf(context, projectName, rooms, ceilingMeters, costPerSqM)
                                 }
+                                recordResult(res)
+                            }
+                        },
+                        onExportCadSvg = { projectName, rooms, ceilingMeters, costPerSqM ->
+                            scope.launch {
+                                val res = StudioEngine.exportArchitectureSvg(context, projectName, rooms, ceilingMeters, costPerSqM)
                                 recordResult(res)
                             }
                         }
@@ -357,7 +541,7 @@ fun CreativeStudioScreen(
             if (exports.isNotEmpty()) {
                 item {
                     Text(
-                        text = "Studio Exports (${exports.size})",
+                        text = "Saved Studio Files (${exports.size})",
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
@@ -366,6 +550,12 @@ fun CreativeStudioScreen(
                 }
                 items(exports, key = { it.id }) { rec ->
                     val accent = parseHexColor(rec.toolId.accentHex)
+                    val isAudio = rec.fileName.endsWith(".wav", ignoreCase = true) ||
+                        rec.fileName.endsWith(".m4a", ignoreCase = true) ||
+                        rec.fileName.endsWith(".mp3", ignoreCase = true)
+                    val isThisAudioPlaying = playingAudioId == rec.id
+                    val localExists = File(rec.filePath).exists()
+
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = ObsidianSurface,
@@ -374,7 +564,7 @@ fun CreativeStudioScreen(
                             .border(1.dp, ObsidianOutline, RoundedCornerShape(16.dp))
                     ) {
                         Row(
-                            modifier = Modifier.padding(14.dp),
+                            modifier = Modifier.padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
@@ -396,20 +586,60 @@ fun CreativeStudioScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${rec.summary} • ${if (rec.executedOnServer) "Server" else "Local File"}",
+                                    text = "${rec.summary} • ${if (rec.executedOnServer) "Server" else "Saved File"}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MistGray,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            if (rec.fileName.endsWith(".pdf") && !rec.executedOnServer) {
+
+                            if (isAudio && localExists) {
                                 IconButton(
-                                    onClick = { previewPdfPath = rec.filePath },
-                                    modifier = Modifier.size(48.dp)
+                                    onClick = {
+                                        if (isThisAudioPlaying) {
+                                            stopAudioPreview()
+                                        } else {
+                                            runCatching {
+                                                stopAudioPreview()
+                                                val player = MediaPlayer().apply {
+                                                    setDataSource(rec.filePath)
+                                                    setOnCompletionListener { playingAudioId = null }
+                                                    prepare()
+                                                    start()
+                                                }
+                                                activeAudioPlayer = player
+                                                playingAudioId = rec.id
+                                            }.onFailure {
+                                                onNotify("Unable to play audio file")
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.size(44.dp)
                                 ) {
-                                    Icon(Icons.Rounded.Preview, contentDescription = "Preview PDF", tint = NeonCyan)
+                                    Icon(
+                                        imageVector = if (isThisAudioPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                        contentDescription = "Play Audio",
+                                        tint = SuccessMint
+                                    )
                                 }
+                            } else if (localExists) {
+                                IconButton(
+                                    onClick = {
+                                        previewPdfPage = 0
+                                        previewRecord = rec
+                                    },
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Preview, contentDescription = "Open File", tint = NeonCyan)
+                                }
+                            }
+
+                            IconButton(
+                                onClick = { onDeleteExport(rec) },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete File", tint = MistGray)
                             }
                         }
                     }
@@ -460,27 +690,133 @@ fun CreativeStudioScreen(
         )
     }
 
-    val pdfBmp = previewPdfBitmap
-    if (previewPdfPath != null && pdfBmp != null) {
+    // Unified Multi-Type File Viewer Dialog
+    val activePreview = previewRecord
+    if (activePreview != null) {
         AlertDialog(
-            onDismissRequest = { previewPdfPath = null },
+            onDismissRequest = { previewRecord = null },
             containerColor = ObsidianSurface,
             titleContentColor = Color.White,
-            title = { Text("Generated .PDF Preview") },
-            text = {
-                Image(
-                    bitmap = pdfBmp.asImageBitmap(),
-                    contentDescription = "PDF page preview",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(380.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(ObsidianElevated)
+            textContentColor = Color.White,
+            title = {
+                Text(
+                    text = activePreview.fileName,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val pdfPair = previewPdfResult
+                    val imgBmp = previewImageBitmap
+                    val txt = previewTextContent
+                    when {
+                        activePreview.fileName.endsWith(".mp4", ignoreCase = true) -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(280.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(ObsidianBlack)
+                            ) {
+                                ReelVideoPlayer(
+                                    videoUrl = Uri.fromFile(File(activePreview.filePath)).toString(),
+                                    isActive = true,
+                                    isPausedByUser = false,
+                                    isMuted = false,
+                                    accentColor = parseHexColor(activePreview.toolId.accentHex)
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    val uri = Uri.fromFile(File(activePreview.filePath))
+                                    previewRecord = null
+                                    onPublishVideoToReels(uri)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = PulseCoral),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Publish Cut to Elijah Reels")
+                            }
+                        }
+
+                        pdfPair != null -> {
+                            Image(
+                                bitmap = pdfPair.first.asImageBitmap(),
+                                contentDescription = "PDF page preview",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(360.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(ObsidianElevated)
+                            )
+                            if (pdfPair.second > 1) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { if (previewPdfPage > 0) previewPdfPage-- },
+                                        enabled = previewPdfPage > 0
+                                    ) { Text("Prev", color = Color.White) }
+                                    Text(
+                                        "Page ${previewPdfPage + 1} / ${pdfPair.second}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = NeonCyan
+                                    )
+                                    OutlinedButton(
+                                        onClick = { if (previewPdfPage + 1 < pdfPair.second) previewPdfPage++ },
+                                        enabled = previewPdfPage + 1 < pdfPair.second
+                                    ) { Text("Next", color = Color.White) }
+                                }
+                            }
+                        }
+
+                        imgBmp != null -> {
+                            Image(
+                                bitmap = imgBmp.asImageBitmap(),
+                                contentDescription = "Exported image preview",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(320.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(ObsidianElevated)
+                            )
+                            if (txt != null) {
+                                Text(
+                                    text = txt.take(360),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MistGray
+                                )
+                            }
+                        }
+
+                        txt != null -> {
+                            Surface(
+                                color = ObsidianBlack,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = txt,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = NeonCyan,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+
+                        else -> {
+                            Text(activePreview.summary, color = MistGray)
+                        }
+                    }
+                }
+            },
             confirmButton = {
-                TextButton(onClick = { previewPdfPath = null }) {
+                TextButton(onClick = { previewRecord = null }) {
                     Text("Close", color = NeonCyan)
                 }
             }

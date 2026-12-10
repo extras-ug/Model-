@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,8 +37,7 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PhotoFilter
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.ReceiptLong
-import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -93,7 +91,7 @@ fun AdsSectionContent(
     bankBalance: Double,
     onLaunchCampaign: (String, String, String, String, Double, Int) -> Unit,
     onToggleStatus: (AdCampaign) -> Unit,
-    onBoostPerformance: (AdCampaign) -> Unit,
+    onOpenReel: (Reel) -> Unit,
     onOpenCreateReel: () -> Unit
 ) {
     var showCreateAdDialog by remember { mutableStateOf(false) }
@@ -124,15 +122,15 @@ fun AdsSectionContent(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "VibeAds Studio",
+                                text = "Elijah Ads Manager",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Promote reels to For You & Discover",
+                                text = "Active ads appear automatically after every 10 reels",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MistGray
                             )
@@ -152,8 +150,8 @@ fun AdsSectionContent(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        AdStatPill(label = "Impressions", value = formatCompactCount(totalImpressions), accent = NeonCyan)
-                        AdStatPill(label = "Clicks", value = formatCompactCount(totalClicks), accent = SuccessMint)
+                        AdStatPill(label = "Real Views", value = formatCompactCount(totalImpressions), accent = NeonCyan)
+                        AdStatPill(label = "Real Clicks", value = formatCompactCount(totalClicks), accent = SuccessMint)
                         AdStatPill(label = "Active Ads", value = activeCount.toString(), accent = WarningAmber)
                     }
                 }
@@ -164,7 +162,7 @@ fun AdsSectionContent(
             item {
                 EmptyFinanceCard(
                     title = "No ad campaigns running",
-                    subtitle = "Tap Boost Reel to promote any video clip and drive views & followers."
+                    subtitle = "Tap Boost Reel to promote a video into the 10-reel feed ad slot."
                 )
             }
         } else {
@@ -268,20 +266,21 @@ fun AdsSectionContent(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(if (isActive) "Pause" else "Resume", color = Color.White)
                             }
-                            Button(
-                                onClick = { onBoostPerformance(campaign) },
-                                enabled = isActive,
-                                colors = ButtonDefaults.buttonColors(containerColor = NeonCyan),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.TrendingUp,
-                                    contentDescription = null,
-                                    tint = Color.Black,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Refresh Stats", color = Color.Black, fontWeight = FontWeight.Bold)
+                            if (linkedReel != null) {
+                                Button(
+                                    onClick = { onOpenReel(linkedReel) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = NeonCyan),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Visibility,
+                                        contentDescription = null,
+                                        tint = Color.Black,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Preview Reel", color = Color.Black, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
@@ -292,15 +291,14 @@ fun AdsSectionContent(
 
     if (showCreateAdDialog) {
         var selectedReelId by remember { mutableStateOf(availableReels.firstOrNull()?.id.orEmpty()) }
-        var titleInput by remember { mutableStateOf("Viral Reel Boost") }
+        var titleInput by remember { mutableStateOf("Elijah Spotlight Boost") }
         var selectedGoal by remember { mutableStateOf("Views") }
-        var audienceTag by remember { mutableStateOf("#vibe") }
+        var audienceTag by remember { mutableStateOf("#elijah") }
         var dailyBudgetInput by remember { mutableStateOf("20") }
         var durationDays by remember { mutableIntStateOf(5) }
 
         val daily = dailyBudgetInput.toDoubleOrNull() ?: 0.0
         val totalCost = daily * durationDays
-        val estimatedReach = (totalCost * 420).toLong()
 
         AlertDialog(
             onDismissRequest = { showCreateAdDialog = false },
@@ -325,7 +323,7 @@ fun AdsSectionContent(
                     } else {
                         Text("Target Reel", style = MaterialTheme.typography.labelMedium, color = MistGray)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(availableReels.take(8), key = { it.id }) { reel ->
+                            items(availableReels.take(12), key = { it.id }) { reel ->
                                 FilterChip(
                                     selected = selectedReelId == reel.id,
                                     onClick = { selectedReelId = reel.id },
@@ -382,7 +380,7 @@ fun AdsSectionContent(
                             }
                         }
                         Text(
-                            text = "Total: $${"%,.2f".format(totalCost)} • Est. ${formatCompactCount(estimatedReach)} views (Bank: $${"%,.2f".format(bankBalance)})",
+                            text = "Total Charge: $${"%,.2f".format(totalCost)} (Bank: $${"%,.2f".format(bankBalance)})",
                             style = MaterialTheme.typography.labelSmall,
                             color = NeonCyan
                         )
@@ -466,7 +464,7 @@ fun MoreServicesSectionContent(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Rounded.CreditCard, contentDescription = null, tint = NeonCyan)
                             Text(
-                                text = "VibeCard Virtual •••• ${bankAccount?.virtualCardLast4 ?: "8419"}",
+                                text = "ElijahCard Virtual •••• ${bankAccount?.virtualCardLast4 ?: "8419"}",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold
@@ -529,7 +527,7 @@ fun MoreServicesSectionContent(
         item {
             ServiceActionRowCard(
                 title = ".PDF Document Studio",
-                subtitle = "Create, spec & preview real multi-page .pdf files",
+                subtitle = "Create, import & inspect real multi-page .pdf files",
                 icon = Icons.Rounded.PictureAsPdf,
                 accent = PulseCoral,
                 buttonLabel = "Open .PDF",
@@ -541,7 +539,7 @@ fun MoreServicesSectionContent(
         item {
             ServiceActionRowCard(
                 title = "PS Raster Photo Lab",
-                subtitle = "Color grading, contrast/saturation sliders & PNG export",
+                subtitle = "Color grading, rotate/flip & real PNG/JPG export",
                 icon = Icons.Rounded.PhotoFilter,
                 accent = NeonCyan,
                 buttonLabel = "Open PS",
@@ -553,7 +551,7 @@ fun MoreServicesSectionContent(
         item {
             ServiceActionRowCard(
                 title = "Illustrator Vector Studio",
-                subtitle = "Logo emblems, shapes & clean .SVG vector export",
+                subtitle = "Logo emblems, .SVG vector & crisp .PNG export",
                 icon = Icons.Rounded.Brush,
                 accent = WarningAmber,
                 buttonLabel = "Open AI",
@@ -565,7 +563,7 @@ fun MoreServicesSectionContent(
         item {
             ServiceActionRowCard(
                 title = "Premiere Timeline Pro",
-                subtitle = "Trim cuts, speed ramps, LUTs & 9:16 reel framing",
+                subtitle = "Real MediaMuxer MP4 trim, framing & publish to Reels",
                 icon = Icons.Rounded.Movie,
                 accent = ElectricViolet,
                 buttonLabel = "Open PR",
@@ -577,7 +575,7 @@ fun MoreServicesSectionContent(
         item {
             ServiceActionRowCard(
                 title = "Audition Audio Mixer",
-                subtitle = "Multi-track stem faders, noise gate & EQ mastering",
+                subtitle = "Mic voice capture, audio track import & playable .WAV mix",
                 icon = Icons.Rounded.GraphicEq,
                 accent = SuccessMint,
                 buttonLabel = "Open AU",
@@ -589,7 +587,7 @@ fun MoreServicesSectionContent(
         item {
             ServiceActionRowCard(
                 title = "Architecture CAD & BIM",
-                subtitle = "2D floor plans, area/paint/flooring takeoff & .PDF",
+                subtitle = "Persistent floor plans, cost takeoff, .SVG & CAD .PDF",
                 icon = Icons.Rounded.Architecture,
                 accent = NeonCyan,
                 buttonLabel = "Open CAD",
@@ -658,8 +656,8 @@ fun MoreServicesSectionContent(
 
         item {
             ServiceActionRowCard(
-                title = "Promote Reels with VibeAds",
-                subtitle = "Launch targeted ad campaigns for your clips",
+                title = "Promote Reels with Elijah Ads",
+                subtitle = "Launch targeted ad campaigns for the 10-reel feed break",
                 icon = Icons.Rounded.Campaign,
                 accent = PulseCoral,
                 buttonLabel = "Open Ads",

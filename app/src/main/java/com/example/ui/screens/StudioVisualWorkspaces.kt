@@ -26,8 +26,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,6 +60,7 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -76,14 +81,21 @@ import com.example.ui.theme.WarningAmber
 
 @Composable
 fun PdfWorkspaceCard(
-    onExportPdf: (title: String, subtitle: String, body: String) -> Unit
+    onExportPdf: (title: String, subtitle: String, body: String) -> Unit,
+    onImportPdf: (Uri) -> Unit
 ) {
-    var title by remember { mutableStateOf("VibeReel Creator Media Kit") }
-    var subtitle by remember { mutableStateOf("Audience Metrics • Sound Licensing • Brand Rates") }
+    var title by remember { mutableStateOf("Elijah Creator Press & Specs") }
+    var subtitle by remember { mutableStateOf("Media Kit • Architecture Schedule • Rate Card") }
     var body by remember {
         mutableStateOf(
-            "Creator Overview: Short-form vertical video producer specializing in 60fps neon edits, spatial audio mixes, and sponsored brand spotlights. Available for custom campaign reels and studio soundtracks."
+            "Creator Overview: Producing 60fps vertical reels, spatial audio stems, and CAD studio floor plans inside Elijah.\n\nProduction Deliverables:\n1. Trimmed 9:16 cinema reels with color grading.\n2. Mastered 44.1kHz WAV voice & soundtrack mixes.\n3. Multi-page PDF proposals and BIM material takeoffs."
         )
+    }
+
+    val pdfPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) onImportPdf(uri)
     }
 
     Surface(
@@ -97,12 +109,26 @@ fun PdfWorkspaceCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = ".PDF Document Studio",
-                style = MaterialTheme.typography.titleMedium,
-                color = PulseCoral,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = ".PDF Document Studio",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = PulseCoral,
+                    fontWeight = FontWeight.Bold
+                )
+                OutlinedButton(
+                    onClick = { pdfPicker.launch(arrayOf("application/pdf")) },
+                    modifier = Modifier.testTag("import_pdf_button")
+                ) {
+                    Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp), tint = NeonCyan)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Open .PDF", color = Color.White)
+                }
+            }
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
@@ -120,9 +146,9 @@ fun PdfWorkspaceCard(
             OutlinedTextField(
                 value = body,
                 onValueChange = { body = it },
-                label = { Text("Document Body") },
-                minLines = 3,
-                maxLines = 5,
+                label = { Text("Document Body (auto-paginates)") },
+                minLines = 4,
+                maxLines = 7,
                 modifier = Modifier.fillMaxWidth()
             )
             Button(
@@ -143,7 +169,16 @@ fun PdfWorkspaceCard(
 
 @Composable
 fun PhotoshopWorkspaceCard(
-    onExportImage: (Bitmap, preset: String, brightness: Float, contrast: Float, saturation: Float) -> Unit
+    onExportImage: (
+        Bitmap,
+        preset: String,
+        brightness: Float,
+        contrast: Float,
+        saturation: Float,
+        rotationDegrees: Int,
+        flipHorizontal: Boolean,
+        format: String
+    ) -> Unit
 ) {
     val context = LocalContext.current
     var pickedUri by remember { mutableStateOf<Uri?>(null) }
@@ -152,15 +187,22 @@ fun PhotoshopWorkspaceCard(
     var brightness by remember { mutableFloatStateOf(0f) }
     var contrast by remember { mutableFloatStateOf(1.05f) }
     var saturation by remember { mutableFloatStateOf(1.15f) }
+    var rotationDegrees by remember { mutableIntStateOf(0) }
+    var flipHorizontal by remember { mutableStateOf(false) }
+    var exportFormat by remember { mutableStateOf("PNG") }
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) pickedUri = uri
+        if (uri != null) {
+            pickedUri = uri
+            rotationDegrees = 0
+            flipHorizontal = false
+        }
     }
 
     LaunchedEffect(pickedUri) {
-        baseBitmap = StudioEngine.loadSampleOrPickedBitmap(context, pickedUri)
+        baseBitmap = StudioEngine.loadOrCreateStudioBitmap(context, pickedUri)
     }
 
     val colorFilter = remember(selectedPreset, brightness, contrast, saturation) {
@@ -206,7 +248,7 @@ fun PhotoshopWorkspaceCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(190.dp)
+                    .height(200.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(ObsidianElevated),
                 contentAlignment = Alignment.Center
@@ -216,9 +258,47 @@ fun PhotoshopWorkspaceCard(
                     Image(
                         bitmap = bmp.asImageBitmap(),
                         contentDescription = "PS live raster preview",
-                        contentScale = ContentScale.Crop,
+                        contentScale = ContentScale.Fit,
                         colorFilter = colorFilter,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                rotationZ = rotationDegrees.toFloat()
+                                scaleX = if (flipHorizontal) -1f else 1f
+                            }
+                    )
+                } else {
+                    CircularProgressIndicator(color = NeonCyan, modifier = Modifier.size(28.dp))
+                }
+            }
+
+            // Transform & Export Format Controls
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = { rotationDegrees = (rotationDegrees + 90) % 360 },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.RotateRight, contentDescription = null, modifier = Modifier.size(16.dp), tint = NeonCyan)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("${rotationDegrees}°", color = Color.White)
+                }
+                OutlinedButton(
+                    onClick = { flipHorizontal = !flipHorizontal },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.Flip, contentDescription = null, modifier = Modifier.size(16.dp), tint = if (flipHorizontal) PulseCoral else NeonCyan)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(if (flipHorizontal) "Flipped" else "Flip X", color = Color.White)
+                }
+                listOf("PNG", "JPEG").forEach { fmt ->
+                    FilterChip(
+                        selected = exportFormat == fmt,
+                        onClick = { exportFormat = fmt },
+                        label = { Text(fmt) }
                     )
                 }
             }
@@ -239,7 +319,18 @@ fun PhotoshopWorkspaceCard(
 
             Button(
                 onClick = {
-                    baseBitmap?.let { onExportImage(it, selectedPreset, brightness, contrast, saturation) }
+                    baseBitmap?.let {
+                        onExportImage(
+                            it,
+                            selectedPreset,
+                            brightness,
+                            contrast,
+                            saturation,
+                            rotationDegrees,
+                            flipHorizontal,
+                            exportFormat
+                        )
+                    }
                 },
                 enabled = baseBitmap != null,
                 colors = ButtonDefaults.buttonColors(containerColor = NeonCyan),
@@ -249,7 +340,7 @@ fun PhotoshopWorkspaceCard(
             ) {
                 Icon(Icons.Rounded.SaveAlt, contentDescription = null, tint = Color.Black)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Export Graded PNG", color = Color.Black, fontWeight = FontWeight.Bold)
+                Text("Export Graded $exportFormat", color = Color.Black, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -260,7 +351,7 @@ fun IllustratorWorkspaceCard(
     onExportSvg: (shape: VectorShapeType, label: String, fillHex: String, strokeHex: String, strokeWidth: Int) -> Unit
 ) {
     var selectedShape by remember { mutableStateOf(VectorShapeType.HEXAGON) }
-    var badgeText by remember { mutableStateOf("VR") }
+    var badgeText by remember { mutableStateOf("EL") }
     var fillHex by remember { mutableStateOf("#FF2D55") }
     var strokeHex by remember { mutableStateOf("#00F0FF") }
     var strokeWidth by remember { mutableIntStateOf(8) }
@@ -333,7 +424,7 @@ fun IllustratorWorkspaceCard(
                     }
                 }
                 Text(
-                    text = badgeText.ifBlank { "VR" },
+                    text = badgeText.ifBlank { "EL" },
                     style = MaterialTheme.typography.headlineMedium,
                     color = Color.White,
                     fontWeight = FontWeight.Bold
@@ -376,6 +467,24 @@ fun IllustratorWorkspaceCard(
                 }
             }
 
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Stroke:", style = MaterialTheme.typography.labelMedium, color = MistGray)
+                listOf("#00F0FF", "#FFFFFF", "#FF2D55", "#F59E0B", "#10B981").forEach { hex ->
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(parseHexColor(hex))
+                            .border(
+                                width = if (strokeHex == hex) 2.5.dp else 1.dp,
+                                color = if (strokeHex == hex) Color.White else ObsidianOutline,
+                                shape = CircleShape
+                            )
+                            .clickable { strokeHex = hex }
+                    )
+                }
+            }
+
             SliderControl("Stroke Width", strokeWidth.toFloat(), 2f..18f) { strokeWidth = it.toInt() }
 
             Button(
@@ -387,7 +496,7 @@ fun IllustratorWorkspaceCard(
             ) {
                 Icon(Icons.Rounded.SaveAlt, contentDescription = null, tint = Color.Black)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Export Clean .SVG Vector", color = Color.Black, fontWeight = FontWeight.Bold)
+                Text("Export .SVG + 512px .PNG", color = Color.Black, fontWeight = FontWeight.Bold)
             }
         }
     }

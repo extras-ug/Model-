@@ -120,9 +120,9 @@ fun ProfileScreen(
         else -> savedReels
     }
 
-    val displayName = userProfile?.displayName?.ifBlank { "Creator" } ?: "Creator"
-    val handle = userProfile?.handle?.ifBlank { "@creator" } ?: "@creator"
-    val bio = userProfile?.bio?.ifBlank { "Creating short loops on VibeReel" } ?: "Creating short loops on VibeReel"
+    val displayName = userProfile?.displayName?.ifBlank { "Elijah Creator" } ?: "Elijah Creator"
+    val handle = userProfile?.handle?.ifBlank { "@elijah_creator" } ?: "@elijah_creator"
+    val bio = userProfile?.bio?.ifBlank { "Creating reels, mixes & designs on Elijah" } ?: "Creating reels, mixes & designs on Elijah"
 
     Column(
         modifier = Modifier
@@ -261,7 +261,7 @@ fun ProfileScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "VibeBank Wallet",
+                            text = "Elijah Bank Wallet",
                             style = MaterialTheme.typography.labelLarge,
                             color = MistGray
                         )

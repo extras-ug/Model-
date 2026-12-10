@@ -1,4 +1,4 @@
-name: Build VibeReel Android APK
+name: Build Elijah Android APK
 
 on:
   push:
@@ -72,7 +72,7 @@ jobs:
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VibeReel-debug-apk-${{ github.ref_name }}
+          name: Elijah-debug-apk-${{ github.ref_name }}
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
@@ -83,7 +83,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest-build' }}
-          name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'Latest VibeReel Build' }}
+          name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'Latest Elijah Build' }}
           files: app/build/outputs/apk/debug/app-debug.apk
           prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
 
@@ -154,7 +154,7 @@ jobs:
         if: steps.signing.outputs.enabled == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: VibeReel-release-${{ github.ref_name }}
+          name: Elijah-release-${{ github.ref_name }}
           path: |
             app/build/outputs/apk/release/app-release.apk
             app/build/outputs/bundle/release/app-release.aab

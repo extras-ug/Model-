@@ -14,12 +14,15 @@ import androidx.room.RoomDatabase
         SavedReelEntity::class,
         FollowingCreatorEntity::class,
         BankAccountEntity::class,
+        PersonAccountEntity::class,
         BankTransactionEntity::class,
         SavingsVaultEntity::class,
         LoanEntity::class,
-        AdCampaignEntity::class
+        AdCampaignEntity::class,
+        StudioExportEntity::class,
+        ArchitectureProjectEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -34,7 +37,7 @@ abstract class AppDatabase : RoomDatabase() {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
-                    "vibereel_local_db"
+                    "elijah_local_db"
                 )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()

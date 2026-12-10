@@ -1,5 +1,6 @@
 package com.example
 
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -66,6 +67,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.model.MainTab
 import com.example.data.model.Reel
+import com.example.data.model.ServiceSection
 import com.example.data.model.UiState
 import com.example.data.repository.VibeReelRepository
 import com.example.studio.StudioToolId
@@ -105,11 +107,11 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AppContent() {
-    VibeReelMainShell(currentUserId = VibeReelRepository.LOCAL_USER_ID)
+    ElijahMainShell(currentUserId = VibeReelRepository.LOCAL_USER_ID)
 }
 
 @Composable
-fun VibeReelMainShell(currentUserId: String) {
+fun ElijahMainShell(currentUserId: String) {
     val context = LocalContext.current
 
     val viewModel: VibeReelViewModel = viewModel(
@@ -137,10 +139,15 @@ fun VibeReelMainShell(currentUserId: String) {
     val savedReelIds by viewModel.savedReelIds.collectAsStateWithLifecycle()
     val followingIds by viewModel.followingIds.collectAsStateWithLifecycle()
     val bankAccount by viewModel.bankAccount.collectAsStateWithLifecycle()
+    val people by viewModel.people.collectAsStateWithLifecycle()
+    val selectedLedgerPersonId by viewModel.selectedLedgerPersonId.collectAsStateWithLifecycle()
+    val selectedPersonTransactions by viewModel.selectedPersonTransactions.collectAsStateWithLifecycle()
     val bankTransactions by viewModel.bankTransactions.collectAsStateWithLifecycle()
     val savingsVaults by viewModel.savingsVaults.collectAsStateWithLifecycle()
     val loans by viewModel.loans.collectAsStateWithLifecycle()
     val adCampaigns by viewModel.adCampaigns.collectAsStateWithLifecycle()
+    val studioExports by viewModel.studioExports.collectAsStateWithLifecycle()
+    val savedArchitectureProject by viewModel.savedArchitectureProject.collectAsStateWithLifecycle()
     val activeCommentReelId by viewModel.activeCommentReelId.collectAsStateWithLifecycle()
     val activeCommentsState by viewModel.activeCommentsState.collectAsStateWithLifecycle()
     val showCreateSheet by viewModel.showCreateSheet.collectAsStateWithLifecycle()
@@ -153,6 +160,7 @@ fun VibeReelMainShell(currentUserId: String) {
     var activeSoundTitle by remember { mutableStateOf<String?>(null) }
     var activeCreatorReel by remember { mutableStateOf<Reel?>(null) }
     var preselectedCreateSound by remember { mutableStateOf<String?>(null) }
+    var preselectedCreateVideoUri by remember { mutableStateOf<Uri?>(null) }
 
     var localToastMessage by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -196,11 +204,12 @@ fun VibeReelMainShell(currentUserId: String) {
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
                 if (!useRail && !showCreateSheet && overlayReelId == null && !showActivityOverlay && activeStudioTool == null) {
-                    VibeReelBottomBar(
+                    ElijahBottomBar(
                         selectedTab = selectedTab,
                         onSelectTab = viewModel::selectTab,
                         onOpenCreate = {
                             preselectedCreateSound = null
+                            preselectedCreateVideoUri = null
                             viewModel.openCreateSheet()
                         }
                     )
@@ -213,11 +222,12 @@ fun VibeReelMainShell(currentUserId: String) {
                     .padding(innerPadding)
             ) {
                 if (useRail && !showCreateSheet && overlayReelId == null && !showActivityOverlay && activeStudioTool == null) {
-                    VibeReelNavigationRail(
+                    ElijahNavigationRail(
                         selectedTab = selectedTab,
                         onSelectTab = viewModel::selectTab,
                         onOpenCreate = {
                             preselectedCreateSound = null
+                            preselectedCreateVideoUri = null
                             viewModel.openCreateSheet()
                         }
                     )
@@ -232,6 +242,7 @@ fun VibeReelMainShell(currentUserId: String) {
                             savedReelIds = savedReelIds,
                             followingIds = followingIds,
                             promotedReelIds = promotedReelIds,
+                            adCampaigns = adCampaigns,
                             isMuted = isMuted,
                             initialReelId = overlayReelId,
                             isOverlayViewer = true,
@@ -252,16 +263,29 @@ fun VibeReelMainShell(currentUserId: String) {
                             onTapHashtag = { tag ->
                                 overlayReelId = null
                                 viewModel.jumpToHashtagInDiscover(tag)
+                            },
+                            onRecordAdImpression = viewModel::recordAdImpression,
+                            onRecordAdClick = viewModel::recordAdClick,
+                            onOpenAdReel = { reel -> overlayReelId = reel.id },
+                            onOpenAdsManager = {
+                                overlayReelId = null
+                                viewModel.openServicesSection(ServiceSection.ADS)
                             }
                         )
                     } else if (activeStudioTool != null) {
                         CreativeStudioScreen(
                             initialTool = activeStudioTool ?: StudioToolId.PDF,
+                            exports = studioExports,
+                            savedArchitectureProject = savedArchitectureProject,
                             onBack = { activeStudioTool = null },
                             onNotify = { msg -> localToastMessage = msg },
-                            onOpenCreateReel = {
+                            onSaveExport = viewModel::saveStudioExport,
+                            onDeleteExport = viewModel::deleteStudioExport,
+                            onSaveArchitectureProject = viewModel::saveArchitectureProject,
+                            onPublishVideoToReels = { videoUri ->
                                 activeStudioTool = null
                                 preselectedCreateSound = null
+                                preselectedCreateVideoUri = videoUri
                                 viewModel.openCreateSheet()
                             }
                         )
@@ -300,6 +324,7 @@ fun VibeReelMainShell(currentUserId: String) {
                                 savedReelIds = savedReelIds,
                                 followingIds = followingIds,
                                 promotedReelIds = promotedReelIds,
+                                adCampaigns = adCampaigns,
                                 isMuted = isMuted,
                                 onSelectFeedMode = viewModel::selectFeedMode,
                                 onOpenDiscover = { viewModel.selectTab(MainTab.DISCOVER) },
@@ -311,7 +336,11 @@ fun VibeReelMainShell(currentUserId: String) {
                                 onRecordShare = { reel -> viewModel.recordShare(reel.id) },
                                 onOpenSound = { title -> activeSoundTitle = title },
                                 onOpenCreator = { reel -> activeCreatorReel = reel },
-                                onTapHashtag = viewModel::jumpToHashtagInDiscover
+                                onTapHashtag = viewModel::jumpToHashtagInDiscover,
+                                onRecordAdImpression = viewModel::recordAdImpression,
+                                onRecordAdClick = viewModel::recordAdClick,
+                                onOpenAdReel = { reel -> overlayReelId = reel.id },
+                                onOpenAdsManager = { viewModel.openServicesSection(ServiceSection.ADS) }
                             )
 
                             MainTab.DISCOVER -> DiscoverScreen(
@@ -327,15 +356,20 @@ fun VibeReelMainShell(currentUserId: String) {
                             MainTab.SERVICES -> ServicesScreen(
                                 selectedSection = selectedServiceSection,
                                 bankAccount = bankAccount,
+                                people = people,
+                                selectedPersonId = selectedLedgerPersonId,
+                                selectedPersonTransactions = selectedPersonTransactions,
                                 transactions = bankTransactions,
                                 savingsVaults = savingsVaults,
                                 loans = loans,
                                 adCampaigns = adCampaigns,
                                 availableReels = combinedReels,
                                 onSelectSection = viewModel::selectServiceSection,
+                                onSelectPerson = viewModel::selectLedgerPerson,
                                 onOpenActivity = { showActivityOverlay = true },
-                                onDepositToBank = viewModel::depositToBank,
-                                onSendTransfer = viewModel::sendBankTransfer,
+                                onAddPerson = viewModel::addPerson,
+                                onDepositToPerson = viewModel::depositToPerson,
+                                onTransferBetweenPeople = viewModel::transferBetweenPeople,
                                 onCreateSavingsVault = viewModel::createSavingsVault,
                                 onDepositToVault = viewModel::depositToSavingsVault,
                                 onWithdrawFromVault = viewModel::withdrawFromSavingsVault,
@@ -344,13 +378,14 @@ fun VibeReelMainShell(currentUserId: String) {
                                 onRepayLoan = viewModel::repayLoan,
                                 onLaunchAdCampaign = viewModel::launchAdCampaign,
                                 onToggleAdStatus = viewModel::toggleAdCampaignStatus,
-                                onBoostAdPerformance = viewModel::boostAdPerformance,
+                                onOpenReel = { reel -> overlayReelId = reel.id },
                                 onPayServiceBill = viewModel::payServiceBill,
                                 onClaimCreatorEarnings = viewModel::claimCreatorEarnings,
                                 onToggleCardFrozen = viewModel::toggleCardFrozen,
                                 onUpdateCardSpendLimit = viewModel::updateCardSpendLimit,
                                 onOpenCreateReel = {
                                     preselectedCreateSound = null
+                                    preselectedCreateVideoUri = null
                                     viewModel.openCreateSheet()
                                 },
                                 onOpenStudio = { tool -> activeStudioTool = tool }
@@ -380,8 +415,12 @@ fun VibeReelMainShell(currentUserId: String) {
         if (showCreateSheet) {
             CreateReelScreen(
                 initialSoundTitle = preselectedCreateSound,
+                initialVideoUri = preselectedCreateVideoUri,
                 isPublishing = isPublishing,
-                onClose = { viewModel.closeCreateSheet() },
+                onClose = {
+                    preselectedCreateVideoUri = null
+                    viewModel.closeCreateSheet()
+                },
                 onPublish = { localUri, remoteUrl, caption, sound, tags, accentHex, visibility ->
                     viewModel.publishReel(
                         context = context,
@@ -392,7 +431,10 @@ fun VibeReelMainShell(currentUserId: String) {
                         hashtags = tags,
                         accentColorHex = accentHex,
                         visibility = visibility,
-                        onPublished = { overlayReelId = null }
+                        onPublished = {
+                            preselectedCreateVideoUri = null
+                            overlayReelId = null
+                        }
                     )
                 }
             )
@@ -424,6 +466,7 @@ fun VibeReelMainShell(currentUserId: String) {
                 onUseThisSound = { title ->
                     activeSoundTitle = null
                     preselectedCreateSound = title
+                    preselectedCreateVideoUri = null
                     viewModel.openCreateSheet()
                 }
             )
@@ -452,7 +495,7 @@ fun VibeReelMainShell(currentUserId: String) {
 }
 
 @Composable
-private fun VibeReelBottomBar(
+private fun ElijahBottomBar(
     selectedTab: MainTab,
     onSelectTab: (MainTab) -> Unit,
     onOpenCreate: () -> Unit
@@ -549,13 +592,13 @@ private fun VibeReelBottomBar(
             },
             label = { Text(stringResource(R.string.tab_profile)) },
             colors = navItemColors,
-            modifier = Modifier.testTag("nav_profile")
+            modifier = Modifier.testTag("nav_services_profile")
         )
     }
 }
 
 @Composable
-private fun VibeReelNavigationRail(
+private fun ElijahNavigationRail(
     selectedTab: MainTab,
     onSelectTab: (MainTab) -> Unit,
     onOpenCreate: () -> Unit

@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MusicNote
@@ -91,6 +93,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.AdCampaign
 import com.example.data.model.FeedMode
 import com.example.data.model.Reel
 import com.example.data.model.UiState
@@ -102,10 +105,26 @@ import com.example.ui.theme.MistGray
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.ObsidianElevated
+import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.PulseCoral
+import com.example.ui.theme.SuccessMint
 import com.example.ui.theme.WarningAmber
 import com.example.ui.viewmodel.creatorFollowKey
 import kotlin.math.roundToInt
+
+private sealed interface FeedSlot {
+    data class ReelEntry(
+        val reel: Reel,
+        val reelNumber: Int
+    ) : FeedSlot
+
+    data class AdBreak(
+        val slotId: String,
+        val campaign: AdCampaign,
+        val linkedReel: Reel?,
+        val afterReelNumber: Int
+    ) : FeedSlot
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -116,6 +135,7 @@ fun FeedScreen(
     savedReelIds: Set<String>,
     followingIds: Set<String>,
     promotedReelIds: Set<String> = emptySet(),
+    adCampaigns: List<AdCampaign> = emptyList(),
     isMuted: Boolean,
     initialReelId: String? = null,
     isOverlayViewer: Boolean = false,
@@ -130,7 +150,11 @@ fun FeedScreen(
     onRecordShare: (Reel) -> Unit,
     onOpenSound: (String) -> Unit,
     onOpenCreator: (Reel) -> Unit,
-    onTapHashtag: (String) -> Unit
+    onTapHashtag: (String) -> Unit,
+    onRecordAdImpression: (String) -> Unit = {},
+    onRecordAdClick: (String) -> Unit = {},
+    onOpenAdReel: (Reel) -> Unit = {},
+    onOpenAdsManager: () -> Unit = {}
 ) {
     Box(
         modifier = Modifier
@@ -176,13 +200,44 @@ fun FeedScreen(
                         onSwitchToForYou = { onSelectFeedMode(FeedMode.FOR_YOU) }
                     )
                 } else {
-                    val startIndex = remember(initialReelId, displayedReels) {
+                    val activeCampaigns = remember(adCampaigns) {
+                        adCampaigns.filter { it.status == "ACTIVE" }.ifEmpty { adCampaigns }
+                    }
+                    val reelsById = remember(allReels) { allReels.associateBy { it.id } }
+
+                    // Insert a sponsored AdBreak automatically after every 10 reels
+                    val feedSlots = remember(displayedReels, activeCampaigns, reelsById, isOverlayViewer) {
+                        buildList {
+                            var adCycle = 0
+                            displayedReels.forEachIndexed { index, reel ->
+                                val reelNum = index + 1
+                                add(FeedSlot.ReelEntry(reel = reel, reelNumber = reelNum))
+                                if (!isOverlayViewer && reelNum % 10 == 0 && activeCampaigns.isNotEmpty()) {
+                                    val campaign = activeCampaigns[adCycle % activeCampaigns.size]
+                                    val linkedReel = reelsById[campaign.reelId] ?: displayedReels.firstOrNull()
+                                    add(
+                                        FeedSlot.AdBreak(
+                                            slotId = "ad_slot_${reelNum}_${campaign.id}",
+                                            campaign = campaign,
+                                            linkedReel = linkedReel,
+                                            afterReelNumber = reelNum
+                                        )
+                                    )
+                                    adCycle++
+                                }
+                            }
+                        }
+                    }
+
+                    val startIndex = remember(initialReelId, feedSlots) {
                         if (initialReelId == null) 0
-                        else displayedReels.indexOfFirst { it.id == initialReelId }.coerceAtLeast(0)
+                        else feedSlots.indexOfFirst { slot ->
+                            slot is FeedSlot.ReelEntry && slot.reel.id == initialReelId
+                        }.coerceAtLeast(0)
                     }
                     val pagerState = rememberPagerState(
                         initialPage = startIndex,
-                        pageCount = { displayedReels.size }
+                        pageCount = { feedSlots.size }
                     )
 
                     VerticalPager(
@@ -192,26 +247,52 @@ fun FeedScreen(
                             .testTag("feed_vertical_pager"),
                         beyondViewportPageCount = 1
                     ) { page ->
-                        val reel = displayedReels[page]
                         val isCurrentPage = pagerState.settledPage == page
-                        ReelPageItem(
-                            reel = reel,
-                            isActive = isCurrentPage,
-                            isLiked = likedReelIds.contains(reel.id),
-                            isSaved = savedReelIds.contains(reel.id),
-                            isFollowing = followingIds.contains(reel.creatorFollowKey()),
-                            isPromoted = promotedReelIds.contains(reel.id),
-                            isMuted = isMuted,
-                            onToggleMute = onToggleMute,
-                            onToggleLike = { onlyIfNotLiked -> onToggleLike(reel, onlyIfNotLiked) },
-                            onOpenComments = { onOpenComments(reel) },
-                            onToggleBookmark = { onToggleBookmark(reel) },
-                            onToggleFollow = { onToggleFollow(reel) },
-                            onRecordShare = { onRecordShare(reel) },
-                            onOpenSound = { onOpenSound(reel.soundTitle) },
-                            onOpenCreator = { onOpenCreator(reel) },
-                            onTapHashtag = onTapHashtag
-                        )
+                        when (val slot = feedSlots[page]) {
+                            is FeedSlot.ReelEntry -> {
+                                val reel = slot.reel
+                                ReelPageItem(
+                                    reel = reel,
+                                    isActive = isCurrentPage,
+                                    isLiked = likedReelIds.contains(reel.id),
+                                    isSaved = savedReelIds.contains(reel.id),
+                                    isFollowing = followingIds.contains(reel.creatorFollowKey()),
+                                    isPromoted = promotedReelIds.contains(reel.id),
+                                    isMuted = isMuted,
+                                    onToggleLike = { onlyIfNotLiked -> onToggleLike(reel, onlyIfNotLiked) },
+                                    onOpenComments = { onOpenComments(reel) },
+                                    onToggleBookmark = { onToggleBookmark(reel) },
+                                    onToggleFollow = { onToggleFollow(reel) },
+                                    onRecordShare = { onRecordShare(reel) },
+                                    onOpenSound = { onOpenSound(reel.soundTitle) },
+                                    onOpenCreator = { onOpenCreator(reel) },
+                                    onTapHashtag = onTapHashtag
+                                )
+                            }
+
+                            is FeedSlot.AdBreak -> {
+                                LaunchedEffect(isCurrentPage, slot.slotId) {
+                                    if (isCurrentPage) {
+                                        onRecordAdImpression(slot.campaign.id)
+                                    }
+                                }
+                                AdBreakPageItem(
+                                    adBreak = slot,
+                                    isActive = isCurrentPage,
+                                    isMuted = isMuted,
+                                    onCtaClick = {
+                                        onRecordAdClick(slot.campaign.id)
+                                        val target = slot.linkedReel
+                                        if (target != null) {
+                                            onOpenAdReel(target)
+                                        } else {
+                                            onOpenAdsManager()
+                                        }
+                                    },
+                                    onOpenAdsManager = onOpenAdsManager
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -297,6 +378,192 @@ fun FeedScreen(
 }
 
 @Composable
+private fun AdBreakPageItem(
+    adBreak: FeedSlot.AdBreak,
+    isActive: Boolean,
+    isMuted: Boolean,
+    onCtaClick: () -> Unit,
+    onOpenAdsManager: () -> Unit
+) {
+    val campaign = adBreak.campaign
+    val videoUrl = adBreak.linkedReel?.videoUrl
+        ?: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4"
+    val accent = parseHexColor(adBreak.linkedReel?.accentColorHex ?: "#FF2D55")
+    var isPausedByUser by remember(adBreak.slotId) { mutableStateOf(false) }
+    var progress by remember(adBreak.slotId) { mutableFloatStateOf(0f) }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        ReelVideoPlayer(
+            videoUrl = videoUrl,
+            isActive = isActive,
+            isPausedByUser = isPausedByUser,
+            isMuted = isMuted,
+            accentColor = accent,
+            onProgressChanged = { progress = it },
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable { isPausedByUser = !isPausedByUser }
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to ObsidianBlack.copy(alpha = 0.6f),
+                        0.22f to Color.Transparent,
+                        0.55f to Color.Transparent,
+                        1.0f to ObsidianBlack.copy(alpha = 0.92f)
+                    )
+                )
+        )
+
+        // Sponsored Ad Card at bottom
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = ObsidianSurface.copy(alpha = 0.94f),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 22.dp)
+                .border(1.5.dp, PulseCoral, RoundedCornerShape(22.dp))
+                .testTag("feed_ad_break_card_${campaign.id}")
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = PulseCoral
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Campaign,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "SPONSORED AD",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Text(
+                        text = "After ${adBreak.afterReelNumber} reels • ${campaign.goal}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NeonCyan
+                    )
+                }
+
+                Text(
+                    text = campaign.campaignTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                val creatorText = adBreak.linkedReel?.let {
+                    "${it.creatorHandle} • ${it.caption}"
+                } ?: "Target ${campaign.targetAudience} • Featured on Elijah Ads"
+                Text(
+                    text = creatorText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MistGray,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "${formatCompactCount(campaign.impressions)} views",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SuccessMint
+                    )
+                    Text(
+                        text = "${formatCompactCount(campaign.clicks)} clicks",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = WarningAmber
+                    )
+                    Text(
+                        text = campaign.targetAudience,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NeonCyan
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onCtaClick,
+                        colors = ButtonDefaults.buttonColors(containerColor = PulseCoral),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("ad_cta_button_${campaign.id}")
+                    ) {
+                        Text("Explore Offer", fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ObsidianElevated,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = onOpenAdsManager)
+                            .padding(horizontal = 12.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "Promote",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = NeonCyan,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .align(Alignment.BottomCenter),
+            color = WarningAmber,
+            trackColor = Color.White.copy(alpha = 0.2f)
+        )
+    }
+}
+
+@Composable
 private fun FeedModeTab(
     label: String,
     selected: Boolean,
@@ -337,7 +604,6 @@ private fun ReelPageItem(
     isFollowing: Boolean,
     isPromoted: Boolean,
     isMuted: Boolean,
-    onToggleMute: () -> Unit,
     onToggleLike: (Boolean) -> Unit,
     onOpenComments: () -> Unit,
     onToggleBookmark: () -> Unit,
@@ -353,7 +619,6 @@ private fun ReelPageItem(
     var progress by remember(reel.id) { mutableFloatStateOf(0f) }
     var captionExpanded by remember(reel.id) { mutableStateOf(false) }
 
-    // Double-tap heart burst state
     var heartTapOffset by remember { mutableStateOf<Offset?>(null) }
     var heartBurstCounter by remember { mutableStateOf(0) }
     val heartScale = remember { Animatable(0f) }
@@ -392,7 +657,6 @@ private fun ReelPageItem(
                 }
         )
 
-        // Readability gradient scrim at top & bottom
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -406,7 +670,6 @@ private fun ReelPageItem(
                 )
         )
 
-        // Play/Pause center badge
         AnimatedVisibility(
             visible = isPausedByUser,
             enter = fadeIn() + scaleIn(initialScale = 0.8f),
@@ -429,7 +692,6 @@ private fun ReelPageItem(
             }
         }
 
-        // Double-tap burst heart at tap location
         val tapPos = heartTapOffset
         if (tapPos != null && heartAlpha.value > 0.01f) {
             val iconSizePx = with(density) { 96.dp.toPx() }
@@ -450,7 +712,6 @@ private fun ReelPageItem(
             )
         }
 
-        // Right Floating Action Rail
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -458,7 +719,6 @@ private fun ReelPageItem(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Creator Avatar + Follow Pill
             Box(
                 modifier = Modifier
                     .padding(bottom = 8.dp)
@@ -473,7 +733,7 @@ private fun ReelPageItem(
                         .border(2.dp, Color.White, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    val initial = reel.creatorName.firstOrNull()?.uppercaseChar() ?: 'V'
+                    val initial = reel.creatorName.firstOrNull()?.uppercaseChar() ?: 'E'
                     Text(
                         text = initial.toString(),
                         style = MaterialTheme.typography.titleMedium,
@@ -546,7 +806,7 @@ private fun ReelPageItem(
                         type = "text/plain"
                         putExtra(
                             Intent.EXTRA_TEXT,
-                            "Watch ${reel.creatorHandle}'s reel on VibeReel: ${reel.caption}"
+                            "Watch ${reel.creatorHandle}'s reel on Elijah: ${reel.caption}"
                         )
                     }
                     context.startActivity(Intent.createChooser(shareIntent, "Share Reel"))
@@ -567,7 +827,6 @@ private fun ReelPageItem(
             }
         }
 
-        // Bottom-Left Metadata Overlay
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
@@ -670,7 +929,6 @@ private fun ReelPageItem(
             }
         }
 
-        // Sleek bottom progress bar
         LinearProgressIndicator(
             progress = { progress },
             modifier = Modifier

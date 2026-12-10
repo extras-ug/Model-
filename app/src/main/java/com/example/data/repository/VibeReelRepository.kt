@@ -4,29 +4,37 @@ import android.content.Context
 import android.net.Uri
 import com.example.data.local.AdCampaignEntity
 import com.example.data.local.AppDatabase
+import com.example.data.local.ArchitectureProjectEntity
 import com.example.data.local.BankAccountEntity
 import com.example.data.local.BankTransactionEntity
 import com.example.data.local.FollowingCreatorEntity
 import com.example.data.local.LoanEntity
+import com.example.data.local.PersonAccountEntity
 import com.example.data.local.ReelCommentEntity
 import com.example.data.local.ReelEntity
 import com.example.data.local.SavingsVaultEntity
+import com.example.data.local.StudioExportEntity
 import com.example.data.local.UserProfileEntity
 import com.example.data.local.VibeReelDao
 import com.example.data.model.AdCampaign
 import com.example.data.model.BankAccount
 import com.example.data.model.BankTransaction
 import com.example.data.model.LoanRecord
+import com.example.data.model.PersonAccount
 import com.example.data.model.Reel
 import com.example.data.model.ReelComment
 import com.example.data.model.SavingsVault
 import com.example.data.model.TransactionCategory
 import com.example.data.model.UserProfile
 import com.example.data.model.VibeReelCatalog
+import com.example.studio.ArchitectureRoom
+import com.example.studio.StudioExportRecord
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
@@ -63,8 +71,14 @@ class VibeReelRepository(
     fun observeBankAccount(): Flow<BankAccount?> =
         dao.observeBankAccount(PRIMARY_BANK_ACCOUNT_ID).map { it?.toDomain() }
 
+    fun observePeople(): Flow<List<PersonAccount>> =
+        dao.observePeople().map { entities -> entities.map { it.toDomain() } }
+
     fun observeTransactions(): Flow<List<BankTransaction>> =
-        dao.observeTransactions().map { entities -> entities.map { it.toDomain() } }
+        dao.observeAllTransactions().map { entities -> entities.map { it.toDomain() } }
+
+    fun observeTransactionsForPerson(personId: String): Flow<List<BankTransaction>> =
+        dao.observeTransactionsForPerson(personId).map { entities -> entities.map { it.toDomain() } }
 
     fun observeSavingsVaults(): Flow<List<SavingsVault>> =
         dao.observeSavingsVaults().map { entities -> entities.map { it.toDomain() } }
@@ -75,6 +89,38 @@ class VibeReelRepository(
     fun observeAdCampaigns(): Flow<List<AdCampaign>> =
         dao.observeAdCampaigns().map { entities -> entities.map { it.toDomain() } }
 
+    fun observeStudioExports(): Flow<List<StudioExportRecord>> =
+        dao.observeStudioExports().map { entities -> entities.map { it.toDomain() } }
+
+    fun observeArchitectureProject(): Flow<Triple<String, Float, Pair<Float, List<ArchitectureRoom>>>?> =
+        dao.observeArchitectureProject().map { entity ->
+            if (entity == null) return@map null
+            val rooms = runCatching {
+                val arr = JSONArray(entity.roomsSerialized)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        add(
+                            ArchitectureRoom(
+                                id = o.optString("id", UUID.randomUUID().toString()),
+                                name = o.optString("name", "Room ${i + 1}"),
+                                widthMeters = o.optDouble("widthMeters", 4.0).toFloat(),
+                                lengthMeters = o.optDouble("lengthMeters", 3.5).toFloat(),
+                                doors = o.optInt("doors", 1),
+                                windows = o.optInt("windows", 1),
+                                accentHex = o.optString("accentHex", "#00F0FF")
+                            )
+                        )
+                    }
+                }
+            }.getOrDefault(emptyList())
+            Triple(
+                entity.projectName,
+                entity.ceilingHeightMeters,
+                entity.costPerSqMeterUsd to rooms
+            )
+        }
+
     suspend fun ensureInitialData(): Result<Unit> {
         return try {
             val now = System.currentTimeMillis()
@@ -82,9 +128,9 @@ class VibeReelRepository(
                 dao.upsertUserProfile(
                     UserProfileEntity(
                         userId = LOCAL_USER_ID,
-                        handle = "@vibe_creator",
-                        displayName = "Vibe Creator",
-                        bio = "Creating short loops on VibeReel",
+                        handle = "@elijah_creator",
+                        displayName = "Elijah Creator",
+                        bio = "Creating reels, studio mixes & CAD designs on Elijah",
                         avatarUrl = null,
                         followersCount = 0L,
                         followingCount = 0L,
@@ -95,29 +141,35 @@ class VibeReelRepository(
                 )
             }
 
-            if (dao.countReels() == 0) {
+            if (dao.countReels() < 12) {
                 val starterCreators = listOf(
-                    Triple("@kairo_lens", "Kairo V.", "#FF2D55"),
+                    Triple("@kairo_lens", "Kairo Vance", "#FF2D55"),
                     Triple("@nova_moves", "Nova Chen", "#00F0FF"),
                     Triple("@mira_audio", "Mira Studio", "#8B5CF6"),
                     Triple("@zane_cuts", "Zane Ortiz", "#10B981"),
                     Triple("@echo_frames", "Echo Motion", "#F59E0B"),
-                    Triple("@lumen_clips", "Lumen Visuals", "#FF2D55")
+                    Triple("@lumen_clips", "Lumen Visuals", "#FF2D55"),
+                    Triple("@maya_design", "Maya Lin", "#00F0FF"),
+                    Triple("@jordan_arch", "Jordan Blake", "#38BDF8"),
+                    Triple("@samira_beats", "Samira Patel", "#10B981"),
+                    Triple("@atlas_film", "Atlas Cinema", "#8B5CF6"),
+                    Triple("@soren_color", "Soren Grade", "#F59E0B"),
+                    Triple("@elijah_studio", "Elijah Films", "#FF2D55")
                 )
                 val starterVideos = listOf(
                     Triple(
                         "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
-                        "Chasing neon reflections after midnight. Shot handheld at 60fps #cinematography #vibe",
+                        "Chasing neon reflections after midnight. Shot handheld at 60fps #cinematography #elijah",
                         VibeReelCatalog.sounds[0].title
                     ),
                     Triple(
                         "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
-                        "Packing light and catching the last train out of the city #travel #edit",
+                        "Packing light and catching the last express train out of downtown #travel #edit",
                         VibeReelCatalog.sounds[1].title
                     ),
                     Triple(
                         "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
-                        "Timing every jump cut to the snare hit is pure therapy #music #vibe",
+                        "Timing every jump cut cleanly to the snare drop #music #elijah",
                         VibeReelCatalog.sounds[3].title
                     ),
                     Triple(
@@ -127,13 +179,43 @@ class VibeReelRepository(
                     ),
                     Triple(
                         "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerMeltdowns.mp4",
-                        "Testing macro focus pulls on our portable rig #tech #cinematography",
+                        "Testing macro focus pulls on our handheld cinema rig #tech #cinematography",
                         VibeReelCatalog.sounds[0].title
                     ),
                     Triple(
                         "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/WeAreGoingOnBullrun.mp4",
-                        "Coastline speed ramp from golden hour into twilight #travel #edit",
+                        "Coastline speed ramp from golden hour straight into twilight #travel #edit",
                         VibeReelCatalog.sounds[1].title
+                    ),
+                    Triple(
+                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
+                        "3D character animation pass & keyframe lighting breakdown #edit #elijah",
+                        VibeReelCatalog.sounds[4].title
+                    ),
+                    Triple(
+                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4",
+                        "Surreal mechanical architecture & dark studio sound design #architecture #tech",
+                        VibeReelCatalog.sounds[2].title
+                    ),
+                    Triple(
+                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4",
+                        "Epic fantasy color grading before & after LUT compare #cinematography #edit",
+                        VibeReelCatalog.sounds[0].title
+                    ),
+                    Triple(
+                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/SubaruOutbackOnStreetAndDirt.mp4",
+                        "From city asphalt to mountain gravel at sunset #travel #lifestyle",
+                        VibeReelCatalog.sounds[3].title
+                    ),
+                    Triple(
+                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4",
+                        "VFX compositing layers and futuristic city skyline tracking #tech #cinematography",
+                        VibeReelCatalog.sounds[1].title
+                    ),
+                    Triple(
+                        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/WhatCarCanYouGetForAGrand.mp4",
+                        "Behind the scenes: filming automotive B-roll on a creator budget #lifestyle #elijah",
+                        VibeReelCatalog.sounds[4].title
                     )
                 )
 
@@ -158,24 +240,24 @@ class VibeReelRepository(
                         hashtagsSerialized = tags.joinToString("|"),
                         accentColorHex = creator.third,
                         visibility = "public",
-                        likesCount = (120L - idx * 14L).coerceAtLeast(12L),
+                        likesCount = (180L - idx * 11L).coerceAtLeast(18L),
                         commentsCount = 0L,
-                        bookmarksCount = (24L - idx * 3L).coerceAtLeast(3L),
-                        sharesCount = (8L - idx).coerceAtLeast(1L),
+                        bookmarksCount = (34L - idx * 2L).coerceAtLeast(4L),
+                        sharesCount = (14L - idx).coerceAtLeast(2L),
                         createdAt = timestamp,
                         updatedAt = timestamp
                     )
                 }
-                dao.insertReels(starterEntities)
+                dao.insertReelsIfAbsent(starterEntities)
             }
 
             if (dao.countBankAccounts() == 0) {
                 dao.upsertBankAccount(
                     BankAccountEntity(
                         accountId = PRIMARY_BANK_ACCOUNT_ID,
-                        accountNumber = "VR-4820-9914",
-                        accountHolder = "Vibe Creator",
-                        tierLabel = "Vibe Checking • Zero Fee",
+                        accountNumber = "EL-4820-9914",
+                        accountHolder = "Elijah Creator",
+                        tierLabel = "Elijah Checking • Zero Fee",
                         balance = 2450.0,
                         currency = "USD",
                         cardFrozen = false,
@@ -184,25 +266,141 @@ class VibeReelRepository(
                         updatedAt = now
                     )
                 )
+            }
+
+            if (dao.countPeople() == 0) {
+                val seededPeople = listOf(
+                    PersonAccountEntity(
+                        id = OWNER_PERSON_ID,
+                        name = "Elijah (You)",
+                        handle = "@elijah_creator",
+                        accountNumber = "EL-4820-9914",
+                        balance = 2450.0,
+                        accentColorHex = "#FF2D55",
+                        isOwner = true,
+                        createdAt = now - 10_800_000L,
+                        updatedAt = now
+                    ),
+                    PersonAccountEntity(
+                        id = "person_maya",
+                        name = "Maya Lin",
+                        handle = "@maya_design",
+                        accountNumber = "EL-7310-2041",
+                        balance = 920.0,
+                        accentColorHex = "#00F0FF",
+                        isOwner = false,
+                        createdAt = now - 9_000_000L,
+                        updatedAt = now - 3_600_000L
+                    ),
+                    PersonAccountEntity(
+                        id = "person_kairo",
+                        name = "Kairo Vance",
+                        handle = "@kairo_lens",
+                        accountNumber = "EL-6192-5583",
+                        balance = 1380.0,
+                        accentColorHex = "#8B5CF6",
+                        isOwner = false,
+                        createdAt = now - 8_000_000L,
+                        updatedAt = now - 3_600_000L
+                    ),
+                    PersonAccountEntity(
+                        id = "person_jordan",
+                        name = "Jordan Blake",
+                        handle = "@jordan_arch",
+                        accountNumber = "EL-3048-8129",
+                        balance = 640.0,
+                        accentColorHex = "#38BDF8",
+                        isOwner = false,
+                        createdAt = now - 7_000_000L,
+                        updatedAt = now - 3_600_000L
+                    ),
+                    PersonAccountEntity(
+                        id = "person_samira",
+                        name = "Samira Patel",
+                        handle = "@samira_beats",
+                        accountNumber = "EL-9540-1172",
+                        balance = 1150.0,
+                        accentColorHex = "#10B981",
+                        isOwner = false,
+                        createdAt = now - 6_000_000L,
+                        updatedAt = now - 3_600_000L
+                    )
+                )
+                dao.insertPeople(seededPeople)
+
                 dao.insertTransactions(
                     listOf(
                         BankTransactionEntity(
-                            id = "tx_welcome_bonus",
-                            title = "Creator Wallet Opening",
-                            subtitle = "Zero-fee Vibe Checking credit",
+                            id = "tx_welcome_owner",
+                            personId = OWNER_PERSON_ID,
+                            counterpartyId = "bank_treasury",
+                            counterpartyName = "Elijah Bank",
+                            title = "Elijah Checking Opening",
+                            subtitle = "Zero-fee checking account credit",
                             category = TransactionCategory.DEPOSIT.name,
                             amount = 2000.0,
                             isCredit = true,
                             createdAt = now - 7_200_000L
                         ),
                         BankTransactionEntity(
-                            id = "tx_creator_payout",
-                            title = "Reel Views Royalty Payout",
-                            subtitle = "Weekly Creator Fund bonus",
+                            id = "tx_creator_payout_owner",
+                            personId = OWNER_PERSON_ID,
+                            counterpartyId = "creator_fund",
+                            counterpartyName = "Elijah Creator Fund",
+                            title = "Reel Engagement Royalty",
+                            subtitle = "Creator Fund payout",
                             category = TransactionCategory.REWARD.name,
                             amount = 450.0,
                             isCredit = true,
                             createdAt = now - 3_600_000L
+                        ),
+                        BankTransactionEntity(
+                            id = "tx_maya_seed",
+                            personId = "person_maya",
+                            counterpartyId = "bank_treasury",
+                            counterpartyName = "Elijah Bank",
+                            title = "Studio Retainer Deposit",
+                            subtitle = "Graphic & CAD branding work",
+                            category = TransactionCategory.DEPOSIT.name,
+                            amount = 920.0,
+                            isCredit = true,
+                            createdAt = now - 5_400_000L
+                        ),
+                        BankTransactionEntity(
+                            id = "tx_kairo_seed",
+                            personId = "person_kairo",
+                            counterpartyId = "bank_treasury",
+                            counterpartyName = "Elijah Bank",
+                            title = "Camera Rental Settlement",
+                            subtitle = "Night shoot package",
+                            category = TransactionCategory.DEPOSIT.name,
+                            amount = 1380.0,
+                            isCredit = true,
+                            createdAt = now - 5_000_000L
+                        ),
+                        BankTransactionEntity(
+                            id = "tx_jordan_seed",
+                            personId = "person_jordan",
+                            counterpartyId = "bank_treasury",
+                            counterpartyName = "Elijah Bank",
+                            title = "Architecture CAD Retainer",
+                            subtitle = "Floor plan & BIM fee",
+                            category = TransactionCategory.DEPOSIT.name,
+                            amount = 640.0,
+                            isCredit = true,
+                            createdAt = now - 4_600_000L
+                        ),
+                        BankTransactionEntity(
+                            id = "tx_samira_seed",
+                            personId = "person_samira",
+                            counterpartyId = "bank_treasury",
+                            counterpartyName = "Elijah Bank",
+                            title = "Audio Stem Licensing",
+                            subtitle = "Royalty payout",
+                            category = TransactionCategory.DEPOSIT.name,
+                            amount = 1150.0,
+                            isCredit = true,
+                            createdAt = now - 4_200_000L
                         )
                     )
                 )
@@ -234,20 +432,36 @@ class VibeReelRepository(
             }
 
             if (dao.countAdCampaigns() == 0) {
-                dao.upsertAdCampaign(
-                    AdCampaignEntity(
-                        id = "ad_starter_1",
-                        reelId = "starter_reel_1",
-                        campaignTitle = "Midnight Neon Spotlight",
-                        goal = "Views",
-                        targetAudience = "#cinematography",
-                        dailyBudget = 15.0,
-                        totalBudget = 75.0,
-                        impressions = 14820L,
-                        clicks = 642L,
-                        status = "ACTIVE",
-                        createdAt = now - 5_400_000L,
-                        updatedAt = now - 5_400_000L
+                dao.insertAdCampaignsIfAbsent(
+                    listOf(
+                        AdCampaignEntity(
+                            id = "ad_starter_1",
+                            reelId = "starter_reel_1",
+                            campaignTitle = "Midnight Neon Cinema Lens",
+                            goal = "Views",
+                            targetAudience = "#cinematography",
+                            dailyBudget = 20.0,
+                            totalBudget = 100.0,
+                            impressions = 14820L,
+                            clicks = 642L,
+                            status = "ACTIVE",
+                            createdAt = now - 5_400_000L,
+                            updatedAt = now - 5_400_000L
+                        ),
+                        AdCampaignEntity(
+                            id = "ad_starter_2",
+                            reelId = "starter_reel_11",
+                            campaignTitle = "Elijah Studio Pro Suite",
+                            goal = "Clicks",
+                            targetAudience = "#architecture",
+                            dailyBudget = 25.0,
+                            totalBudget = 125.0,
+                            impressions = 9410L,
+                            clicks = 418L,
+                            status = "ACTIVE",
+                            createdAt = now - 3_600_000L,
+                            updatedAt = now - 3_600_000L
+                        )
                     )
                 )
             }
@@ -313,8 +527,8 @@ class VibeReelRepository(
                 .distinct()
                 .take(8)
             val safeVisibility = if (visibility == "private") "private" else "public"
-            val handle = profile?.handle?.takeIf { it.length >= 2 } ?: "@vibe_creator"
-            val name = profile?.displayName?.takeIf { it.isNotBlank() } ?: "Vibe Creator"
+            val handle = profile?.handle?.takeIf { it.length >= 2 } ?: "@elijah_creator"
+            val name = profile?.displayName?.takeIf { it.isNotBlank() } ?: "Elijah Creator"
             val reelId = "reel_${UUID.randomUUID()}"
             val now = System.currentTimeMillis()
 
@@ -419,7 +633,7 @@ class VibeReelRepository(
             require(reel.id.isNotBlank()) { "Reel ID cannot be blank" }
             val cleanText = text.trim().take(280)
             require(cleanText.isNotEmpty()) { "Comment cannot be empty" }
-            val handle = profile?.handle?.takeIf { it.length >= 2 } ?: "@vibe_creator"
+            val handle = profile?.handle?.takeIf { it.length >= 2 } ?: "@elijah_creator"
             val now = System.currentTimeMillis()
 
             dao.addCommentAndIncrement(
@@ -467,18 +681,73 @@ class VibeReelRepository(
         }
     }
 
-    // --- Banking Operations ---
+    // --- Banking & People P2P Transfers ---
 
-    suspend fun depositToBank(amount: Double, sourceLabel: String): Result<Unit> {
+    suspend fun addPerson(name: String, handle: String, initialBalance: Double): Result<PersonAccount> {
+        return try {
+            val cleanName = name.trim().take(48)
+            require(cleanName.isNotEmpty()) { "Enter person's name" }
+            val formattedHandle = handle.trim()
+                .ifBlank { "@${cleanName.lowercase().replace(Regex("[^a-z0-9]+"), "_")}" }
+                .let { if (it.startsWith("@")) it else "@$it" }
+                .take(32)
+            val roundedBalance = roundCents(initialBalance.coerceAtLeast(0.0))
+            val now = System.currentTimeMillis()
+            val palette = listOf("#00F0FF", "#FF2D55", "#10B981", "#8B5CF6", "#F59E0B")
+            val accent = palette[dao.countPeople() % palette.size]
+            val acctNum = "EL-${(1000..9999).random()}-${(1000..9999).random()}"
+            val person = PersonAccountEntity(
+                id = "person_${UUID.randomUUID()}",
+                name = cleanName,
+                handle = formattedHandle,
+                accountNumber = acctNum,
+                balance = roundedBalance,
+                accentColorHex = accent,
+                isOwner = false,
+                createdAt = now,
+                updatedAt = now
+            )
+            dao.upsertPerson(person)
+            if (roundedBalance > 0.0) {
+                dao.insertTransaction(
+                    BankTransactionEntity(
+                        id = "tx_${UUID.randomUUID()}",
+                        personId = person.id,
+                        counterpartyId = "bank_treasury",
+                        counterpartyName = "Opening Deposit",
+                        title = "Account Funded",
+                        subtitle = "Initial balance for $cleanName",
+                        category = TransactionCategory.DEPOSIT.name,
+                        amount = roundedBalance,
+                        isCredit = true,
+                        createdAt = now
+                    )
+                )
+            }
+            Result.success(person.toDomain())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun depositToPerson(personId: String, amount: Double, sourceLabel: String): Result<Unit> {
         return try {
             require(amount > 0.0) { "Amount must be greater than zero" }
+            val person = dao.getPerson(personId)
+                ?: return Result.failure(IllegalStateException("Person account not found"))
             val rounded = roundCents(amount)
             val now = System.currentTimeMillis()
-            dao.executeBankDeltaAndRecord(
-                accountId = PRIMARY_BANK_ACCOUNT_ID,
-                delta = rounded,
+            dao.depositToPersonAndSync(
+                primaryAccountId = PRIMARY_BANK_ACCOUNT_ID,
+                person = person,
+                amount = rounded,
                 transaction = BankTransactionEntity(
                     id = "tx_${UUID.randomUUID()}",
+                    personId = person.id,
+                    counterpartyId = "external_funding",
+                    counterpartyName = sourceLabel.trim().ifBlank { "Instant Deposit" }.take(60),
                     title = "Deposit Added",
                     subtitle = sourceLabel.trim().ifBlank { "Instant Top-Up" }.take(60),
                     category = TransactionCategory.DEPOSIT.name,
@@ -495,27 +764,53 @@ class VibeReelRepository(
         }
     }
 
-    suspend fun sendBankTransfer(recipient: String, amount: Double, note: String): Result<Unit> {
+    suspend fun transferBetweenPeople(
+        fromPersonId: String,
+        toPersonId: String,
+        amount: Double,
+        note: String
+    ): Result<Unit> {
         return try {
-            val cleanRecipient = recipient.trim().take(50)
-            require(cleanRecipient.isNotEmpty()) { "Enter recipient name or account" }
+            require(fromPersonId != toPersonId) { "Choose two different people for transfer" }
             require(amount > 0.0) { "Amount must be greater than zero" }
+            val fromPerson = dao.getPerson(fromPersonId)
+                ?: return Result.failure(IllegalStateException("Sender not found"))
+            val toPerson = dao.getPerson(toPersonId)
+                ?: return Result.failure(IllegalStateException("Recipient not found"))
             val rounded = roundCents(amount)
-            val account = dao.getBankAccount(PRIMARY_BANK_ACCOUNT_ID)
-                ?: return Result.failure(IllegalStateException("Bank account unavailable"))
-            require(account.balance >= rounded) { "Insufficient bank balance" }
-
+            require(fromPerson.balance >= rounded) {
+                "${fromPerson.name} has insufficient funds ($${"%,.2f".format(fromPerson.balance)})"
+            }
+            val cleanNote = note.trim().ifBlank { "Elijah P2P Transfer" }.take(80)
             val now = System.currentTimeMillis()
-            dao.executeBankDeltaAndRecord(
-                accountId = PRIMARY_BANK_ACCOUNT_ID,
-                delta = -rounded,
-                transaction = BankTransactionEntity(
+
+            dao.transferBetweenPeople(
+                primaryAccountId = PRIMARY_BANK_ACCOUNT_ID,
+                fromPerson = fromPerson,
+                toPerson = toPerson,
+                amount = rounded,
+                senderTransaction = BankTransactionEntity(
                     id = "tx_${UUID.randomUUID()}",
-                    title = "Sent to $cleanRecipient",
-                    subtitle = note.trim().ifBlank { "Instant Bank Transfer" }.take(60),
+                    personId = fromPerson.id,
+                    counterpartyId = toPerson.id,
+                    counterpartyName = toPerson.name,
+                    title = "Sent to ${toPerson.name}",
+                    subtitle = cleanNote,
                     category = TransactionCategory.TRANSFER.name,
                     amount = rounded,
                     isCredit = false,
+                    createdAt = now
+                ),
+                receiverTransaction = BankTransactionEntity(
+                    id = "tx_${UUID.randomUUID()}",
+                    personId = toPerson.id,
+                    counterpartyId = fromPerson.id,
+                    counterpartyName = fromPerson.name,
+                    title = "Received from ${fromPerson.name}",
+                    subtitle = cleanNote,
+                    category = TransactionCategory.TRANSFER.name,
+                    amount = rounded,
+                    isCredit = true,
                     createdAt = now
                 )
             )
@@ -526,6 +821,9 @@ class VibeReelRepository(
             Result.failure(e)
         }
     }
+
+    suspend fun depositToBank(amount: Double, sourceLabel: String): Result<Unit> =
+        depositToPerson(OWNER_PERSON_ID, amount, sourceLabel)
 
     suspend fun payServiceBill(serviceName: String, reference: String, amount: Double): Result<Unit> {
         return try {
@@ -540,11 +838,15 @@ class VibeReelRepository(
             require(account.balance >= rounded) { "Insufficient bank balance" }
 
             val now = System.currentTimeMillis()
-            dao.executeBankDeltaAndRecord(
+            dao.executeOwnerWalletDeltaAndRecord(
                 accountId = PRIMARY_BANK_ACCOUNT_ID,
+                ownerPersonId = OWNER_PERSON_ID,
                 delta = -rounded,
                 transaction = BankTransactionEntity(
                     id = "tx_${UUID.randomUUID()}",
+                    personId = OWNER_PERSON_ID,
+                    counterpartyId = "utility_biller",
+                    counterpartyName = cleanService,
                     title = cleanService,
                     subtitle = "Ref: $cleanRef",
                     category = TransactionCategory.UTILITY.name,
@@ -565,11 +867,15 @@ class VibeReelRepository(
         return try {
             val bonus = roundCents((totalLikes.coerceAtLeast(10L) * 0.35).coerceIn(12.0, 250.0))
             val now = System.currentTimeMillis()
-            dao.executeBankDeltaAndRecord(
+            dao.executeOwnerWalletDeltaAndRecord(
                 accountId = PRIMARY_BANK_ACCOUNT_ID,
+                ownerPersonId = OWNER_PERSON_ID,
                 delta = bonus,
                 transaction = BankTransactionEntity(
                     id = "tx_${UUID.randomUUID()}",
+                    personId = OWNER_PERSON_ID,
+                    counterpartyId = "creator_fund",
+                    counterpartyName = "Elijah Creator Fund",
                     title = "Creator Rewards Claimed",
                     subtitle = "Monetization payout from reel engagement",
                     category = TransactionCategory.REWARD.name,
@@ -646,10 +952,14 @@ class VibeReelRepository(
             if (roundedDeposit > 0.0) {
                 dao.transferBetweenBankAndVault(
                     accountId = PRIMARY_BANK_ACCOUNT_ID,
+                    ownerPersonId = OWNER_PERSON_ID,
                     vaultId = vaultId,
                     vaultDelta = roundedDeposit,
                     transaction = BankTransactionEntity(
                         id = "tx_${UUID.randomUUID()}",
+                        personId = OWNER_PERSON_ID,
+                        counterpartyId = vaultId,
+                        counterpartyName = cleanName,
                         title = "Saved to $cleanName",
                         subtitle = "Initial vault deposit (${apyPercent}% APY)",
                         category = TransactionCategory.SAVINGS.name,
@@ -678,10 +988,14 @@ class VibeReelRepository(
             val now = System.currentTimeMillis()
             dao.transferBetweenBankAndVault(
                 accountId = PRIMARY_BANK_ACCOUNT_ID,
+                ownerPersonId = OWNER_PERSON_ID,
                 vaultId = vault.id,
                 vaultDelta = rounded,
                 transaction = BankTransactionEntity(
                     id = "tx_${UUID.randomUUID()}",
+                    personId = OWNER_PERSON_ID,
+                    counterpartyId = vault.id,
+                    counterpartyName = vault.name,
                     title = "Saved to ${vault.name}",
                     subtitle = "${vault.apyPercent}% APY Vault transfer",
                     category = TransactionCategory.SAVINGS.name,
@@ -709,12 +1023,16 @@ class VibeReelRepository(
             val now = System.currentTimeMillis()
             dao.transferBetweenBankAndVault(
                 accountId = PRIMARY_BANK_ACCOUNT_ID,
+                ownerPersonId = OWNER_PERSON_ID,
                 vaultId = vault.id,
                 vaultDelta = -rounded,
                 transaction = BankTransactionEntity(
                     id = "tx_${UUID.randomUUID()}",
+                    personId = OWNER_PERSON_ID,
+                    counterpartyId = vault.id,
+                    counterpartyName = vault.name,
                     title = "Withdrew from ${vault.name}",
-                    subtitle = "Transferred back to Vibe Checking",
+                    subtitle = "Transferred back to Elijah Checking",
                     category = TransactionCategory.SAVINGS.name,
                     amount = rounded,
                     isCredit = true,
@@ -737,6 +1055,9 @@ class VibeReelRepository(
             dao.insertTransaction(
                 BankTransactionEntity(
                     id = "tx_${UUID.randomUUID()}",
+                    personId = OWNER_PERSON_ID,
+                    counterpartyId = vault.id,
+                    counterpartyName = vault.name,
                     title = "Interest Earned: ${vault.name}",
                     subtitle = "${vault.apyPercent}% APY monthly yield",
                     category = TransactionCategory.REWARD.name,
@@ -777,6 +1098,7 @@ class VibeReelRepository(
 
             dao.disburseLoan(
                 accountId = PRIMARY_BANK_ACCOUNT_ID,
+                ownerPersonId = OWNER_PERSON_ID,
                 loan = LoanEntity(
                     id = "loan_${UUID.randomUUID()}",
                     purpose = cleanPurpose,
@@ -791,6 +1113,9 @@ class VibeReelRepository(
                 ),
                 transaction = BankTransactionEntity(
                     id = "tx_${UUID.randomUUID()}",
+                    personId = OWNER_PERSON_ID,
+                    counterpartyId = "elijah_credit",
+                    counterpartyName = "Elijah Credit",
                     title = "Loan Disbursed: $cleanPurpose",
                     subtitle = "$termMonths mo @ $apr% APR • Credited to Bank",
                     category = TransactionCategory.LOAN.name,
@@ -822,12 +1147,16 @@ class VibeReelRepository(
 
             dao.repayLoan(
                 accountId = PRIMARY_BANK_ACCOUNT_ID,
+                ownerPersonId = OWNER_PERSON_ID,
                 loanId = loan.id,
                 paymentAmount = payment,
                 newRemaining = if (newStatus == "PAID") 0.0 else newRemaining,
                 newStatus = newStatus,
                 transaction = BankTransactionEntity(
                     id = "tx_${UUID.randomUUID()}",
+                    personId = OWNER_PERSON_ID,
+                    counterpartyId = loan.id,
+                    counterpartyName = "Elijah Credit",
                     title = "Loan Repayment: ${loan.purpose}",
                     subtitle = if (newStatus == "PAID") "Paid in full" else "Remaining: $${"%.2f".format(newRemaining)}",
                     category = TransactionCategory.LOAN.name,
@@ -868,29 +1197,30 @@ class VibeReelRepository(
             }
 
             val now = System.currentTimeMillis()
-            val initialImpressions = (dailyBudget * 420).toLong().coerceAtLeast(600L)
-            val initialClicks = (initialImpressions * 0.042).toLong().coerceAtLeast(18L)
-
             dao.launchAdCampaign(
                 accountId = PRIMARY_BANK_ACCOUNT_ID,
+                ownerPersonId = OWNER_PERSON_ID,
                 campaign = AdCampaignEntity(
                     id = "ad_${UUID.randomUUID()}",
                     reelId = reelId,
                     campaignTitle = cleanTitle,
                     goal = goal,
-                    targetAudience = targetAudience.trim().ifBlank { "#vibe" },
+                    targetAudience = targetAudience.trim().ifBlank { "#elijah" },
                     dailyBudget = roundCents(dailyBudget),
                     totalBudget = totalBudget,
-                    impressions = initialImpressions,
-                    clicks = initialClicks,
+                    impressions = 0L,
+                    clicks = 0L,
                     status = "ACTIVE",
                     createdAt = now,
                     updatedAt = now
                 ),
                 transaction = BankTransactionEntity(
                     id = "tx_${UUID.randomUUID()}",
+                    personId = OWNER_PERSON_ID,
+                    counterpartyId = "elijah_ads",
+                    counterpartyName = "Elijah Ads",
                     title = "Ad Boost: $cleanTitle",
-                    subtitle = "$durationDays days • $goal • ${targetAudience.ifBlank { "#vibe" }}",
+                    subtitle = "$durationDays days • $goal • ${targetAudience.ifBlank { "#elijah" }}",
                     category = TransactionCategory.AD_SPEND.name,
                     amount = totalBudget,
                     isCredit = false,
@@ -924,25 +1254,71 @@ class VibeReelRepository(
         }
     }
 
-    suspend fun boostAdPerformance(campaign: AdCampaign): Result<Unit> {
-        return try {
-            val existing = dao.getAdCampaign(campaign.id)
-                ?: return Result.failure(IllegalStateException("Campaign not found"))
-            val addedImpressions = (existing.dailyBudget * 180).toLong().coerceAtLeast(450L)
-            val addedClicks = (addedImpressions * 0.045).toLong().coerceAtLeast(12L)
-            dao.upsertAdCampaign(
-                existing.copy(
-                    impressions = existing.impressions + addedImpressions,
-                    clicks = existing.clicks + addedClicks,
-                    updatedAt = System.currentTimeMillis()
-                )
-            )
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Result.failure(e)
+    suspend fun recordAdImpression(campaignId: String) {
+        runCatching {
+            dao.incrementAdImpression(campaignId, System.currentTimeMillis())
         }
+    }
+
+    suspend fun recordAdClick(campaignId: String) {
+        runCatching {
+            dao.incrementAdClick(campaignId, System.currentTimeMillis())
+        }
+    }
+
+    // --- Studio & Architecture Persistence ---
+
+    suspend fun saveStudioExport(record: StudioExportRecord) {
+        dao.insertStudioExport(
+            StudioExportEntity(
+                id = record.id,
+                toolId = record.toolId.id,
+                fileName = record.fileName,
+                filePath = record.filePath,
+                summary = record.summary,
+                executedOnServer = record.executedOnServer,
+                createdAt = record.createdAt
+            )
+        )
+    }
+
+    suspend fun deleteStudioExport(record: StudioExportRecord) {
+        dao.deleteStudioExportById(record.id)
+        if (!record.executedOnServer && record.filePath.isNotBlank()) {
+            runCatching { File(record.filePath).delete() }
+        }
+    }
+
+    suspend fun saveArchitectureProject(
+        projectName: String,
+        ceilingHeightMeters: Float,
+        costPerSqMeterUsd: Float,
+        rooms: List<ArchitectureRoom>
+    ) {
+        val arr = JSONArray()
+        for (room in rooms) {
+            arr.put(
+                JSONObject().apply {
+                    put("id", room.id)
+                    put("name", room.name)
+                    put("widthMeters", room.widthMeters.toDouble())
+                    put("lengthMeters", room.lengthMeters.toDouble())
+                    put("doors", room.doors)
+                    put("windows", room.windows)
+                    put("accentHex", room.accentHex)
+                }
+            )
+        }
+        dao.upsertArchitectureProject(
+            ArchitectureProjectEntity(
+                id = "default_arch_project",
+                projectName = projectName,
+                ceilingHeightMeters = ceilingHeightMeters,
+                costPerSqMeterUsd = costPerSqMeterUsd,
+                roomsSerialized = arr.toString(),
+                updatedAt = System.currentTimeMillis()
+            )
+        )
     }
 
     suspend fun copyPickedVideoToInternalStorage(context: Context, sourceUri: Uri): Result<String> =
@@ -969,5 +1345,6 @@ class VibeReelRepository(
     companion object {
         const val LOCAL_USER_ID = "local_user"
         const val PRIMARY_BANK_ACCOUNT_ID = "primary_wallet"
+        const val OWNER_PERSON_ID = "person_owner"
     }
 }

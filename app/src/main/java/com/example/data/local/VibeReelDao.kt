@@ -36,8 +36,8 @@ interface VibeReelDao {
     @Query("SELECT COUNT(*) FROM reels")
     suspend fun countReels(): Int
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertReels(reels: List<ReelEntity>)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertReelsIfAbsent(reels: List<ReelEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertReel(reel: ReelEntity)
@@ -138,7 +138,7 @@ interface VibeReelDao {
     @Query("UPDATE reels SET sharesCount = sharesCount + 1, updatedAt = :updatedAt WHERE id = :reelId")
     suspend fun incrementSharesCount(reelId: String, updatedAt: Long)
 
-    // --- Banking, Savings, Loans & Ads ---
+    // --- Banking, People P2P Transfers, Savings, Loans & Ads ---
 
     @Query("SELECT * FROM bank_accounts WHERE accountId = :accountId LIMIT 1")
     fun observeBankAccount(accountId: String): Flow<BankAccountEntity?>
@@ -161,8 +161,31 @@ interface VibeReelDao {
     @Query("UPDATE bank_accounts SET monthlySpendLimit = :limit, updatedAt = :updatedAt WHERE accountId = :accountId")
     suspend fun setCardSpendLimit(accountId: String, limit: Double, updatedAt: Long)
 
-    @Query("SELECT * FROM bank_transactions ORDER BY createdAt DESC LIMIT 50")
-    fun observeTransactions(): Flow<List<BankTransactionEntity>>
+    // People directory & per-person ledger
+
+    @Query("SELECT * FROM person_accounts ORDER BY isOwner DESC, createdAt ASC")
+    fun observePeople(): Flow<List<PersonAccountEntity>>
+
+    @Query("SELECT * FROM person_accounts WHERE id = :personId LIMIT 1")
+    suspend fun getPerson(personId: String): PersonAccountEntity?
+
+    @Query("SELECT COUNT(*) FROM person_accounts")
+    suspend fun countPeople(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPerson(person: PersonAccountEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertPeople(people: List<PersonAccountEntity>)
+
+    @Query("UPDATE person_accounts SET balance = balance + :delta, updatedAt = :updatedAt WHERE id = :personId")
+    suspend fun adjustPersonBalance(personId: String, delta: Double, updatedAt: Long)
+
+    @Query("SELECT * FROM bank_transactions ORDER BY createdAt DESC LIMIT 120")
+    fun observeAllTransactions(): Flow<List<BankTransactionEntity>>
+
+    @Query("SELECT * FROM bank_transactions WHERE personId = :personId ORDER BY createdAt DESC LIMIT 100")
+    fun observeTransactionsForPerson(personId: String): Flow<List<BankTransactionEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTransaction(transaction: BankTransactionEntity)
@@ -171,13 +194,50 @@ interface VibeReelDao {
     suspend fun insertTransactions(transactions: List<BankTransactionEntity>)
 
     @Transaction
-    suspend fun executeBankDeltaAndRecord(
+    suspend fun executeOwnerWalletDeltaAndRecord(
         accountId: String,
+        ownerPersonId: String,
         delta: Double,
         transaction: BankTransactionEntity
     ) {
         adjustBankBalance(accountId, delta, transaction.createdAt)
+        adjustPersonBalance(ownerPersonId, delta, transaction.createdAt)
         insertTransaction(transaction)
+    }
+
+    @Transaction
+    suspend fun depositToPersonAndSync(
+        primaryAccountId: String,
+        person: PersonAccountEntity,
+        amount: Double,
+        transaction: BankTransactionEntity
+    ) {
+        adjustPersonBalance(person.id, amount, transaction.createdAt)
+        if (person.isOwner) {
+            adjustBankBalance(primaryAccountId, amount, transaction.createdAt)
+        }
+        insertTransaction(transaction)
+    }
+
+    @Transaction
+    suspend fun transferBetweenPeople(
+        primaryAccountId: String,
+        fromPerson: PersonAccountEntity,
+        toPerson: PersonAccountEntity,
+        amount: Double,
+        senderTransaction: BankTransactionEntity,
+        receiverTransaction: BankTransactionEntity
+    ) {
+        adjustPersonBalance(fromPerson.id, -amount, senderTransaction.createdAt)
+        adjustPersonBalance(toPerson.id, amount, receiverTransaction.createdAt)
+        if (fromPerson.isOwner) {
+            adjustBankBalance(primaryAccountId, -amount, senderTransaction.createdAt)
+        }
+        if (toPerson.isOwner) {
+            adjustBankBalance(primaryAccountId, amount, receiverTransaction.createdAt)
+        }
+        insertTransaction(senderTransaction)
+        insertTransaction(receiverTransaction)
     }
 
     @Query("SELECT * FROM savings_vaults ORDER BY updatedAt DESC")
@@ -201,11 +261,13 @@ interface VibeReelDao {
     @Transaction
     suspend fun transferBetweenBankAndVault(
         accountId: String,
+        ownerPersonId: String,
         vaultId: String,
         vaultDelta: Double,
         transaction: BankTransactionEntity
     ) {
         adjustBankBalance(accountId, -vaultDelta, transaction.createdAt)
+        adjustPersonBalance(ownerPersonId, -vaultDelta, transaction.createdAt)
         adjustVaultBalance(vaultId, vaultDelta, transaction.createdAt)
         insertTransaction(transaction)
     }
@@ -222,17 +284,20 @@ interface VibeReelDao {
     @Transaction
     suspend fun disburseLoan(
         accountId: String,
+        ownerPersonId: String,
         loan: LoanEntity,
         transaction: BankTransactionEntity
     ) {
         upsertLoan(loan)
         adjustBankBalance(accountId, loan.principalAmount, transaction.createdAt)
+        adjustPersonBalance(ownerPersonId, loan.principalAmount, transaction.createdAt)
         insertTransaction(transaction)
     }
 
     @Transaction
     suspend fun repayLoan(
         accountId: String,
+        ownerPersonId: String,
         loanId: String,
         paymentAmount: Double,
         newRemaining: Double,
@@ -248,6 +313,7 @@ interface VibeReelDao {
             )
         )
         adjustBankBalance(accountId, -paymentAmount, transaction.createdAt)
+        adjustPersonBalance(ownerPersonId, -paymentAmount, transaction.createdAt)
         insertTransaction(transaction)
     }
 
@@ -263,14 +329,42 @@ interface VibeReelDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAdCampaign(campaign: AdCampaignEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAdCampaignsIfAbsent(campaigns: List<AdCampaignEntity>)
+
+    @Query("UPDATE ad_campaigns SET impressions = impressions + 1, updatedAt = :updatedAt WHERE id = :campaignId")
+    suspend fun incrementAdImpression(campaignId: String, updatedAt: Long)
+
+    @Query("UPDATE ad_campaigns SET clicks = clicks + 1, updatedAt = :updatedAt WHERE id = :campaignId")
+    suspend fun incrementAdClick(campaignId: String, updatedAt: Long)
+
     @Transaction
     suspend fun launchAdCampaign(
         accountId: String,
+        ownerPersonId: String,
         campaign: AdCampaignEntity,
         transaction: BankTransactionEntity
     ) {
         upsertAdCampaign(campaign)
         adjustBankBalance(accountId, -campaign.totalBudget, transaction.createdAt)
+        adjustPersonBalance(ownerPersonId, -campaign.totalBudget, transaction.createdAt)
         insertTransaction(transaction)
     }
+
+    // --- Studio Exports & Architecture Project Persistence ---
+
+    @Query("SELECT * FROM studio_exports ORDER BY createdAt DESC")
+    fun observeStudioExports(): Flow<List<StudioExportEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertStudioExport(export: StudioExportEntity)
+
+    @Query("DELETE FROM studio_exports WHERE id = :exportId")
+    suspend fun deleteStudioExportById(exportId: String)
+
+    @Query("SELECT * FROM architecture_projects WHERE id = :projectId LIMIT 1")
+    fun observeArchitectureProject(projectId: String = "default_arch_project"): Flow<ArchitectureProjectEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertArchitectureProject(project: ArchitectureProjectEntity)
 }

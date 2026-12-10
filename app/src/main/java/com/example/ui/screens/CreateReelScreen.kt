@@ -79,6 +79,7 @@ import com.example.ui.theme.PulseCoral
 @Composable
 fun CreateReelScreen(
     initialSoundTitle: String? = null,
+    initialVideoUri: Uri? = null,
     isPublishing: Boolean,
     onClose: () -> Unit,
     onPublish: (
@@ -94,9 +95,14 @@ fun CreateReelScreen(
     BackHandler(onBack = onClose)
 
     val context = LocalContext.current
-    var pickedLocalUri by remember { mutableStateOf<Uri?>(null) }
-    var selectedClip by remember { mutableStateOf(VibeReelCatalog.studioSampleClips.first()) }
-    var useLocalVideo by remember { mutableStateOf(false) }
+    val initialIsRemote = initialVideoUri?.scheme?.startsWith("http") == true
+    var pickedLocalUri by remember(initialVideoUri) {
+        mutableStateOf(if (initialVideoUri != null && !initialIsRemote) initialVideoUri else null)
+    }
+    var selectedClip by remember { mutableStateOf(VibeReelCatalog.libraryVideoClips.first()) }
+    var useLocalVideo by remember(initialVideoUri) {
+        mutableStateOf(initialVideoUri != null && !initialIsRemote)
+    }
 
     var caption by remember { mutableStateOf(selectedClip.defaultCaption) }
     var selectedSound by remember {
@@ -207,15 +213,15 @@ fun CreateReelScreen(
                     )
                 }
 
-                // Studio Sample Clips row
+                // Elijah Media Library row
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = stringResource(R.string.create_use_sample),
+                        text = stringResource(R.string.create_use_library),
                         style = MaterialTheme.typography.labelLarge,
                         color = MistGray
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(VibeReelCatalog.studioSampleClips) { clip ->
+                        items(VibeReelCatalog.libraryVideoClips) { clip ->
                             val isSelected = !useLocalVideo && selectedClip.id == clip.id
                             FilterChip(
                                 selected = isSelected,

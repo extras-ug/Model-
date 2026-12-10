@@ -46,14 +46,26 @@ data class ReelComment(
 
 data class BankAccount(
     val accountId: String = "primary_wallet",
-    val accountNumber: String = "VR-4820-9914",
-    val accountHolder: String = "Vibe Creator",
-    val tierLabel: String = "Vibe Checking • Zero Fee",
+    val accountNumber: String = "EL-4820-9914",
+    val accountHolder: String = "Elijah Creator",
+    val tierLabel: String = "Elijah Checking • Zero Fee",
     val balance: Double = 2450.0,
     val currency: String = "USD",
     val cardFrozen: Boolean = false,
     val virtualCardLast4: String = "8419",
     val monthlySpendLimit: Double = 5000.0,
+    val updatedAt: Long = 0L
+)
+
+data class PersonAccount(
+    val id: String = "",
+    val name: String = "",
+    val handle: String = "",
+    val accountNumber: String = "",
+    val balance: Double = 0.0,
+    val accentColorHex: String = "#00F0FF",
+    val isOwner: Boolean = false,
+    val createdAt: Long = 0L,
     val updatedAt: Long = 0L
 )
 
@@ -69,6 +81,9 @@ enum class TransactionCategory {
 
 data class BankTransaction(
     val id: String = "",
+    val personId: String = "person_owner",
+    val counterpartyId: String = "",
+    val counterpartyName: String = "",
     val title: String = "",
     val subtitle: String = "",
     val category: TransactionCategory = TransactionCategory.TRANSFER,
@@ -105,7 +120,7 @@ data class AdCampaign(
     val reelId: String = "",
     val campaignTitle: String = "",
     val goal: String = "Views",
-    val targetAudience: String = "#vibe",
+    val targetAudience: String = "#elijah",
     val dailyBudget: Double = 25.0,
     val totalBudget: Double = 100.0,
     val impressions: Long = 0L,
@@ -148,7 +163,7 @@ data class SoundTrack(
     val accentHex: String
 )
 
-data class StudioSampleClip(
+data class LibraryVideoClip(
     val id: String,
     val label: String,
     val videoUrl: String,
@@ -167,17 +182,17 @@ object VibeReelCatalog {
         SoundTrack("Original Sound", "Creator Audio", 110, "#10B981")
     )
 
-    val studioSampleClips = listOf(
-        StudioSampleClip(
+    val libraryVideoClips = listOf(
+        LibraryVideoClip(
             id = "clip_blaze",
             label = "Cinematic Firelight",
             videoUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
             defaultSound = "Midnight Synthwave",
             defaultCaption = "Chasing golden hour shadows on set tonight.",
-            defaultHashtags = listOf("#cinematography", "#vibe", "#nightshift"),
+            defaultHashtags = listOf("#cinematography", "#elijah", "#nightshift"),
             accentHex = "#FF2D55"
         ),
-        StudioSampleClip(
+        LibraryVideoClip(
             id = "clip_escape",
             label = "Urban Escape Cut",
             videoUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
@@ -186,7 +201,7 @@ object VibeReelCatalog {
             defaultHashtags = listOf("#travel", "#transitions", "#weekend"),
             accentHex = "#00F0FF"
         ),
-        StudioSampleClip(
+        LibraryVideoClip(
             id = "clip_fun",
             label = "Studio Energy Loop",
             videoUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
@@ -195,7 +210,7 @@ object VibeReelCatalog {
             defaultHashtags = listOf("#music", "#edit", "#fyp"),
             accentHex = "#8B5CF6"
         ),
-        StudioSampleClip(
+        LibraryVideoClip(
             id = "clip_joy",
             label = "Bright Motion Reel",
             videoUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoy.mp4",
@@ -203,17 +218,27 @@ object VibeReelCatalog {
             defaultCaption = "Slow mornings, fresh coffee, clean frames.",
             defaultHashtags = listOf("#lifestyle", "#lofi", "#aesthetic"),
             accentHex = "#10B981"
+        ),
+        LibraryVideoClip(
+            id = "clip_bunny",
+            label = "3D Animation Reel",
+            videoUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
+            defaultSound = "Original Sound",
+            defaultCaption = "Blender open-cinema keyframes and vibrant grading.",
+            defaultHashtags = listOf("#animation", "#studio", "#edit"),
+            accentHex = "#F59E0B"
         )
     )
 
     val trendingHashtags = listOf(
         "All",
-        "#vibe",
+        "#elijah",
         "#cinematography",
         "#music",
         "#travel",
         "#tech",
         "#lifestyle",
-        "#edit"
+        "#edit",
+        "#architecture"
     )
 }

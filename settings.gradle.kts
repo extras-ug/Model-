@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "VibeReel"
+rootProject.name = "Elijah"
 
 include(":app")

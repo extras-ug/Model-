@@ -1,7 +1,13 @@
 const http = require('http');
+const fs = require('fs');
+const path = require('path');
 const { STUDIO_CATALOG, executeStudioTask } = require('./studioFeatures');
 
 const PORT = Number(process.env.PORT || 8787);
+const OUTPUT_DIR = path.join(__dirname, 'output');
+if (!fs.existsSync(OUTPUT_DIR)) {
+  fs.mkdirSync(OUTPUT_DIR, { recursive: true });
+}
 
 function sendJson(res, statusCode, data) {
   res.writeHead(statusCode, {
@@ -13,6 +19,15 @@ function sendJson(res, statusCode, data) {
   res.end(JSON.stringify(data));
 }
 
+const MIME_MAP = {
+  '.pdf': 'application/pdf',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.wav': 'audio/wav',
+  '.json': 'application/json'
+};
+
 const server = http.createServer((req, res) => {
   if (req.method === 'OPTIONS') {
     sendJson(res, 204, {});
@@ -20,7 +35,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (req.method === 'GET' && req.url === '/api/health') {
-    sendJson(res, 200, { ok: true, service: 'VibeReel Creative & Architecture Server', port: PORT });
+    sendJson(res, 200, { ok: true, service: 'Elijah Creative & Architecture Server', port: PORT });
     return;
   }
 
@@ -29,11 +44,27 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (req.method === 'GET' && req.url.startsWith('/api/studio/files/')) {
+    const rawName = decodeURIComponent(req.url.replace('/api/studio/files/', '')).replace(/[^a-zA-Z0-9._-]/g, '');
+    const targetPath = path.join(OUTPUT_DIR, rawName);
+    if (!rawName || !fs.existsSync(targetPath)) {
+      sendJson(res, 404, { ok: false, error: 'File not found' });
+      return;
+    }
+    const ext = path.extname(rawName).toLowerCase();
+    res.writeHead(200, {
+      'Content-Type': MIME_MAP[ext] || 'application/octet-stream',
+      'Access-Control-Allow-Origin': '*'
+    });
+    fs.createReadStream(targetPath).pipe(res);
+    return;
+  }
+
   if (req.method === 'POST' && req.url === '/api/studio/run') {
     let body = '';
     req.on('data', (chunk) => {
       body += chunk;
-      if (body.length > 1024 * 1024) {
+      if (body.length > 2 * 1024 * 1024) {
         req.destroy();
       }
     });
@@ -41,7 +72,13 @@ const server = http.createServer((req, res) => {
       try {
         const parsed = JSON.parse(body || '{}');
         const result = executeStudioTask(parsed.toolId, parsed.payload || {});
-        sendJson(res, 200, { ok: true, result });
+        if (result.fileBuffer && result.fileName) {
+          fs.writeFileSync(path.join(OUTPUT_DIR, result.fileName), result.fileBuffer);
+        }
+        const responseResult = { ...result };
+        delete responseResult.fileBuffer;
+        responseResult.downloadUrl = `http://${req.headers.host || `localhost:${PORT}`}/api/studio/files/${encodeURIComponent(result.fileName)}`;
+        sendJson(res, 200, { ok: true, result: responseResult });
       } catch (err) {
         sendJson(res, 400, { ok: false, error: err.message || 'Invalid studio request' });
       }
@@ -53,5 +90,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`VibeReel Studio Server running on http://0.0.0.0:${PORT}`);
+  console.log(`Elijah Studio Server running on http://0.0.0.0:${PORT}`);
 });

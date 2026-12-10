@@ -6,11 +6,14 @@ import com.example.data.model.AdCampaign
 import com.example.data.model.BankAccount
 import com.example.data.model.BankTransaction
 import com.example.data.model.LoanRecord
+import com.example.data.model.PersonAccount
 import com.example.data.model.Reel
 import com.example.data.model.ReelComment
 import com.example.data.model.SavingsVault
 import com.example.data.model.TransactionCategory
 import com.example.data.model.UserProfile
+import com.example.studio.StudioExportRecord
+import com.example.studio.StudioToolId
 
 @Entity(tableName = "user_profiles")
 data class UserProfileEntity(
@@ -152,9 +155,37 @@ data class BankAccountEntity(
     )
 }
 
+@Entity(tableName = "person_accounts")
+data class PersonAccountEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val handle: String,
+    val accountNumber: String,
+    val balance: Double,
+    val accentColorHex: String,
+    val isOwner: Boolean,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+) {
+    fun toDomain(): PersonAccount = PersonAccount(
+        id = id,
+        name = name,
+        handle = handle,
+        accountNumber = accountNumber,
+        balance = balance,
+        accentColorHex = accentColorHex,
+        isOwner = isOwner,
+        createdAt = createdAt,
+        updatedAt = updatedAt
+    )
+}
+
 @Entity(tableName = "bank_transactions")
 data class BankTransactionEntity(
     @PrimaryKey val id: String,
+    val personId: String = "person_owner",
+    val counterpartyId: String = "",
+    val counterpartyName: String = "",
     val title: String,
     val subtitle: String,
     val category: String,
@@ -164,6 +195,9 @@ data class BankTransactionEntity(
 ) {
     fun toDomain(): BankTransaction = BankTransaction(
         id = id,
+        personId = personId,
+        counterpartyId = counterpartyId,
+        counterpartyName = counterpartyName,
         title = title,
         subtitle = subtitle,
         category = TransactionCategory.entries.firstOrNull { it.name == category }
@@ -252,3 +286,34 @@ data class AdCampaignEntity(
         updatedAt = updatedAt
     )
 }
+
+@Entity(tableName = "studio_exports")
+data class StudioExportEntity(
+    @PrimaryKey val id: String,
+    val toolId: String,
+    val fileName: String,
+    val filePath: String,
+    val summary: String,
+    val executedOnServer: Boolean,
+    val createdAt: Long = System.currentTimeMillis()
+) {
+    fun toDomain(): StudioExportRecord = StudioExportRecord(
+        id = id,
+        toolId = StudioToolId.entries.firstOrNull { it.id == toolId } ?: StudioToolId.PDF,
+        fileName = fileName,
+        filePath = filePath,
+        summary = summary,
+        executedOnServer = executedOnServer,
+        createdAt = createdAt
+    )
+}
+
+@Entity(tableName = "architecture_projects")
+data class ArchitectureProjectEntity(
+    @PrimaryKey val id: String,
+    val projectName: String,
+    val ceilingHeightMeters: Float,
+    val costPerSqMeterUsd: Float,
+    val roomsSerialized: String,
+    val updatedAt: Long = System.currentTimeMillis()
+)
