@@ -447,12 +447,12 @@ class VibeReelViewModel(
 
     // --- Banking, People P2P Transfers, Savings, Loans, Ads & Services ---
 
-    fun addPerson(name: String, handle: String, initialBalance: Double) {
+    fun addPerson(name: String, handle: String, initialBalance: Double, customAccountId: String = "") {
         viewModelScope.launch {
-            repository.addPerson(name, handle, initialBalance)
+            repository.addPerson(name, handle, initialBalance, customAccountId)
                 .onSuccess { person ->
                     _selectedLedgerPersonId.value = person.id
-                    _statusMessage.value = "Added ${person.name} (${person.handle})"
+                    _statusMessage.value = "Added ${person.name} (ID ${person.accountNumber})"
                 }
                 .onFailure { _statusMessage.value = it.localizedMessage ?: "Could not add person" }
         }
@@ -473,6 +473,23 @@ class VibeReelViewModel(
                     val fromName = people.value.firstOrNull { it.id == fromPersonId }?.name ?: "Sender"
                     val toName = people.value.firstOrNull { it.id == toPersonId }?.name ?: "Recipient"
                     _statusMessage.value = "Transferred $${"%.2f".format(amount)} from $fromName to $toName"
+                }
+                .onFailure { _statusMessage.value = it.localizedMessage ?: "Transfer failed" }
+        }
+    }
+
+    fun transferByAccountId(
+        fromPersonId: String,
+        recipientAccountId: String,
+        recipientLabelIfNew: String,
+        amount: Double,
+        note: String
+    ) {
+        viewModelScope.launch {
+            repository.transferByAccountId(fromPersonId, recipientAccountId, recipientLabelIfNew, amount, note)
+                .onSuccess { recipient ->
+                    val fromName = people.value.firstOrNull { it.id == fromPersonId }?.name ?: "Sender"
+                    _statusMessage.value = "Transferred $${"%.2f".format(amount)} from $fromName to ID ${recipient.accountNumber} (${recipient.name})"
                 }
                 .onFailure { _statusMessage.value = it.localizedMessage ?: "Transfer failed" }
         }
@@ -750,7 +767,19 @@ class VibeReelViewModel(
                 _elijahScienceState.value = cur.copy(selectedAtomId = hitAtom?.id)
             }
 
-            MoleculeEditorTool.ERASE -> {
+            MoleculeEditorTool.REPLACE_ATOM -> {
+                if (hitAtom != null) {
+                    pushMoleculeUndo()
+                    val nextMol = ElijahScienceClient.replaceAtomElementInGraph(
+                        graph = cur.molecule,
+                        atomId = hitAtom.id,
+                        newElementSymbol = cur.selectedElementSymbol
+                    )
+                    updateMoleculeAndAnalyze(nextMol, selectedAtomId = hitAtom.id, pendingBondAtomId = null)
+                }
+            }
+
+            MoleculeEditorTool.REMOVE_ATOM -> {
                 if (hitAtom != null) {
                     pushMoleculeUndo()
                     val nextMol = ElijahScienceClient.removeAtomFromGraph(cur.molecule, hitAtom.id)
@@ -765,6 +794,95 @@ class VibeReelViewModel(
                 }
             }
         }
+    }
+
+    fun replaceSelectedAtomElement(newElementSymbol: String) {
+        val cur = _elijahScienceState.value
+        val targetId = cur.selectedAtomId ?: return
+        pushMoleculeUndo()
+        val nextMol = ElijahScienceClient.replaceAtomElementInGraph(
+            graph = cur.molecule,
+            atomId = targetId,
+            newElementSymbol = newElementSymbol
+        )
+        updateMoleculeAndAnalyze(nextMol, selectedAtomId = targetId, pendingBondAtomId = null)
+        _elijahScienceState.value = _elijahScienceState.value.copy(
+            aiLastAction = "Replaced selected atom with $newElementSymbol"
+        )
+    }
+
+    fun removeSelectedAtom() {
+        val cur = _elijahScienceState.value
+        val targetId = cur.selectedAtomId ?: return
+        val oldEl = cur.molecule.atoms.firstOrNull { it.id == targetId }?.element ?: "atom"
+        pushMoleculeUndo()
+        val nextMol = ElijahScienceClient.removeAtomFromGraph(cur.molecule, targetId)
+        updateMoleculeAndAnalyze(nextMol, selectedAtomId = null, pendingBondAtomId = null)
+        _elijahScienceState.value = _elijahScienceState.value.copy(
+            aiLastAction = "Removed $oldEl atom from canvas"
+        )
+    }
+
+    fun setEditableReplacePair(fromSymbol: String, toSymbol: String) {
+        _elijahScienceState.value = _elijahScienceState.value.copy(
+            replaceFromSymbol = fromSymbol,
+            replaceToSymbol = toSymbol
+        )
+    }
+
+    fun applyBulkReplaceFunction() {
+        val cur = _elijahScienceState.value
+        val (nextMol, count) = ElijahScienceClient.bulkReplaceElementInGraph(
+            graph = cur.molecule,
+            fromElementSymbol = cur.replaceFromSymbol,
+            toElementSymbol = cur.replaceToSymbol
+        )
+        if (count > 0) {
+            pushMoleculeUndo()
+            updateMoleculeAndAnalyze(nextMol, selectedAtomId = cur.selectedAtomId, pendingBondAtomId = null)
+            _elijahScienceState.value = _elijahScienceState.value.copy(
+                aiLastAction = "Replaced $count ${cur.replaceFromSymbol} atom(s) with ${cur.replaceToSymbol}"
+            )
+        } else {
+            _statusMessage.value = "No ${cur.replaceFromSymbol} atoms found to replace"
+        }
+    }
+
+    fun applyRemoveElementFunction(symbol: String) {
+        val cur = _elijahScienceState.value
+        val (nextMol, count) = ElijahScienceClient.removeAllElementInGraph(cur.molecule, symbol)
+        if (count > 0) {
+            pushMoleculeUndo()
+            updateMoleculeAndAnalyze(nextMol, selectedAtomId = null, pendingBondAtomId = null)
+            _elijahScienceState.value = _elijahScienceState.value.copy(
+                aiLastAction = "Removed $count $symbol atom(s)"
+            )
+        } else {
+            _statusMessage.value = "No $symbol atoms present"
+        }
+    }
+
+    fun applyFunctionalGroupFunction(groupKey: String) {
+        val cur = _elijahScienceState.value
+        pushMoleculeUndo()
+        val (nextMol, summary) = ElijahScienceClient.graftFunctionalGroupInGraph(
+            graph = cur.molecule,
+            anchorAtomId = cur.selectedAtomId,
+            groupKey = groupKey
+        )
+        updateMoleculeAndAnalyze(nextMol, selectedAtomId = nextMol.atoms.lastOrNull()?.id, pendingBondAtomId = null)
+        _elijahScienceState.value = _elijahScienceState.value.copy(
+            aiLastAction = summary
+        )
+    }
+
+    fun renameCurrentMolecule(newName: String) {
+        val cur = _elijahScienceState.value
+        val nextMol = cur.molecule.copy(name = newName.take(60))
+        _elijahScienceState.value = cur.copy(
+            molecule = nextMol,
+            analysis = ElijahScienceClient.analyzeLocally(nextMol)
+        )
     }
 
     fun onMoleculeDragStart(nx: Float, ny: Float) {

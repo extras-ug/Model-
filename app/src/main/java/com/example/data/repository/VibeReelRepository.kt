@@ -264,7 +264,7 @@ class VibeReelRepository(
                 dao.upsertBankAccount(
                     BankAccountEntity(
                         accountId = PRIMARY_BANK_ACCOUNT_ID,
-                        accountNumber = "EL-4820-9914",
+                        accountNumber = "0710482914",
                         accountHolder = "Elijah Creator",
                         tierLabel = "Elijah Checking • Zero Fee",
                         balance = 2450.0,
@@ -283,7 +283,7 @@ class VibeReelRepository(
                         id = OWNER_PERSON_ID,
                         name = "Elijah (You)",
                         handle = "@elijah_creator",
-                        accountNumber = "EL-4820-9914",
+                        accountNumber = "0710482914",
                         balance = 2450.0,
                         accentColorHex = "#FF2D55",
                         isOwner = true,
@@ -294,7 +294,7 @@ class VibeReelRepository(
                         id = "person_maya",
                         name = "Maya Lin",
                         handle = "@maya_design",
-                        accountNumber = "EL-7310-2041",
+                        accountNumber = "0732884216",
                         balance = 920.0,
                         accentColorHex = "#00F0FF",
                         isOwner = false,
@@ -305,7 +305,7 @@ class VibeReelRepository(
                         id = "person_kairo",
                         name = "Kairo Vance",
                         handle = "@kairo_lens",
-                        accountNumber = "EL-6192-5583",
+                        accountNumber = "0741902834",
                         balance = 1380.0,
                         accentColorHex = "#8B5CF6",
                         isOwner = false,
@@ -316,7 +316,7 @@ class VibeReelRepository(
                         id = "person_jordan",
                         name = "Jordan Blake",
                         handle = "@jordan_arch",
-                        accountNumber = "EL-3048-8129",
+                        accountNumber = "0758204190",
                         balance = 640.0,
                         accentColorHex = "#38BDF8",
                         isOwner = false,
@@ -327,7 +327,7 @@ class VibeReelRepository(
                         id = "person_samira",
                         name = "Samira Patel",
                         handle = "@samira_beats",
-                        accountNumber = "EL-9540-1172",
+                        accountNumber = "0764193025",
                         balance = 1150.0,
                         accentColorHex = "#10B981",
                         isOwner = false,
@@ -692,7 +692,12 @@ class VibeReelRepository(
 
     // --- Banking & People P2P Transfers ---
 
-    suspend fun addPerson(name: String, handle: String, initialBalance: Double): Result<PersonAccount> {
+    suspend fun addPerson(
+        name: String,
+        handle: String,
+        initialBalance: Double,
+        customAccountId: String = ""
+    ): Result<PersonAccount> {
         return try {
             val cleanName = name.trim().take(48)
             require(cleanName.isNotEmpty()) { "Enter person's name" }
@@ -700,16 +705,24 @@ class VibeReelRepository(
                 .ifBlank { "@${cleanName.lowercase().replace(Regex("[^a-z0-9]+"), "_")}" }
                 .let { if (it.startsWith("@")) it else "@$it" }
                 .take(32)
+            val normalizedCustomId = customAccountId.trim().replace(Regex("\\s+"), "").take(24)
+            if (normalizedCustomId.isNotEmpty()) {
+                require(dao.findPersonByAccountId(normalizedCustomId) == null) {
+                    "Elijah ID $normalizedCustomId is already assigned"
+                }
+            }
             val roundedBalance = roundCents(initialBalance.coerceAtLeast(0.0))
             val now = System.currentTimeMillis()
             val palette = listOf("#00F0FF", "#FF2D55", "#10B981", "#8B5CF6", "#F59E0B")
             val accent = palette[dao.countPeople() % palette.size]
-            val acctNum = "EL-${(1000..9999).random()}-${(1000..9999).random()}"
+            val acctId = normalizedCustomId.ifBlank {
+                "07${(10000000..99999999).random()}"
+            }
             val person = PersonAccountEntity(
                 id = "person_${UUID.randomUUID()}",
                 name = cleanName,
                 handle = formattedHandle,
-                accountNumber = acctNum,
+                accountNumber = acctId,
                 balance = roundedBalance,
                 accentColorHex = accent,
                 isOwner = false,
@@ -725,7 +738,7 @@ class VibeReelRepository(
                         counterpartyId = "bank_treasury",
                         counterpartyName = "Opening Deposit",
                         title = "Account Funded",
-                        subtitle = "Initial balance for $cleanName",
+                        subtitle = "ID $acctId initial balance for $cleanName",
                         category = TransactionCategory.DEPOSIT.name,
                         amount = roundedBalance,
                         isCredit = true,
@@ -803,7 +816,7 @@ class VibeReelRepository(
                     personId = fromPerson.id,
                     counterpartyId = toPerson.id,
                     counterpartyName = toPerson.name,
-                    title = "Sent to ${toPerson.name}",
+                    title = "Sent to ${toPerson.name} (ID ${toPerson.accountNumber})",
                     subtitle = cleanNote,
                     category = TransactionCategory.TRANSFER.name,
                     amount = rounded,
@@ -815,7 +828,7 @@ class VibeReelRepository(
                     personId = toPerson.id,
                     counterpartyId = fromPerson.id,
                     counterpartyName = fromPerson.name,
-                    title = "Received from ${fromPerson.name}",
+                    title = "Received from ${fromPerson.name} (ID ${fromPerson.accountNumber})",
                     subtitle = cleanNote,
                     category = TransactionCategory.TRANSFER.name,
                     amount = rounded,
@@ -824,6 +837,92 @@ class VibeReelRepository(
                 )
             )
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun transferByAccountId(
+        fromPersonId: String,
+        recipientAccountId: String,
+        recipientNameIfNew: String,
+        amount: Double,
+        note: String
+    ): Result<PersonAccount> {
+        return try {
+            val cleanAccountId = recipientAccountId.trim().replace(Regex("\\s+"), "").take(24)
+            require(cleanAccountId.isNotEmpty()) { "Enter an Elijah Account ID (e.g. 0732884216)" }
+            require(amount > 0.0) { "Amount must be greater than zero" }
+            val fromPerson = dao.getPerson(fromPersonId)
+                ?: return Result.failure(IllegalStateException("Sender not found"))
+            require(!fromPerson.accountNumber.equals(cleanAccountId, ignoreCase = true)) {
+                "Recipient ID must be different from sender ID"
+            }
+
+            val now = System.currentTimeMillis()
+            val existingRecipient = dao.findPersonByAccountId(cleanAccountId)
+            val toPerson = if (existingRecipient != null) {
+                existingRecipient
+            } else {
+                val palette = listOf("#00F0FF", "#FF2D55", "#10B981", "#8B5CF6", "#F59E0B")
+                val accent = palette[dao.countPeople() % palette.size]
+                val resolvedName = recipientNameIfNew.trim().ifBlank { "ID $cleanAccountId" }.take(48)
+                val suffix = cleanAccountId.takeLast(6).lowercase()
+                val created = PersonAccountEntity(
+                    id = "person_${UUID.randomUUID()}",
+                    name = resolvedName,
+                    handle = "@id_$suffix",
+                    accountNumber = cleanAccountId,
+                    balance = 0.0,
+                    accentColorHex = accent,
+                    isOwner = false,
+                    createdAt = now,
+                    updatedAt = now
+                )
+                dao.upsertPerson(created)
+                created
+            }
+
+            require(fromPerson.id != toPerson.id) { "Choose a different recipient ID" }
+            val rounded = roundCents(amount)
+            require(fromPerson.balance >= rounded) {
+                "${fromPerson.name} has insufficient funds ($${"%,.2f".format(fromPerson.balance)})"
+            }
+            val cleanNote = note.trim().ifBlank { "Elijah ID Transfer -> $cleanAccountId" }.take(80)
+
+            dao.transferBetweenPeople(
+                primaryAccountId = PRIMARY_BANK_ACCOUNT_ID,
+                fromPerson = fromPerson,
+                toPerson = toPerson,
+                amount = rounded,
+                senderTransaction = BankTransactionEntity(
+                    id = "tx_${UUID.randomUUID()}",
+                    personId = fromPerson.id,
+                    counterpartyId = toPerson.id,
+                    counterpartyName = toPerson.name,
+                    title = "Sent to ID ${toPerson.accountNumber} (${toPerson.name})",
+                    subtitle = cleanNote,
+                    category = TransactionCategory.TRANSFER.name,
+                    amount = rounded,
+                    isCredit = false,
+                    createdAt = now
+                ),
+                receiverTransaction = BankTransactionEntity(
+                    id = "tx_${UUID.randomUUID()}",
+                    personId = toPerson.id,
+                    counterpartyId = fromPerson.id,
+                    counterpartyName = fromPerson.name,
+                    title = "Received from ID ${fromPerson.accountNumber} (${fromPerson.name})",
+                    subtitle = cleanNote,
+                    category = TransactionCategory.TRANSFER.name,
+                    amount = rounded,
+                    isCredit = true,
+                    createdAt = now
+                )
+            )
+            Result.success(toPerson.copy(balance = roundCents(toPerson.balance + rounded)).toDomain())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

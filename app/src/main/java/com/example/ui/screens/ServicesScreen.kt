@@ -92,9 +92,10 @@ fun ServicesScreen(
     onSelectSection: (ServiceSection) -> Unit,
     onSelectPerson: (String) -> Unit,
     onOpenActivity: () -> Unit,
-    onAddPerson: (String, String, Double) -> Unit,
+    onAddPerson: (String, String, Double, String) -> Unit,
     onDepositToPerson: (String, Double, String) -> Unit,
     onTransferBetweenPeople: (String, String, Double, String) -> Unit,
+    onTransferByAccountId: (String, String, String, Double, String) -> Unit,
     onCreateSavingsVault: (String, Double, Double, Double, String) -> Unit,
     onDepositToVault: (SavingsVault, Double) -> Unit,
     onWithdrawFromVault: (SavingsVault, Double) -> Unit,
@@ -258,7 +259,7 @@ fun ServicesScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Acct ${bankAccount?.accountNumber ?: "EL-4820-9914"}",
+                            text = "Elijah ID ${bankAccount?.accountNumber ?: "0710482914"}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MistGray
                         )
@@ -364,6 +365,7 @@ fun ServicesScreen(
                     onAddPerson = onAddPerson,
                     onDepositToPerson = onDepositToPerson,
                     onTransferBetweenPeople = onTransferBetweenPeople,
+                    onTransferByAccountId = onTransferByAccountId,
                     onQuickJumpSection = onSelectSection
                 )
 

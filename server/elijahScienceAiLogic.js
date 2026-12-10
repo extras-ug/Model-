@@ -359,6 +359,23 @@ function runAiScienceAssistant({ prompt = '', molecule = null, domain = 'Chemist
     working.atoms.push({ id: oxId, element: 'O', x: anchor.x, y: Math.max(0.1, anchor.y - 0.16) });
     working.bonds.push({ id: `b_${Date.now()}_co`, fromId: anchor.id, toId: oxId, order: 2 });
     actionSummary = 'Formed C=O carbonyl double bond substituent.';
+  } else if (lower.includes('methyl') || lower.includes('ch3')) {
+    const anchor = working.atoms[working.atoms.length - 1] || { id: 'a1', x: 0.5, y: 0.5 };
+    const cId = `a_${Date.now()}_ch3`;
+    working.atoms.push({ id: cId, element: 'C', x: Math.min(0.92, anchor.x + 0.12), y: Math.max(0.12, anchor.y - 0.08) });
+    working.bonds.push({ id: `b_${Date.now()}_ch3`, fromId: anchor.id, toId: cId, order: 1 });
+    actionSummary = 'Attached methyl (-CH3) carbon group.';
+  } else {
+    const replaceMatch = lower.match(/replace\s+([a-z]{1,2})\s+(?:with|->|to)\s+([a-z]{1,2})/i);
+    if (replaceMatch) {
+      const fromKey = Object.keys(ELEMENTS).find((k) => k.toLowerCase() === replaceMatch[1].toLowerCase());
+      const toKey = Object.keys(ELEMENTS).find((k) => k.toLowerCase() === replaceMatch[2].toLowerCase());
+      if (fromKey && toKey) {
+        const mutated = applyEditableFunction(working, { action: 'bulkReplace', fromElement: fromKey, toElement: toKey });
+        working = mutated.molecule;
+        actionSummary = mutated.actionSummary;
+      }
+    }
   }
 
   const analysis = analyzeMolecule(working);
@@ -386,10 +403,108 @@ function runAiScienceAssistant({ prompt = '', molecule = null, domain = 'Chemist
   };
 }
 
+function applyEditableFunction(molecule = {}, params = {}) {
+  const working = molecule && Array.isArray(molecule.atoms)
+    ? JSON.parse(JSON.stringify(molecule))
+    : JSON.parse(JSON.stringify(MOLECULE_PRESETS.ethanol));
+  const action = String(params.action || '').trim();
+  let actionSummary = '';
+
+  if (action === 'replaceAtom') {
+    const atomId = String(params.atomId || '');
+    const toEl = ELEMENTS[params.toElement] ? params.toElement : 'C';
+    let oldEl = null;
+    working.atoms = working.atoms.map((a) => {
+      if (a.id === atomId) {
+        oldEl = a.element;
+        return { ...a, element: toEl };
+      }
+      return a;
+    });
+    actionSummary = oldEl ? `Replaced ${oldEl} atom with ${toEl}.` : `No matching atom for replacement.`;
+  } else if (action === 'removeAtom') {
+    const atomId = String(params.atomId || '');
+    const target = working.atoms.find((a) => a.id === atomId);
+    working.atoms = working.atoms.filter((a) => a.id !== atomId);
+    working.bonds = (working.bonds || []).filter((b) => b.fromId !== atomId && b.toId !== atomId);
+    actionSummary = target ? `Removed ${target.element} atom and attached bonds.` : `No matching atom removed.`;
+  } else if (action === 'bulkReplace') {
+    const fromEl = ELEMENTS[params.fromElement] ? params.fromElement : 'C';
+    const toEl = ELEMENTS[params.toElement] ? params.toElement : 'N';
+    let count = 0;
+    working.atoms = working.atoms.map((a) => {
+      if (a.element === fromEl) {
+        count += 1;
+        return { ...a, element: toEl };
+      }
+      return a;
+    });
+    actionSummary = `Replaced ${count} ${fromEl} atom(s) with ${toEl}.`;
+  } else if (action === 'removeElement') {
+    const el = ELEMENTS[params.element] ? params.element : 'H';
+    const removeIds = new Set(working.atoms.filter((a) => a.element === el).map((a) => a.id));
+    working.atoms = working.atoms.filter((a) => !removeIds.has(a.id));
+    working.bonds = (working.bonds || []).filter((b) => !removeIds.has(b.fromId) && !removeIds.has(b.toId));
+    actionSummary = `Removed ${removeIds.size} ${el} atom(s).`;
+  } else if (action === 'addGroup') {
+    const groupKey = String(params.groupKey || 'oh').toLowerCase();
+    const anchor = working.atoms.find((a) => a.id === params.anchorAtomId)
+      || working.atoms[working.atoms.length - 1]
+      || { id: 'a1', x: 0.5, y: 0.5 };
+    const ts = Date.now();
+    if (groupKey === 'oh') {
+      const oId = `a_${ts}_o`;
+      const hId = `a_${ts}_h`;
+      working.atoms.push(
+        { id: oId, element: 'O', x: Math.min(0.92, anchor.x + 0.12), y: Math.max(0.10, anchor.y - 0.10) },
+        { id: hId, element: 'H', x: Math.min(0.94, anchor.x + 0.21), y: Math.max(0.10, anchor.y - 0.04) }
+      );
+      working.bonds.push(
+        { id: `b_${ts}_1`, fromId: anchor.id, toId: oId, order: 1 },
+        { id: `b_${ts}_2`, fromId: oId, toId: hId, order: 1 }
+      );
+      actionSummary = 'Grafted Hydroxyl (-OH) functional group.';
+    } else if (groupKey === 'nh2') {
+      const nId = `a_${ts}_n`;
+      working.atoms.push({ id: nId, element: 'N', x: Math.min(0.92, anchor.x + 0.12), y: Math.min(0.88, anchor.y + 0.10) });
+      working.bonds.push({ id: `b_${ts}_n`, fromId: anchor.id, toId: nId, order: 1 });
+      actionSummary = 'Grafted Amine (-NH2) functional group.';
+    } else if (groupKey === 'co') {
+      const oId = `a_${ts}_co`;
+      working.atoms.push({ id: oId, element: 'O', x: anchor.x, y: Math.max(0.10, anchor.y - 0.16) });
+      working.bonds.push({ id: `b_${ts}_co`, fromId: anchor.id, toId: oId, order: 2 });
+      actionSummary = 'Formed Carbonyl (=O) group.';
+    } else if (groupKey === 'ch3') {
+      const cId = `a_${ts}_c`;
+      working.atoms.push({ id: cId, element: 'C', x: Math.min(0.92, anchor.x + 0.12), y: Math.max(0.10, anchor.y - 0.08) });
+      working.bonds.push({ id: `b_${ts}_c`, fromId: anchor.id, toId: cId, order: 1 });
+      actionSummary = 'Attached Methyl (-CH3) substituent.';
+    } else if (groupKey === 'f' || groupKey === 'cl') {
+      const hal = groupKey === 'f' ? 'F' : 'Cl';
+      const hId = `a_${ts}_hal`;
+      working.atoms.push({ id: hId, element: hal, x: Math.min(0.92, anchor.x + 0.11), y: Math.min(0.90, anchor.y + 0.11) });
+      working.bonds.push({ id: `b_${ts}_hal`, fromId: anchor.id, toId: hId, order: 1 });
+      actionSummary = `Attached ${hal} halogen atom.`;
+    }
+  } else if (action === 'rename') {
+    working.name = String(params.name || working.name || 'Custom Molecule').trim().slice(0, 60) || 'Custom Molecule';
+    actionSummary = `Renamed molecule to ${working.name}.`;
+  }
+
+  const analysis = analyzeMolecule(working);
+  return {
+    actionSummary: actionSummary || `Updated ${analysis.formula}`,
+    molecule: working,
+    analysis,
+    molV2000: buildMolV2000(working)
+  };
+}
+
 module.exports = {
   ELEMENTS,
   MOLECULE_PRESETS,
   analyzeMolecule,
   buildMolV2000,
-  runAiScienceAssistant
+  runAiScienceAssistant,
+  applyEditableFunction
 };

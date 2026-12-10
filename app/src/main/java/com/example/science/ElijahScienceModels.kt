@@ -57,15 +57,15 @@ data class MoleculeAnalysis(
 
 enum class MoleculeEditorTool(val label: String) {
     SELECT_MOVE("Move"),
-    ADD_ATOM("Add Atom"),
-    BOND("Bond"),
-    ERASE("Erase")
+    ADD_ATOM("Add"),
+    REPLACE_ATOM("Replace"),
+    REMOVE_ATOM("Remove"),
+    BOND("Bond")
 }
 
 enum class ScienceDomain(val label: String) {
     CHEMISTRY("Chemistry Lab"),
-    AI_SCIENCE("AI Science"),
-    PERIODIC("Periodic Table")
+    AI_SCIENCE("AI Science")
 }
 
 data class ElijahScienceUiState(
@@ -75,6 +75,8 @@ data class ElijahScienceUiState(
     val selectedBondOrder: Int = 1,
     val pendingBondAtomId: String? = null,
     val selectedAtomId: String? = null,
+    val replaceFromSymbol: String = "C",
+    val replaceToSymbol: String = "N",
     val elements: List<ChemElementSpec> = emptyList(),
     val presets: List<MoleculeGraph> = emptyList(),
     val molecule: MoleculeGraph = MoleculeGraph("empty", "Custom Molecule", "", "", emptyList(), emptyList()),
@@ -82,7 +84,7 @@ data class ElijahScienceUiState(
     val undoStackSize: Int = 0,
     val aiPrompt: String = "",
     val aiLastAction: String = "",
-    val aiExplanation: String = "Select a preset molecule or tap the canvas to edit atoms and bonds. Connect to server/elijahScienceAiLogic.js anytime.",
+    val aiExplanation: String = "Select a preset molecule, use hand tools to add/move/replace/remove atoms, or apply editable functions below.",
     val isProcessing: Boolean = false,
     val useServerLogic: Boolean = true,
     val serverUrl: String = "http://10.0.2.2:8787",

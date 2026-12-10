@@ -40,7 +40,7 @@ import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.FindReplace
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.Science
@@ -81,7 +81,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.science.ChemElementSpec
 import com.example.science.ElijahScienceUiState
-import com.example.science.MoleculeAtom
 import com.example.science.MoleculeEditorTool
 import com.example.science.MoleculeGraph
 import com.example.science.ScienceDomain
@@ -114,6 +113,13 @@ fun ElijahScienceAiScreen(
     onCanvasTapNormalized: (Float, Float) -> Unit,
     onAtomDragStartNormalized: (Float, Float) -> Unit,
     onAtomDragNormalized: (Float, Float) -> Unit,
+    onReplaceSelectedAtom: (String) -> Unit,
+    onRemoveSelectedAtom: () -> Unit,
+    onSelectReplacePair: (String, String) -> Unit,
+    onApplyBulkReplace: () -> Unit,
+    onRemoveAllElement: (String) -> Unit,
+    onApplyFunctionalGroup: (String) -> Unit,
+    onRenameMolecule: (String) -> Unit,
     onUndo: () -> Unit,
     onClearCanvas: () -> Unit,
     onExportMol: () -> Unit,
@@ -236,7 +242,6 @@ fun ElijahScienceAiScreen(
                             imageVector = when (domain) {
                                 ScienceDomain.CHEMISTRY -> Icons.Rounded.Biotech
                                 ScienceDomain.AI_SCIENCE -> Icons.Rounded.AutoAwesome
-                                ScienceDomain.PERIODIC -> Icons.Rounded.GridOn
                             },
                             contentDescription = domain.label,
                             tint = if (isSelected) NeonCyan else MistGray,
@@ -286,11 +291,30 @@ fun ElijahScienceAiScreen(
                     }
 
                     item {
+                        HandSelectedAtomCard(
+                            state = state,
+                            onReplaceSelectedAtom = onReplaceSelectedAtom,
+                            onRemoveSelectedAtom = onRemoveSelectedAtom
+                        )
+                    }
+
+                    item {
                         EditorToolsAndElementPalette(
                             state = state,
                             onSelectTool = onSelectTool,
                             onSelectElement = onSelectElement,
                             onSelectBondOrder = onSelectBondOrder
+                        )
+                    }
+
+                    item {
+                        EditableChemistryFunctionsCard(
+                            state = state,
+                            onRenameMolecule = onRenameMolecule,
+                            onApplyFunctionalGroup = onApplyFunctionalGroup,
+                            onSelectReplacePair = onSelectReplacePair,
+                            onApplyBulkReplace = onApplyBulkReplace,
+                            onRemoveAllElement = onRemoveAllElement
                         )
                     }
 
@@ -320,26 +344,6 @@ fun ElijahScienceAiScreen(
                     }
                     item {
                         AiScienceDomainsCard(onRunQuickPrompt = onRunAi)
-                    }
-                }
-
-                ScienceDomain.PERIODIC -> {
-                    item {
-                        Text(
-                            text = "Tap an element to set it active on the Molecule Canvas",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MistGray
-                        )
-                    }
-                    items(state.elements, key = { it.symbol }) { el ->
-                        PeriodicElementCard(
-                            element = el,
-                            isSelected = state.selectedElementSymbol == el.symbol,
-                            onClick = {
-                                onSelectElement(el.symbol)
-                                onSelectDomain(ScienceDomain.CHEMISTRY)
-                            }
-                        )
                     }
                 }
             }
@@ -686,10 +690,11 @@ private fun MoleculeCanvasCard(
             ) {
                 Text(
                     text = when (state.activeTool) {
-                        MoleculeEditorTool.ADD_ATOM -> "Tap canvas to add ${state.selectedElementSymbol} (bonds to selected atom)"
+                        MoleculeEditorTool.ADD_ATOM -> "Tap canvas by hand to add ${state.selectedElementSymbol} (bonds to selected atom)"
+                        MoleculeEditorTool.REPLACE_ATOM -> "Tap any atom by hand to replace it with ${state.selectedElementSymbol}"
+                        MoleculeEditorTool.REMOVE_ATOM -> "Tap any atom or bond by hand to remove it"
                         MoleculeEditorTool.BOND -> if (state.pendingBondAtomId == null) "Tap first atom to bond" else "Tap second atom to create/upgrade bond"
-                        MoleculeEditorTool.SELECT_MOVE -> "Drag any atom to reposition geometry"
-                        MoleculeEditorTool.ERASE -> "Tap an atom or bond to remove it"
+                        MoleculeEditorTool.SELECT_MOVE -> "Tap an atom to select it or drag with your hand to reposition"
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MistGray,
@@ -1009,59 +1014,223 @@ private fun AiScienceDomainsCard(onRunQuickPrompt: (String) -> Unit) {
 }
 
 @Composable
-private fun PeriodicElementCard(
-    element: ChemElementSpec,
-    isSelected: Boolean,
-    onClick: () -> Unit
+private fun HandSelectedAtomCard(
+    state: ElijahScienceUiState,
+    onReplaceSelectedAtom: (String) -> Unit,
+    onRemoveSelectedAtom: () -> Unit
 ) {
-    val accent = parseHexColor(element.colorHex)
+    val selectedAtom = remember(state.molecule.atoms, state.selectedAtomId) {
+        state.molecule.atoms.firstOrNull { it.id == state.selectedAtomId }
+    }
+    val diag = selectedAtom?.let { state.analysis.atomDiagnostics[it.id] }
+
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = if (isSelected) accent.copy(alpha = 0.2f) else ObsidianSurface,
+        shape = RoundedCornerShape(18.dp),
+        color = ObsidianSurface,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, if (isSelected) accent else ObsidianOutline, RoundedCornerShape(16.dp))
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .border(
+                1.dp,
+                if (selectedAtom != null) NeonCyan.copy(alpha = 0.5f) else ObsidianOutline,
+                RoundedCornerShape(18.dp)
+            )
     ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(CircleShape)
-                    .background(accent),
-                contentAlignment = Alignment.Center
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = element.symbol,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (element.symbol == "H" || element.symbol == "S") Color.Black else Color.White,
-                    fontWeight = FontWeight.Bold
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (selectedAtom != null) {
+                            "Selected Atom: ${selectedAtom.element} (${selectedAtom.id})"
+                        } else {
+                            "Hand Atom Inspector"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (selectedAtom != null && diag != null) {
+                            "Bonds used: ${diag.usedValence}/${diag.maxValence} • Implicit H: ${diag.implicitHydrogens}"
+                        } else {
+                            "Tap any atom by hand to replace it or remove it here"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (diag?.overValence == true) PulseCoral else MistGray
+                    )
+                }
+
+                if (selectedAtom != null) {
+                    OutlinedButton(
+                        onClick = onRemoveSelectedAtom,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = PulseCoral),
+                        modifier = Modifier.testTag("hand_remove_selected_atom_button")
+                    ) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Remove Atom", fontWeight = FontWeight.Bold)
+                    }
+                }
             }
-            Column(modifier = Modifier.weight(1f)) {
+
+            if (selectedAtom != null) {
                 Text(
-                    text = "${element.atomicNumber} • ${element.name}",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
+                    text = "Replace ${selectedAtom.element} by hand with:",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NeonCyan
                 )
-                Text(
-                    text = "Mass ${element.atomicMass} u • Valence ${element.maxValence} • EN ${element.electronegativity}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MistGray
-                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(state.elements, key = { "replace_hand_${it.symbol}" }) { el ->
+                        val isCurrent = selectedAtom.element == el.symbol
+                        val elColor = parseHexColor(el.colorHex)
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isCurrent) elColor else ObsidianElevated,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .border(
+                                    width = if (isCurrent) 2.dp else 1.dp,
+                                    color = if (isCurrent) Color.White else elColor,
+                                    shape = CircleShape
+                                )
+                                .clip(CircleShape)
+                                .clickable { onReplaceSelectedAtom(el.symbol) }
+                                .testTag("hand_replace_atom_${el.symbol}")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = el.symbol,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (isCurrent && (el.symbol == "H" || el.symbol == "S")) Color.Black else Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditableChemistryFunctionsCard(
+    state: ElijahScienceUiState,
+    onRenameMolecule: (String) -> Unit,
+    onApplyFunctionalGroup: (String) -> Unit,
+    onSelectReplacePair: (String, String) -> Unit,
+    onApplyBulkReplace: () -> Unit,
+    onRemoveAllElement: (String) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = ObsidianSurface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, ElectricViolet.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                text = "Use",
-                style = MaterialTheme.typography.labelMedium,
+                text = "Editable Chemistry Functions",
+                style = MaterialTheme.typography.titleSmall,
                 color = NeonCyan,
                 fontWeight = FontWeight.Bold
             )
+
+            OutlinedTextField(
+                value = state.molecule.name,
+                onValueChange = onRenameMolecule,
+                label = { Text("Editable Molecule Name") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("editable_molecule_name_input")
+            )
+
+            Text(
+                text = "Graft Functional Group onto Hand-Selected Atom",
+                style = MaterialTheme.typography.labelSmall,
+                color = MistGray
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    "oh" to "+ OH",
+                    "nh2" to "+ NH₂",
+                    "co" to "+ C=O",
+                    "ch3" to "+ CH₃",
+                    "f" to "+ F",
+                    "cl" to "+ Cl"
+                ).forEach { (key, label) ->
+                    OutlinedButton(
+                        onClick = { onApplyFunctionalGroup(key) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.testTag("fn_graft_$key")
+                    ) {
+                        Text(label, style = MaterialTheme.typography.labelMedium, color = SuccessMint, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            Text(
+                text = "Editable Atom Swap & Removal Function",
+                style = MaterialTheme.typography.labelSmall,
+                color = MistGray
+            )
+            Text("Target Atom to Replace / Remove:", style = MaterialTheme.typography.labelSmall, color = Color.White)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(state.elements, key = { "fn_from_${it.symbol}" }) { el ->
+                    FilterChip(
+                        selected = state.replaceFromSymbol == el.symbol,
+                        onClick = { onSelectReplacePair(el.symbol, state.replaceToSymbol) },
+                        label = { Text(el.symbol) }
+                    )
+                }
+            }
+            Text("Replacement Atom:", style = MaterialTheme.typography.labelSmall, color = Color.White)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(state.elements, key = { "fn_to_${it.symbol}" }) { el ->
+                    FilterChip(
+                        selected = state.replaceToSymbol == el.symbol,
+                        onClick = { onSelectReplacePair(state.replaceFromSymbol, el.symbol) },
+                        label = { Text(el.symbol) }
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onApplyBulkReplace,
+                    colors = ButtonDefaults.buttonColors(containerColor = NeonCyan),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("fn_bulk_replace_button")
+                ) {
+                    Text(
+                        text = "Replace ${state.replaceFromSymbol} → ${state.replaceToSymbol}",
+                        color = Color.Black,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                OutlinedButton(
+                    onClick = { onRemoveAllElement(state.replaceFromSymbol) },
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = PulseCoral),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("fn_remove_all_element_button")
+                ) {
+                    Text("Remove All ${state.replaceFromSymbol}", fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 }
@@ -1069,6 +1238,7 @@ private fun PeriodicElementCard(
 private fun toolIcon(tool: MoleculeEditorTool): ImageVector = when (tool) {
     MoleculeEditorTool.SELECT_MOVE -> Icons.Rounded.OpenWith
     MoleculeEditorTool.ADD_ATOM -> Icons.Rounded.AddCircleOutline
+    MoleculeEditorTool.REPLACE_ATOM -> Icons.Rounded.FindReplace
+    MoleculeEditorTool.REMOVE_ATOM -> Icons.Rounded.DeleteOutline
     MoleculeEditorTool.BOND -> Icons.Rounded.Hub
-    MoleculeEditorTool.ERASE -> Icons.Rounded.DeleteOutline
 }

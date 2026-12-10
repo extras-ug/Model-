@@ -46,7 +46,7 @@ data class ReelComment(
 
 data class BankAccount(
     val accountId: String = "primary_wallet",
-    val accountNumber: String = "EL-4820-9914",
+    val accountNumber: String = "0710482914",
     val accountHolder: String = "Elijah Creator",
     val tierLabel: String = "Elijah Checking • Zero Fee",
     val balance: Double = 2450.0,

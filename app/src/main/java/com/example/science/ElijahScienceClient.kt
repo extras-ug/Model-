@@ -284,6 +284,97 @@ object ElijahScienceClient {
         return graph.copy(bonds = graph.bonds.filterNot { it.id == bondId })
     }
 
+    fun replaceAtomElementInGraph(
+        graph: MoleculeGraph,
+        atomId: String,
+        newElementSymbol: String
+    ): MoleculeGraph {
+        val valid = elementMap[newElementSymbol]?.symbol ?: "C"
+        return graph.copy(
+            atoms = graph.atoms.map { atom ->
+                if (atom.id == atomId) atom.copy(element = valid) else atom
+            }
+        )
+    }
+
+    fun bulkReplaceElementInGraph(
+        graph: MoleculeGraph,
+        fromElementSymbol: String,
+        toElementSymbol: String
+    ): Pair<MoleculeGraph, Int> {
+        val validFrom = elementMap[fromElementSymbol]?.symbol ?: fromElementSymbol
+        val validTo = elementMap[toElementSymbol]?.symbol ?: "N"
+        var replacedCount = 0
+        val nextAtoms = graph.atoms.map { atom ->
+            if (atom.element.equals(validFrom, ignoreCase = true)) {
+                replacedCount++
+                atom.copy(element = validTo)
+            } else {
+                atom
+            }
+        }
+        return graph.copy(atoms = nextAtoms) to replacedCount
+    }
+
+    fun removeAllElementInGraph(
+        graph: MoleculeGraph,
+        elementSymbol: String
+    ): Pair<MoleculeGraph, Int> {
+        val removeIds = graph.atoms
+            .filter { it.element.equals(elementSymbol, ignoreCase = true) }
+            .map { it.id }
+            .toSet()
+        if (removeIds.isEmpty()) return graph to 0
+        val next = graph.copy(
+            atoms = graph.atoms.filterNot { removeIds.contains(it.id) },
+            bonds = graph.bonds.filterNot { removeIds.contains(it.fromId) || removeIds.contains(it.toId) }
+        )
+        return next to removeIds.size
+    }
+
+    fun graftFunctionalGroupInGraph(
+        graph: MoleculeGraph,
+        anchorAtomId: String?,
+        groupKey: String
+    ): Pair<MoleculeGraph, String> {
+        val anchor = graph.atoms.firstOrNull { it.id == anchorAtomId }
+            ?: graph.atoms.lastOrNull()
+            ?: return when (groupKey.lowercase()) {
+                "oh" -> addAtomToGraph(graph, "O", 0.5f, 0.5f, null, 1).first to "Placed O atom"
+                "nh2" -> addAtomToGraph(graph, "N", 0.5f, 0.5f, null, 1).first to "Placed N atom"
+                else -> addAtomToGraph(graph, "C", 0.5f, 0.5f, null, 1).first to "Placed C atom"
+            }
+
+        return when (groupKey.lowercase()) {
+            "oh" -> {
+                val (withO, oId) = addAtomToGraph(graph, "O", anchor.x + 0.12f, anchor.y - 0.10f, anchor.id, 1)
+                val (withOH, _) = addAtomToGraph(withO, "H", anchor.x + 0.21f, anchor.y - 0.04f, oId, 1)
+                withOH to "Grafted Hydroxyl (-OH)"
+            }
+            "nh2" -> {
+                val (withN, _) = addAtomToGraph(graph, "N", anchor.x + 0.12f, anchor.y + 0.10f, anchor.id, 1)
+                withN to "Grafted Amine (-NH₂)"
+            }
+            "co" -> {
+                val (withCO, _) = addAtomToGraph(graph, "O", anchor.x, anchor.y - 0.15f, anchor.id, 2)
+                withCO to "Added Carbonyl (=O)"
+            }
+            "ch3" -> {
+                val (withC, _) = addAtomToGraph(graph, "C", anchor.x + 0.12f, anchor.y - 0.08f, anchor.id, 1)
+                withC to "Added Methyl (-CH₃)"
+            }
+            "f" -> {
+                val (withF, _) = addAtomToGraph(graph, "F", anchor.x + 0.11f, anchor.y + 0.11f, anchor.id, 1)
+                withF to "Added Fluoro (-F)"
+            }
+            "cl" -> {
+                val (withCl, _) = addAtomToGraph(graph, "Cl", anchor.x + 0.11f, anchor.y + 0.11f, anchor.id, 1)
+                withCl to "Added Chloro (-Cl)"
+            }
+            else -> graph to "No group matched"
+        }
+    }
+
     // --- Analysis & Server Calls ---
 
     suspend fun fetchServerPresets(serverBaseUrl: String): Pair<Boolean, List<MoleculeGraph>> =
@@ -433,11 +524,31 @@ object ElijahScienceClient {
                         actionSummary = "Formed C=O carbonyl double bond."
                     }
                 }
+                lower.contains("methyl") || lower.contains("ch3") -> {
+                    val anchor = nextMol.atoms.lastOrNull()
+                    if (anchor != null) {
+                        val (withC, _) = addAtomToGraph(nextMol, "C", anchor.x + 0.12f, anchor.y - 0.08f, anchor.id, 1)
+                        nextMol = withC
+                        actionSummary = "Attached methyl (-CH3) carbon group."
+                    }
+                }
+                else -> {
+                    val match = Regex("replace\\s+([a-z]{1,2})\\s+(?:with|->|to)\\s+([a-z]{1,2})", RegexOption.IGNORE_CASE).find(lower)
+                    if (match != null) {
+                        val fromSym = defaultElements.firstOrNull { it.symbol.equals(match.groupValues[1], true) }?.symbol
+                        val toSym = defaultElements.firstOrNull { it.symbol.equals(match.groupValues[2], true) }?.symbol
+                        if (fromSym != null && toSym != null) {
+                            val (replaced, count) = bulkReplaceElementInGraph(nextMol, fromSym, toSym)
+                            nextMol = replaced
+                            actionSummary = "Replaced $count $fromSym atom(s) with $toSym."
+                        }
+                    }
+                }
             }
 
             val analysis = analyzeLocally(nextMol)
             val explanation = when {
-                domain == ScienceDomain.PERIODIC || lower.contains("bio") || lower.contains("lipinski") -> {
+                lower.contains("bio") || lower.contains("lipinski") || lower.contains("drug") -> {
                     val pass = analysis.molarMass <= 500.0 && analysis.tpsaEstimate <= 140.0
                     "Lipinski & Bioavailability for ${nextMol.name} (${analysis.formula}): ${analysis.molarMass} g/mol, TPSA ${analysis.tpsaEstimate} Å², Membrane Rule: ${if (pass) "PASS" else "HIGH MW/PSA"}."
                 }
@@ -450,6 +561,41 @@ object ElijahScienceClient {
                 }
             }
             Triple(false, nextMol, analysis to (actionSummary.ifBlank { "Evaluated ${analysis.formula}" } to explanation))
+        }
+
+    suspend fun mutateViaServerIfAvailable(
+        molecule: MoleculeGraph,
+        params: JSONObject,
+        useServer: Boolean,
+        serverBaseUrl: String
+    ): Pair<Boolean, Pair<MoleculeGraph, Pair<MoleculeAnalysis, String>>>? =
+        withContext(Dispatchers.IO) {
+            if (!useServer) return@withContext null
+            runCatching {
+                val url = URL("${serverBaseUrl.trim().trimEnd('/')}/api/elijah/science/mutate")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 2000
+                    readTimeout = 3500
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                }
+                val payload = JSONObject().apply {
+                    put("molecule", moleculeToJson(molecule))
+                    put("params", params)
+                }
+                OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+                val code = conn.responseCode
+                val text = (if (code in 200..299) conn.inputStream else conn.errorStream).bufferedReader().use { it.readText() }
+                conn.disconnect()
+                val json = JSONObject(text)
+                require(json.optBoolean("ok", false))
+                val res = json.getJSONObject("result")
+                val nextMol = parseMoleculeJson(res.getJSONObject("molecule"))
+                val analysis = parseAnalysisJson(res.getJSONObject("analysis"), res.optString("molV2000", ""))
+                val summary = res.optString("actionSummary", "Updated")
+                true to (nextMol to (analysis to summary))
+            }.getOrNull()
         }
 
     suspend fun exportMolV2000File(context: Context, molecule: MoleculeGraph): Result<File> =

@@ -89,9 +89,10 @@ fun BankingSectionContent(
     selectedPersonTransactions: List<BankTransaction>,
     allTransactions: List<BankTransaction>,
     onSelectPerson: (String) -> Unit,
-    onAddPerson: (name: String, handle: String, initialBalance: Double) -> Unit,
+    onAddPerson: (name: String, handle: String, initialBalance: Double, customAccountId: String) -> Unit,
     onDepositToPerson: (personId: String, amount: Double, sourceLabel: String) -> Unit,
     onTransferBetweenPeople: (fromId: String, toId: String, amount: Double, note: String) -> Unit,
+    onTransferByAccountId: (fromId: String, recipientAccountId: String, recipientLabelIfNew: String, amount: Double, note: String) -> Unit,
     onQuickJumpSection: (ServiceSection) -> Unit
 ) {
     var showDepositDialog by remember { mutableStateOf(false) }
@@ -269,7 +270,7 @@ fun BankingSectionContent(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = person.accountNumber,
+                                text = "ID ${person.accountNumber}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MistGray
                             )
@@ -307,7 +308,7 @@ fun BankingSectionContent(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "${selectedPerson.handle} • ${selectedPerson.accountNumber}",
+                                    text = "${selectedPerson.handle} • Elijah ID: ${selectedPerson.accountNumber}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MistGray
                                 )
@@ -478,72 +479,106 @@ fun BankingSectionContent(
         )
     }
 
-    if (showTransferDialog && people.size >= 2) {
+    if (showTransferDialog && people.isNotEmpty()) {
         var fromId by remember {
             mutableStateOf(
                 transferPresetFromId ?: people.firstOrNull()?.id.orEmpty()
             )
         }
-        var toId by remember {
-            mutableStateOf(
-                transferPresetToId
-                    ?.takeIf { it != fromId }
-                    ?: people.firstOrNull { it.id != fromId }?.id.orEmpty()
-            )
+        val initialPresetRecipient = people.firstOrNull { it.id == transferPresetToId && it.id != fromId }
+        var recipientAccountIdInput by remember {
+            mutableStateOf(initialPresetRecipient?.accountNumber.orEmpty())
         }
+        var recipientLabelInput by remember { mutableStateOf("") }
         var amountInput by remember { mutableStateOf("50") }
         var noteInput by remember { mutableStateOf("") }
 
         val fromPerson = people.firstOrNull { it.id == fromId }
-        val toPerson = people.firstOrNull { it.id == toId }
+        val cleanRecipientId = recipientAccountIdInput.trim().replace(" ", "")
+        val matchedPerson = people.firstOrNull {
+            it.id != fromId && it.accountNumber.equals(cleanRecipientId, ignoreCase = true)
+        }
+        val isSendingToSelf = fromPerson != null && fromPerson.accountNumber.equals(cleanRecipientId, ignoreCase = true)
 
         AlertDialog(
             onDismissRequest = { showTransferDialog = false },
             containerColor = ObsidianSurface,
             titleContentColor = Color.White,
             textContentColor = Color.White,
-            title = { Text("Transfer Between People") },
+            title = { Text("Transfer by Elijah Account ID") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("From Person", style = MaterialTheme.typography.labelMedium, color = MistGray)
+                    Text("From Account", style = MaterialTheme.typography.labelMedium, color = MistGray)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(people, key = { "from_${it.id}" }) { person ->
                             FilterChip(
                                 selected = fromId == person.id,
-                                onClick = {
-                                    fromId = person.id
-                                    if (toId == fromId) {
-                                        toId = people.firstOrNull { it.id != fromId }?.id.orEmpty()
-                                    }
-                                },
+                                onClick = { fromId = person.id },
                                 label = { Text("${person.name} ($${"%.0f".format(person.balance)})") }
                             )
                         }
                     }
 
-                    Text("To Person", style = MaterialTheme.typography.labelMedium, color = MistGray)
+                    Text(
+                        text = "${fromPerson?.name ?: "Sender"} (ID ${fromPerson?.accountNumber ?: ""}) • Balance: $${"%,.2f".format(fromPerson?.balance ?: 0.0)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = NeonCyan
+                    )
+
+                    OutlinedTextField(
+                        value = recipientAccountIdInput,
+                        onValueChange = { recipientAccountIdInput = it.filter { ch -> ch.isLetterOrDigit() || ch == '-' || ch == '_' } },
+                        label = { Text("Recipient Account ID (e.g. 0732884216)") },
+                        placeholder = { Text("0732884216") },
+                        supportingText = {
+                            Text(
+                                text = when {
+                                    isSendingToSelf -> "Enter a recipient ID different from sender ID"
+                                    matchedPerson != null -> "Matched Wallet: ${matchedPerson.name} (${matchedPerson.handle})"
+                                    cleanRecipientId.isNotEmpty() -> "Elijah Ledger ID (standalone ID, not a telecom network)"
+                                    else -> "Enter Elijah Account ID such as 0732884216"
+                                },
+                                color = if (isSendingToSelf) PulseCoral else if (matchedPerson != null) SuccessMint else MistGray
+                            )
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("transfer_recipient_id_input")
+                    )
+
+                    if (cleanRecipientId.isNotEmpty() && matchedPerson == null && !isSendingToSelf) {
+                        OutlinedTextField(
+                            value = recipientLabelInput,
+                            onValueChange = { recipientLabelInput = it },
+                            label = { Text("Recipient Name (Optional)") },
+                            placeholder = { Text("Account Holder for ID $cleanRecipientId") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    Text("Quick-Fill Saved IDs", style = MaterialTheme.typography.labelSmall, color = MistGray)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(people.filter { it.id != fromId }, key = { "to_${it.id}" }) { person ->
                             FilterChip(
-                                selected = toId == person.id,
-                                onClick = { toId = person.id },
-                                label = { Text(person.name) }
+                                selected = cleanRecipientId.equals(person.accountNumber, ignoreCase = true),
+                                onClick = { recipientAccountIdInput = person.accountNumber },
+                                label = { Text("${person.name} • ${person.accountNumber}") }
                             )
                         }
                     }
 
-                    Text(
-                        text = "${fromPerson?.name ?: "Sender"} balance: $${"%,.2f".format(fromPerson?.balance ?: 0.0)}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = NeonCyan
-                    )
                     OutlinedTextField(
                         value = amountInput,
                         onValueChange = { amountInput = it },
                         label = { Text("Amount (USD)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("transfer_amount_input")
                     )
                     OutlinedTextField(
                         value = noteInput,
@@ -559,13 +594,21 @@ fun BankingSectionContent(
                 val senderBal = fromPerson?.balance ?: 0.0
                 Button(
                     onClick = {
-                        onTransferBetweenPeople(fromId, toId, parsed, noteInput)
+                        if (matchedPerson != null) {
+                            onTransferBetweenPeople(fromId, matchedPerson.id, parsed, noteInput)
+                        } else {
+                            onTransferByAccountId(fromId, cleanRecipientId, recipientLabelInput, parsed, noteInput)
+                        }
                         showTransferDialog = false
                     },
-                    enabled = fromId.isNotBlank() && toId.isNotBlank() && fromId != toId && parsed > 0.0 && parsed <= senderBal,
-                    colors = ButtonDefaults.buttonColors(containerColor = PulseCoral)
+                    enabled = fromId.isNotBlank() && cleanRecipientId.isNotEmpty() && !isSendingToSelf && parsed > 0.0 && parsed <= senderBal,
+                    colors = ButtonDefaults.buttonColors(containerColor = PulseCoral),
+                    modifier = Modifier.testTag("confirm_id_transfer_button")
                 ) {
-                    Text("Transfer to ${toPerson?.name ?: ""}")
+                    Text(
+                        if (matchedPerson != null) "Send to ${matchedPerson.name}"
+                        else "Send to ID ${cleanRecipientId.ifBlank { "..." }}"
+                    )
                 }
             },
             dismissButton = {
@@ -579,6 +622,7 @@ fun BankingSectionContent(
     if (showAddPersonDialog) {
         var nameInput by remember { mutableStateOf("") }
         var handleInput by remember { mutableStateOf("") }
+        var customIdInput by remember { mutableStateOf("") }
         var startBalanceInput by remember { mutableStateOf("500") }
         AlertDialog(
             onDismissRequest = { showAddPersonDialog = false },
@@ -592,6 +636,15 @@ fun BankingSectionContent(
                         value = nameInput,
                         onValueChange = { nameInput = it },
                         label = { Text("Full Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = customIdInput,
+                        onValueChange = { customIdInput = it.filter { ch -> ch.isLetterOrDigit() || ch == '-' || ch == '_' } },
+                        label = { Text("Elijah Account ID (Optional, e.g. 0732884216)") },
+                        placeholder = { Text("0732884216") },
+                        supportingText = { Text("Account ID only — independent of telecom/mobile networks", color = MistGray) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -616,7 +669,7 @@ fun BankingSectionContent(
                 val opening = startBalanceInput.toDoubleOrNull() ?: 0.0
                 Button(
                     onClick = {
-                        onAddPerson(nameInput, handleInput, opening)
+                        onAddPerson(nameInput, handleInput, opening, customIdInput)
                         showAddPersonDialog = false
                     },
                     enabled = nameInput.isNotBlank() && opening >= 0.0,

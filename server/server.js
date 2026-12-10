@@ -7,7 +7,8 @@ const {
   MOLECULE_PRESETS,
   analyzeMolecule,
   buildMolV2000,
-  runAiScienceAssistant
+  runAiScienceAssistant,
+  applyEditableFunction
 } = require('./elijahScienceAiLogic');
 
 const PORT = Number(process.env.PORT || 8787);
@@ -138,6 +139,19 @@ const server = http.createServer((req, res) => {
           molecule: parsed.molecule || null,
           domain: parsed.domain || 'Chemistry'
         });
+        sendJson(res, 200, { ok: true, result });
+      } catch (e) {
+        sendJson(res, 400, { ok: false, error: e.message });
+      }
+    });
+    return;
+  }
+
+  if (req.method === 'POST' && req.url === '/api/elijah/science/mutate') {
+    readJsonBody(req, (err, parsed) => {
+      if (err) return sendJson(res, 400, { ok: false, error: err.message });
+      try {
+        const result = applyEditableFunction(parsed.molecule || {}, parsed.params || parsed);
         sendJson(res, 200, { ok: true, result });
       } catch (e) {
         sendJson(res, 400, { ok: false, error: e.message });

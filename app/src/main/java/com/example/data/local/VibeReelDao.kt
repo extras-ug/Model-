@@ -175,6 +175,9 @@ interface VibeReelDao {
     @Query("SELECT * FROM person_accounts WHERE id = :personId LIMIT 1")
     suspend fun getPerson(personId: String): PersonAccountEntity?
 
+    @Query("SELECT * FROM person_accounts WHERE LOWER(accountNumber) = LOWER(:accountId) OR id = :accountId LIMIT 1")
+    suspend fun findPersonByAccountId(accountId: String): PersonAccountEntity?
+
     @Query("SELECT COUNT(*) FROM person_accounts")
     suspend fun countPeople(): Int
 
