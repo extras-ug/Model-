@@ -45,12 +45,13 @@ data class ReelComment(
 )
 
 data class BankAccount(
-    val accountId: String = "primary_wallet",
-    val accountNumber: String = "0710482914",
+    val accountId: String = "",
+    val accountNumber: String = "",
     val accountHolder: String = "Elijah Creator",
     val tierLabel: String = "Elijah Checking • Zero Fee",
-    val balance: Double = 2450.0,
+    val balance: Double = 0.0,
     val currency: String = "USD",
+    val isTreasury: Boolean = false,
     val cardFrozen: Boolean = false,
     val virtualCardLast4: String = "8419",
     val monthlySpendLimit: Double = 5000.0,
@@ -59,17 +60,23 @@ data class BankAccount(
 
 data class PersonAccount(
     val id: String = "",
+    val ownerUid: String = "",
     val name: String = "",
     val handle: String = "",
     val accountNumber: String = "",
     val balance: Double = 0.0,
     val accentColorHex: String = "#00F0FF",
     val isOwner: Boolean = false,
+    val isTreasury: Boolean = false,
+    val cardFrozen: Boolean = false,
+    val virtualCardLast4: String = "8419",
+    val monthlySpendLimit: Double = 5000.0,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L
 )
 
 enum class TransactionCategory {
+    DISBURSEMENT,
     DEPOSIT,
     TRANSFER,
     SAVINGS,
@@ -81,15 +88,30 @@ enum class TransactionCategory {
 
 data class BankTransaction(
     val id: String = "",
-    val personId: String = "person_owner",
+    val personId: String = "",
     val counterpartyId: String = "",
     val counterpartyName: String = "",
+    val fromAccountId: String = "",
+    val toAccountId: String = "",
+    val fromAccountNumber: String = "",
+    val toAccountNumber: String = "",
+    val fromName: String = "",
+    val toName: String = "",
+    val participantUids: List<String> = emptyList(),
     val title: String = "",
     val subtitle: String = "",
     val category: TransactionCategory = TransactionCategory.TRANSFER,
     val amount: Double = 0.0,
     val isCredit: Boolean = false,
     val createdAt: Long = 0L
+)
+
+data class StudioCatalogConfig(
+    val psPresets: List<String> = com.example.studio.CreativeStudioCatalog.psPresets,
+    val premiereAspectRatios: List<String> = com.example.studio.CreativeStudioCatalog.premiereAspectRatios,
+    val premiereLuts: List<String> = com.example.studio.CreativeStudioCatalog.premiereLuts,
+    val auditionEqPresets: List<String> = com.example.studio.CreativeStudioCatalog.auditionEqPresets,
+    val defaultArchitectureRooms: List<com.example.studio.ArchitectureRoom> = com.example.studio.CreativeStudioCatalog.defaultArchitectureRooms
 )
 
 data class SavingsVault(

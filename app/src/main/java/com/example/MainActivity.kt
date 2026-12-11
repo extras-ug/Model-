@@ -216,6 +216,10 @@ fun ElijahMainShell(
     val savedArchitectureProject by viewModel.savedArchitectureProject.collectAsStateWithLifecycle()
     val savedMolecules by viewModel.savedMolecules.collectAsStateWithLifecycle()
     val techProjects by viewModel.techProjects.collectAsStateWithLifecycle()
+    val sounds by viewModel.sounds.collectAsStateWithLifecycle()
+    val libraryClips by viewModel.libraryClips.collectAsStateWithLifecycle()
+    val trendingHashtags by viewModel.trendingHashtags.collectAsStateWithLifecycle()
+    val studioCatalog by viewModel.studioCatalog.collectAsStateWithLifecycle()
     val activeCommentReelId by viewModel.activeCommentReelId.collectAsStateWithLifecycle()
     val activeCommentsState by viewModel.activeCommentsState.collectAsStateWithLifecycle()
     val showDiscoverOverlay by viewModel.showDiscoverOverlay.collectAsStateWithLifecycle()
@@ -349,6 +353,8 @@ fun ElijahMainShell(
                             initialTool = activeStudioTool ?: StudioToolId.PDF,
                             exports = studioExports,
                             savedArchitectureProject = savedArchitectureProject,
+                            libraryClips = libraryClips,
+                            studioCatalog = studioCatalog,
                             onBack = { activeStudioTool = null },
                             onNotify = { msg -> localToastMessage = msg },
                             onSaveExport = viewModel::saveStudioExport,
@@ -393,6 +399,8 @@ fun ElijahMainShell(
                                 reelsState = publicReelsState,
                                 searchQuery = searchQuery,
                                 selectedHashtag = selectedHashtag,
+                                trendingHashtags = trendingHashtags,
+                                sounds = sounds,
                                 onSearchQueryChange = viewModel::setSearchQuery,
                                 onSelectHashtag = viewModel::selectHashtag,
                                 onSelectReel = { reel -> overlayReelId = reel.id },
@@ -496,8 +504,8 @@ fun ElijahMainShell(
                                 onSelectSection = viewModel::selectServiceSection,
                                 onSelectPerson = viewModel::selectLedgerPerson,
                                 onOpenActivity = { showActivityOverlay = true },
-                                onAddPerson = viewModel::addPerson,
-                                onDepositToPerson = viewModel::depositToPerson,
+                                onUpdateMyAccountId = viewModel::updateMyAccountId,
+                                onRequestTreasuryDisbursement = viewModel::requestTreasuryDisbursement,
                                 onTransferBetweenPeople = viewModel::transferBetweenPeople,
                                 onTransferByAccountId = viewModel::transferByAccountId,
                                 onCreateSavingsVault = viewModel::createSavingsVault,
@@ -558,6 +566,9 @@ fun ElijahMainShell(
             CreateReelScreen(
                 initialSoundTitle = preselectedCreateSound,
                 initialVideoUri = preselectedCreateVideoUri,
+                libraryClips = libraryClips,
+                sounds = sounds,
+                hashtags = trendingHashtags.filter { it != "All" },
                 isPublishing = isPublishing,
                 onClose = {
                     preselectedCreateVideoUri = null

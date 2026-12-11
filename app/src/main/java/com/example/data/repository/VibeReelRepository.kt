@@ -7,20 +7,26 @@ import com.example.R
 import com.example.data.model.AdCampaign
 import com.example.data.model.BankAccount
 import com.example.data.model.BankTransaction
+import com.example.data.model.LibraryVideoClip
 import com.example.data.model.LoanRecord
 import com.example.data.model.PersonAccount
 import com.example.data.model.Reel
 import com.example.data.model.ReelComment
 import com.example.data.model.SavedMoleculeRecord
 import com.example.data.model.SavingsVault
+import com.example.data.model.SoundTrack
+import com.example.data.model.StudioCatalogConfig
 import com.example.data.model.TechProjectRecord
 import com.example.data.model.TechProjectType
 import com.example.data.model.TransactionCategory
 import com.example.data.model.UserProfile
 import com.example.data.model.VibeReelCatalog
+import com.example.science.ChemElementSpec
+import com.example.science.ElijahScienceClient
 import com.example.science.MoleculeAnalysis
 import com.example.science.MoleculeGraph
 import com.example.studio.ArchitectureRoom
+import com.example.studio.CreativeStudioCatalog
 import com.example.studio.StudioExportRecord
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -36,6 +42,7 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
+import kotlin.math.abs
 import kotlin.math.roundToLong
 
 class VibeReelRepository(
@@ -56,9 +63,14 @@ class VibeReelRepository(
 
     private fun userDoc() = firestoreDb().collection("users").document(requireUid())
     private fun reelsCol() = firestoreDb().collection("reels")
-    private fun bankAccountRef() = userDoc().collection("bank_accounts").document(PRIMARY_BANK_ACCOUNT_ID)
-    private fun peopleCol() = userDoc().collection("people")
-    private fun transactionsCol() = userDoc().collection("transactions")
+
+    // Authoritative platform-wide wallets & single Treasury disburser + shared ledger
+    private fun walletAccountsCol() = firestoreDb().collection("wallet_accounts")
+    private fun treasuryRef() = walletAccountsCol().document(TREASURY_ACCOUNT_ID)
+    private fun myWalletRef() = walletAccountsCol().document(requireUid())
+    private fun ledgerTxCol() = firestoreDb().collection("ledger_transactions")
+
+    // Per-user subcollections
     private fun vaultsCol() = userDoc().collection("savings_vaults")
     private fun loansCol() = userDoc().collection("loans")
     private fun adsCol() = userDoc().collection("ad_campaigns")
@@ -66,6 +78,14 @@ class VibeReelRepository(
     private fun archRef() = userDoc().collection("architecture_projects").document(DEFAULT_ARCH_PROJECT_ID)
     private fun moleculesCol() = userDoc().collection("molecules")
     private fun techProjectsCol() = userDoc().collection("tech_projects")
+
+    // Database-backed catalogs
+    private fun soundsCol() = firestoreDb().collection("app_sounds")
+    private fun libraryClipsCol() = firestoreDb().collection("app_library_clips")
+    private fun hashtagsCol() = firestoreDb().collection("app_hashtags")
+    private fun scienceElementsCol() = firestoreDb().collection("science_elements")
+    private fun sciencePresetsCol() = firestoreDb().collection("science_presets")
+    private fun studioPresetsCol() = firestoreDb().collection("studio_presets")
 
     private fun requireUid(): String {
         val current = Firebase.auth.currentUser?.uid ?: userId
@@ -164,53 +184,70 @@ class VibeReelRepository(
     }
 
     fun observeBankAccount(): Flow<BankAccount?> =
-        guestStore?.observeBankAccount() ?: bankAccountRef()
+        guestStore?.observeBankAccount() ?: myWalletRef()
             .snapshots()
-            .map { FirestoreMapper.toBankAccount(it) }
+            .map { FirestoreMapper.toBankAccountFromWallet(it) }
             .catch { error ->
                 if (error is CancellationException) throw error
-                handleFirestoreError(error as Exception, OperationType.GET, "users/$userId/bank_accounts/$PRIMARY_BANK_ACCOUNT_ID")
+                handleFirestoreError(error as Exception, OperationType.GET, "wallet_accounts/$userId")
             }
 
     fun observePeople(): Flow<List<PersonAccount>> =
-        guestStore?.observePeople() ?: peopleCol()
+        guestStore?.observePeople() ?: walletAccountsCol()
             .snapshots()
             .map { snap ->
+                val uid = Firebase.auth.currentUser?.uid ?: userId
                 snap.documents
-                    .mapNotNull { FirestoreMapper.toPersonAccount(it) }
-                    .sortedWith(compareByDescending<PersonAccount> { it.isOwner }.thenBy { it.createdAt })
+                    .mapNotNull { FirestoreMapper.toWalletPersonAccount(it, uid) }
+                    .sortedWith(
+                        compareByDescending<PersonAccount> { it.isTreasury }
+                            .thenByDescending { it.isOwner }
+                            .thenBy { it.createdAt }
+                    )
             }
             .catch { error ->
                 if (error is CancellationException) throw error
-                handleFirestoreError(error as Exception, OperationType.LIST, "users/$userId/people")
+                handleFirestoreError(error as Exception, OperationType.LIST, "wallet_accounts")
             }
 
-    fun observeTransactions(): Flow<List<BankTransaction>> =
-        guestStore?.observeTransactions() ?: transactionsCol()
+    fun observeTransactions(): Flow<List<BankTransaction>> {
+        guestStore?.let { return it.observeTransactions() }
+        val uid = Firebase.auth.currentUser?.uid ?: userId
+        return ledgerTxCol()
+            .whereArrayContains("participantUids", uid)
             .snapshots()
             .map { snap ->
                 snap.documents
-                    .mapNotNull { FirestoreMapper.toBankTransaction(it) }
+                    .mapNotNull { FirestoreMapper.toLedgerTransaction(it, uid) }
                     .sortedByDescending { it.createdAt }
             }
             .catch { error ->
                 if (error is CancellationException) throw error
-                handleFirestoreError(error as Exception, OperationType.LIST, "users/$userId/transactions")
+                handleFirestoreError(error as Exception, OperationType.LIST, "ledger_transactions?uid=$uid")
             }
+    }
 
-    fun observeTransactionsForPerson(personId: String): Flow<List<BankTransaction>> =
-        guestStore?.observeTransactionsForPerson(personId) ?: transactionsCol()
-            .whereEqualTo("personId", personId)
+    fun observeTransactionsForPerson(accountId: String): Flow<List<BankTransaction>> {
+        guestStore?.let { return it.observeTransactionsForPerson(accountId) }
+        val uid = Firebase.auth.currentUser?.uid ?: userId
+        return ledgerTxCol()
+            .whereArrayContains("participantUids", uid)
             .snapshots()
             .map { snap ->
                 snap.documents
-                    .mapNotNull { FirestoreMapper.toBankTransaction(it) }
+                    .mapNotNull { FirestoreMapper.toLedgerTransaction(it, accountId) }
+                    .filter {
+                        it.fromAccountId == accountId ||
+                            it.toAccountId == accountId ||
+                            (accountId == uid && (it.fromAccountId.startsWith("vault_") || it.toAccountId.startsWith("vault_")))
+                    }
                     .sortedByDescending { it.createdAt }
             }
             .catch { error ->
                 if (error is CancellationException) throw error
-                handleFirestoreError(error as Exception, OperationType.LIST, "users/$userId/transactions?personId=$personId")
+                handleFirestoreError(error as Exception, OperationType.LIST, "ledger_transactions?accountId=$accountId")
             }
+    }
 
     fun observeSavingsVaults(): Flow<List<SavingsVault>> =
         guestStore?.observeSavingsVaults() ?: vaultsCol()
@@ -299,6 +336,100 @@ class VibeReelRepository(
                 handleFirestoreError(error as Exception, OperationType.LIST, "users/$userId/tech_projects")
             }
 
+    // --- Catalog Real-Time Observers ---
+
+    fun observeSounds(): Flow<List<SoundTrack>> =
+        guestStore?.observeSounds() ?: soundsCol()
+            .snapshots()
+            .map { snap ->
+                snap.documents
+                    .mapNotNull { FirestoreMapper.toSoundTrack(it) }
+                    .sortedBy { it.first }
+                    .map { it.second }
+                    .ifEmpty { VibeReelCatalog.sounds }
+            }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                Log.w(TAG, "observeSounds fallback", error)
+                emit(VibeReelCatalog.sounds)
+            }
+
+    fun observeLibraryClips(): Flow<List<LibraryVideoClip>> =
+        guestStore?.observeLibraryClips() ?: libraryClipsCol()
+            .snapshots()
+            .map { snap ->
+                snap.documents
+                    .mapNotNull { FirestoreMapper.toLibraryVideoClip(it) }
+                    .sortedBy { it.first }
+                    .map { it.second }
+                    .ifEmpty { VibeReelCatalog.libraryVideoClips }
+            }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                Log.w(TAG, "observeLibraryClips fallback", error)
+                emit(VibeReelCatalog.libraryVideoClips)
+            }
+
+    fun observeTrendingHashtags(): Flow<List<String>> =
+        guestStore?.observeTrendingHashtags() ?: hashtagsCol()
+            .snapshots()
+            .map { snap ->
+                snap.documents
+                    .mapNotNull { FirestoreMapper.toHashtag(it) }
+                    .sortedBy { it.first }
+                    .map { it.second }
+                    .ifEmpty { VibeReelCatalog.trendingHashtags }
+            }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                Log.w(TAG, "observeTrendingHashtags fallback", error)
+                emit(VibeReelCatalog.trendingHashtags)
+            }
+
+    fun observeScienceElements(): Flow<List<ChemElementSpec>> =
+        guestStore?.observeScienceElements() ?: scienceElementsCol()
+            .snapshots()
+            .map { snap ->
+                snap.documents
+                    .mapNotNull { FirestoreMapper.toChemElement(it) }
+                    .sortedBy { it.first }
+                    .map { it.second }
+                    .ifEmpty { ElijahScienceClient.defaultElements }
+            }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                Log.w(TAG, "observeScienceElements fallback", error)
+                emit(ElijahScienceClient.defaultElements)
+            }
+
+    fun observeSciencePresets(): Flow<List<MoleculeGraph>> =
+        guestStore?.observeSciencePresets() ?: sciencePresetsCol()
+            .snapshots()
+            .map { snap ->
+                snap.documents
+                    .mapNotNull { FirestoreMapper.toMoleculePreset(it) }
+                    .sortedBy { it.first }
+                    .map { it.second }
+                    .ifEmpty { ElijahScienceClient.defaultPresets }
+            }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                Log.w(TAG, "observeSciencePresets fallback", error)
+                emit(ElijahScienceClient.defaultPresets)
+            }
+
+    fun observeStudioPresets(): Flow<StudioCatalogConfig> =
+        guestStore?.observeStudioPresets() ?: studioPresetsCol().document("default")
+            .snapshots()
+            .map { doc ->
+                FirestoreMapper.toStudioCatalogConfig(doc) ?: StudioCatalogConfig()
+            }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                Log.w(TAG, "observeStudioPresets fallback", error)
+                emit(StudioCatalogConfig())
+            }
+
     // --- Seeding & Initialization ---
 
     suspend fun ensureInitialData(
@@ -330,124 +461,104 @@ class VibeReelRepository(
                 userDoc().set(profileMap).await()
             }
 
-            // 2. Seed starter public reels if /reels currently has none
-            val publicSnap = reelsCol().whereEqualTo("visibility", "public").limit(1).get().await()
-            if (publicSnap.isEmpty) {
-                seedStarterReels(uid)
-            }
-
-            // 3. Seed user's primary checking bank account
-            val bankSnap = bankAccountRef().get().await()
-            if (!bankSnap.exists()) {
-                val acctNum = "0710${uid.hashCode().let { kotlin.math.abs(it) % 900000 + 100000 }}"
-                bankAccountRef().set(
+            // 2. Ensure single authoritative platform Treasury account exists ($1,000,000.00 reserve)
+            val treasurySnap = treasuryRef().get().await()
+            if (!treasurySnap.exists()) {
+                treasuryRef().set(
                     mapOf(
-                        "userId" to uid,
-                        "accountNumber" to acctNum.take(24),
-                        "accountHolder" to cleanName.take(60),
-                        "tierLabel" to "Elijah Checking • Zero Fee",
-                        "balance" to 2450.0,
+                        "ownerUid" to TREASURY_UID,
+                        "accountNumber" to TREASURY_ACCOUNT_NUMBER,
+                        "name" to "Elijah Central Treasury",
+                        "handle" to "@elijah_treasury",
+                        "tierLabel" to "Platform Disburser Reserve",
+                        "balance" to TREASURY_INITIAL_RESERVE,
                         "currency" to "USD",
+                        "isTreasury" to true,
                         "cardFrozen" to false,
-                        "virtualCardLast4" to "8419",
-                        "monthlySpendLimit" to 5000.0,
+                        "virtualCardLast4" to "0001",
+                        "monthlySpendLimit" to 25000.0,
+                        "accentColorHex" to "#F59E0B",
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
             }
 
-            // 4. Seed user's people ledgers (including Elijah ID 0732884216) + opening transactions
-            val peopleSnap = peopleCol().limit(1).get().await()
-            if (peopleSnap.isEmpty) {
-                val batch = firestoreDb().batch()
-                val ownerAccountNum = bankAccountRef().get().await().getString("accountNumber") ?: "0710482914"
-                val seededPeople = listOf(
-                    Triple(OWNER_PERSON_ID, cleanName.take(48), defaultHandle) to Triple(ownerAccountNum, 2450.0, "#FF2D55"),
-                    Triple("person_maya", "Maya Lin", "@maya_design") to Triple("0732884216", 920.0, "#00F0FF"),
-                    Triple("person_kairo", "Kairo Vance", "@kairo_lens") to Triple("0741902834", 1380.0, "#8B5CF6"),
-                    Triple("person_jordan", "Jordan Blake", "@jordan_arch") to Triple("0758204190", 640.0, "#38BDF8"),
-                    Triple("person_samira", "Samira Patel", "@samira_beats") to Triple("0764193025", 1150.0, "#10B981")
-                )
-                seededPeople.forEach { (identity, meta) ->
-                    val (pid, pname, phandle) = identity
-                    val (acct, bal, hex) = meta
-                    batch.set(
-                        peopleCol().document(pid),
-                        mapOf(
-                            "userId" to uid,
-                            "name" to pname,
-                            "handle" to phandle,
-                            "accountNumber" to acct,
-                            "balance" to bal,
-                            "accentColorHex" to hex,
-                            "isOwner" to (pid == OWNER_PERSON_ID),
-                            "createdAt" to FieldValue.serverTimestamp(),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
-                val openingTxs = listOf(
-                    listOf("tx_welcome_owner", OWNER_PERSON_ID, "bank_treasury", "Elijah Bank", "Elijah Checking Opening", "Zero-fee checking credit", TransactionCategory.DEPOSIT.name, 2000.0, true),
-                    listOf("tx_creator_payout_owner", OWNER_PERSON_ID, "creator_fund", "Elijah Creator Fund", "Reel Engagement Royalty", "Creator Fund payout", TransactionCategory.REWARD.name, 450.0, true),
-                    listOf("tx_maya_seed", "person_maya", "bank_treasury", "Elijah Bank", "Studio Retainer Deposit", "Graphic & CAD branding work", TransactionCategory.DEPOSIT.name, 920.0, true),
-                    listOf("tx_kairo_seed", "person_kairo", "bank_treasury", "Elijah Bank", "Camera Rental Settlement", "Night shoot package", TransactionCategory.DEPOSIT.name, 1380.0, true),
-                    listOf("tx_jordan_seed", "person_jordan", "bank_treasury", "Elijah Bank", "Architecture CAD Retainer", "Floor plan & BIM fee", TransactionCategory.DEPOSIT.name, 640.0, true),
-                    listOf("tx_samira_seed", "person_samira", "bank_treasury", "Elijah Bank", "Audio Stem Licensing", "Royalty payout", TransactionCategory.DEPOSIT.name, 1150.0, true)
-                )
-                openingTxs.forEach { row ->
-                    batch.set(
-                        transactionsCol().document(row[0] as String),
-                        mapOf(
-                            "userId" to uid,
-                            "personId" to row[1],
-                            "counterpartyId" to row[2],
-                            "counterpartyName" to row[3],
-                            "title" to row[4],
-                            "subtitle" to row[5],
-                            "category" to row[6],
-                            "amount" to row[7],
-                            "isCredit" to row[8],
-                            "createdAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
-                batch.commit().await()
-            }
-
-            // 5. Seed starter savings vaults
-            if (vaultsCol().limit(1).get().await().isEmpty) {
-                val batch = firestoreDb().batch()
-                batch.set(
-                    vaultsCol().document("vault_studio_gear"),
+            // 3. Ensure user's wallet starts strictly at $0.00, then disburse real $100.00 grant from Treasury once
+            val myWalletSnap = myWalletRef().get().await()
+            val walletWasAbsent = !myWalletSnap.exists()
+            if (walletWasAbsent) {
+                val acctNum = "0710${abs(uid.hashCode()) % 900000 + 100000}".take(24)
+                val last4 = acctNum.takeLast(4).padStart(4, '0')
+                myWalletRef().set(
                     mapOf(
-                        "userId" to uid,
-                        "name" to "Studio Camera & Audio",
-                        "targetAmount" to 1500.0,
-                        "savedAmount" to 640.0,
-                        "apyPercent" to 6.5,
-                        "accentColorHex" to "#00F0FF",
+                        "ownerUid" to uid,
+                        "accountNumber" to acctNum,
+                        "name" to cleanName.take(60),
+                        "handle" to defaultHandle,
+                        "tierLabel" to "Elijah Checking • Real Wallet",
+                        "balance" to 0.0,
+                        "currency" to "USD",
+                        "isTreasury" to false,
+                        "cardFrozen" to false,
+                        "virtualCardLast4" to last4,
+                        "monthlySpendLimit" to 5000.0,
+                        "accentColorHex" to "#FF2D55",
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
-                )
-                batch.set(
-                    vaultsCol().document("vault_emergency"),
-                    mapOf(
-                        "userId" to uid,
-                        "name" to "Emergency Reserve",
-                        "targetAmount" to 3000.0,
-                        "savedAmount" to 1120.0,
-                        "apyPercent" to 7.2,
-                        "accentColorHex" to "#10B981",
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-                batch.commit().await()
+                ).await()
             }
 
-            // 6. Seed starter active ad campaigns (drives 10-reel feed ad breaks)
+            // Check ledger via query (never tx.get on missing ledger_transactions doc) to ensure one-time $100 grant
+            val currentBal = (myWalletSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+            if (walletWasAbsent || (currentBal == 0.0 && ledgerTxCol().whereArrayContains("participantUids", uid).limit(1).get().await().isEmpty)) {
+                val welcomeGrant = WELCOME_GRANT_USD
+                val welcomeTxId = "welcome_$uid"
+                firestoreDb().runTransaction { tx ->
+                    val tSnap = tx.get(treasuryRef())
+                    val uSnap = tx.get(myWalletRef())
+                    require(tSnap.exists() && uSnap.exists()) { "Wallets unavailable" }
+                    val tBal = (tSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                    val uBal = (uSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                    if (tBal >= welcomeGrant && uBal == 0.0) {
+                        val uAcct = uSnap.getString("accountNumber") ?: "0710000000"
+                        val uName = uSnap.getString("name") ?: cleanName
+                        val tAcct = tSnap.getString("accountNumber") ?: TREASURY_ACCOUNT_NUMBER
+                        val tName = tSnap.getString("name") ?: "Elijah Central Treasury"
+                        tx.update(treasuryRef(), mapOf("balance" to roundCents(tBal - welcomeGrant), "updatedAt" to FieldValue.serverTimestamp()))
+                        tx.update(myWalletRef(), mapOf("balance" to roundCents(uBal + welcomeGrant), "updatedAt" to FieldValue.serverTimestamp()))
+                        tx.set(
+                            ledgerTxCol().document(welcomeTxId),
+                            mapOf(
+                                "fromAccountId" to TREASURY_ACCOUNT_ID,
+                                "toAccountId" to uid,
+                                "fromAccountNumber" to tAcct,
+                                "toAccountNumber" to uAcct,
+                                "fromName" to tName.take(80),
+                                "toName" to uName.take(80),
+                                "participantUids" to listOf(uid, TREASURY_UID),
+                                "title" to "Treasury Welcome Disbursement",
+                                "subtitle" to "Funded from Elijah Central Treasury (ID $tAcct)".take(160),
+                                "category" to TransactionCategory.DISBURSEMENT.name,
+                                "amount" to welcomeGrant,
+                                "createdAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    }
+                }.await()
+            }
+
+            // 4. Seed catalog collections if empty (every catalog comes from Firestore)
+            seedCatalogsIfEmpty()
+
+            // 5. Seed starter public reels if /reels currently has none
+            val publicSnap = reelsCol().whereEqualTo("visibility", "public").limit(1).get().await()
+            if (publicSnap.isEmpty) {
+                seedStarterReels(uid)
+            }
+
+            // 6. Seed starter active ad campaigns (does not print wallet money)
             if (adsCol().limit(1).get().await().isEmpty) {
                 val batch = firestoreDb().batch()
                 batch.set(
@@ -493,6 +604,123 @@ class VibeReelRepository(
         } catch (e: Exception) {
             Log.e(TAG, "ensureInitialData failed", e)
             Result.failure(e)
+        }
+    }
+
+    private suspend fun seedCatalogsIfEmpty() {
+        if (soundsCol().limit(1).get().await().isEmpty) {
+            val batch = firestoreDb().batch()
+            VibeReelCatalog.sounds.forEachIndexed { idx, s ->
+                batch.set(
+                    soundsCol().document("sound_$idx"),
+                    mapOf(
+                        "title" to s.title,
+                        "artist" to s.artist,
+                        "bpm" to s.bpm,
+                        "accentHex" to s.accentHex,
+                        "order" to idx
+                    )
+                )
+            }
+            batch.commit().await()
+        }
+
+        if (libraryClipsCol().limit(1).get().await().isEmpty) {
+            val batch = firestoreDb().batch()
+            VibeReelCatalog.libraryVideoClips.forEachIndexed { idx, c ->
+                val safeId = c.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+                batch.set(
+                    libraryClipsCol().document(safeId),
+                    mapOf(
+                        "label" to c.label,
+                        "videoUrl" to c.videoUrl,
+                        "defaultSound" to c.defaultSound,
+                        "defaultCaption" to c.defaultCaption,
+                        "defaultHashtags" to c.defaultHashtags,
+                        "accentHex" to c.accentHex,
+                        "order" to idx
+                    )
+                )
+            }
+            batch.commit().await()
+        }
+
+        if (hashtagsCol().limit(1).get().await().isEmpty) {
+            val batch = firestoreDb().batch()
+            VibeReelCatalog.trendingHashtags.forEachIndexed { idx, tag ->
+                batch.set(
+                    hashtagsCol().document("tag_$idx"),
+                    mapOf("tag" to tag, "order" to idx)
+                )
+            }
+            batch.commit().await()
+        }
+
+        if (scienceElementsCol().limit(1).get().await().isEmpty) {
+            val batch = firestoreDb().batch()
+            ElijahScienceClient.defaultElements.forEachIndexed { idx, el ->
+                batch.set(
+                    scienceElementsCol().document(el.symbol),
+                    mapOf(
+                        "symbol" to el.symbol,
+                        "name" to el.name,
+                        "atomicNumber" to el.atomicNumber,
+                        "atomicMass" to el.atomicMass,
+                        "maxValence" to el.maxValence,
+                        "electronegativity" to el.electronegativity,
+                        "colorHex" to el.colorHex,
+                        "category" to el.category,
+                        "order" to idx
+                    )
+                )
+            }
+            batch.commit().await()
+        }
+
+        if (sciencePresetsCol().limit(1).get().await().isEmpty) {
+            val batch = firestoreDb().batch()
+            ElijahScienceClient.defaultPresets.forEachIndexed { idx, mol ->
+                val safeId = mol.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+                batch.set(
+                    sciencePresetsCol().document(safeId),
+                    mapOf(
+                        "name" to mol.name,
+                        "iupac" to mol.iupac,
+                        "description" to mol.description,
+                        "atoms" to mol.atoms.map { a ->
+                            mapOf("id" to a.id, "element" to a.element, "x" to a.x.toDouble(), "y" to a.y.toDouble())
+                        },
+                        "bonds" to mol.bonds.map { b ->
+                            mapOf("id" to b.id, "fromId" to b.fromId, "toId" to b.toId, "order" to b.order)
+                        },
+                        "order" to idx
+                    )
+                )
+            }
+            batch.commit().await()
+        }
+
+        val studioDoc = studioPresetsCol().document("default").get().await()
+        if (!studioDoc.exists()) {
+            studioPresetsCol().document("default").set(
+                mapOf(
+                    "psPresets" to CreativeStudioCatalog.psPresets,
+                    "premiereAspectRatios" to CreativeStudioCatalog.premiereAspectRatios,
+                    "premiereLuts" to CreativeStudioCatalog.premiereLuts,
+                    "auditionEqPresets" to CreativeStudioCatalog.auditionEqPresets,
+                    "defaultArchitectureRooms" to CreativeStudioCatalog.defaultArchitectureRooms.map { r ->
+                        mapOf(
+                            "id" to r.id,
+                            "name" to r.name,
+                            "widthMeters" to r.widthMeters.toDouble(),
+                            "lengthMeters" to r.lengthMeters.toDouble(),
+                            "doors" to r.doors,
+                            "windows" to r.windows,
+                            "accentHex" to r.accentHex
+                        )
+                    }
+                )
+            ).await()
         }
     }
 
@@ -586,6 +814,15 @@ class VibeReelRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            runCatching {
+                myWalletRef().update(
+                    mapOf(
+                        "name" to cleanName,
+                        "handle" to formattedHandle,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -914,83 +1151,27 @@ class VibeReelRepository(
         }
     }
 
-    // --- Banking, People IDs (e.g. 0732884216) & Per-Person Transaction Ledgers ---
+    // --- Real Treasury & Cross-User P2P Economy ---
 
-    suspend fun addPerson(
-        name: String,
-        handle: String,
-        initialBalance: Double,
-        customAccountId: String = ""
-    ): Result<PersonAccount> {
-        guestStore?.let { return it.addPerson(name, handle, initialBalance, customAccountId) }
+    suspend fun updateMyAccountId(newAccountId: String): Result<String> {
+        guestStore?.let { return it.updateMyAccountId(newAccountId) }
         return try {
             val uid = requireUid()
-            val cleanName = name.trim().take(48)
-            require(cleanName.isNotEmpty()) { "Enter person's name" }
-            val formattedHandle = handle.trim()
-                .ifBlank { "@${cleanName.lowercase().replace(Regex("[^a-z0-9]+"), "_")}" }
-                .let { if (it.startsWith("@")) it else "@$it" }
-                .take(32)
-                .let { if (it.length >= 2) it else "@user" }
-            val normalizedCustomId = customAccountId.trim().replace(Regex("\\s+"), "").take(24)
-            if (normalizedCustomId.isNotEmpty()) {
-                val dup = peopleCol().whereEqualTo("accountNumber", normalizedCustomId).limit(1).get().await()
-                require(dup.isEmpty) { "Elijah ID $normalizedCustomId is already assigned" }
-            }
-            val roundedBalance = roundCents(initialBalance.coerceAtLeast(0.0))
-            val existingCount = peopleCol().get().await().size()
-            val palette = listOf("#00F0FF", "#FF2D55", "#10B981", "#8B5CF6", "#F59E0B")
-            val accent = palette[existingCount % palette.size]
-            val acctId = normalizedCustomId.ifBlank { "07${(10000000..99999999).random()}" }
-            val personId = "person_${UUID.randomUUID()}"
+            val cleanId = newAccountId.trim().replace(Regex("[^a-zA-Z0-9_-]"), "").take(24)
+            require(cleanId.length >= 4) { "Account ID must be at least 4 characters (e.g. 0732884216)" }
+            require(cleanId != TREASURY_ACCOUNT_NUMBER) { "Reserved for Elijah Central Treasury" }
 
-            val batch = firestoreDb().batch()
-            batch.set(
-                peopleCol().document(personId),
+            val existing = walletAccountsCol().whereEqualTo("accountNumber", cleanId).limit(1).get().await()
+            if (!existing.isEmpty && existing.documents.first().id != uid) {
+                return Result.failure(IllegalArgumentException("Elijah ID $cleanId is already claimed by another user"))
+            }
+            myWalletRef().update(
                 mapOf(
-                    "userId" to uid,
-                    "name" to cleanName,
-                    "handle" to formattedHandle,
-                    "accountNumber" to acctId,
-                    "balance" to roundedBalance,
-                    "accentColorHex" to accent,
-                    "isOwner" to false,
-                    "createdAt" to FieldValue.serverTimestamp(),
+                    "accountNumber" to cleanId,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            )
-            if (roundedBalance > 0.0) {
-                batch.set(
-                    transactionsCol().document("tx_${UUID.randomUUID()}"),
-                    mapOf(
-                        "userId" to uid,
-                        "personId" to personId,
-                        "counterpartyId" to "bank_treasury",
-                        "counterpartyName" to "Opening Deposit",
-                        "title" to "Account Funded",
-                        "subtitle" to "ID $acctId initial balance for $cleanName".take(160),
-                        "category" to TransactionCategory.DEPOSIT.name,
-                        "amount" to roundedBalance,
-                        "isCredit" to true,
-                        "createdAt" to FieldValue.serverTimestamp()
-                    )
-                )
-            }
-            batch.commit().await()
-            val now = System.currentTimeMillis()
-            Result.success(
-                PersonAccount(
-                    id = personId,
-                    name = cleanName,
-                    handle = formattedHandle,
-                    accountNumber = acctId,
-                    balance = roundedBalance,
-                    accentColorHex = accent,
-                    isOwner = false,
-                    createdAt = now,
-                    updatedAt = now
-                )
-            )
+            ).await()
+            Result.success(cleanId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -998,53 +1179,55 @@ class VibeReelRepository(
         }
     }
 
-    suspend fun depositToPerson(personId: String, amount: Double, sourceLabel: String): Result<Unit> {
-        guestStore?.let { return it.depositToPerson(personId, amount, sourceLabel) }
+    suspend fun requestTreasuryDisbursement(
+        targetAccountId: String,
+        amount: Double,
+        reason: String
+    ): Result<Unit> {
+        guestStore?.let { return it.requestTreasuryDisbursement(targetAccountId, amount, reason) }
         return try {
             val uid = requireUid()
-            require(amount > 0.0) { "Amount must be greater than zero" }
+            require(targetAccountId != TREASURY_ACCOUNT_ID) { "Treasury cannot disburse to itself" }
+            require(isValidDocId(targetAccountId)) { "Invalid wallet ID" }
+            require(amount in 1.0..10000.0) { "Disbursement must be between $1 and $10,000" }
             val rounded = roundCents(amount)
-            val cleanSource = sourceLabel.trim().ifBlank { "Instant Deposit" }.take(60)
-            val personRef = peopleCol().document(personId)
-            val bankRef = bankAccountRef()
-            val txRef = transactionsCol().document("tx_${UUID.randomUUID()}")
+            val cleanReason = reason.trim().ifBlank { "Treasury Disbursement" }.take(120)
+
+            val targetRef = walletAccountsCol().document(targetAccountId)
+            val txRef = ledgerTxCol().document("tx_${UUID.randomUUID()}")
 
             firestoreDb().runTransaction { tx ->
-                val personSnap = tx.get(personRef)
-                require(personSnap.exists()) { "Person account not found" }
-                val isOwner = personSnap.getBoolean("isOwner") ?: false
-                val curBal = (personSnap.get("balance") as? Number)?.toDouble() ?: 0.0
-                val bankSnap = if (isOwner) tx.get(bankRef) else null
+                val tSnap = tx.get(treasuryRef())
+                val uSnap = tx.get(targetRef)
+                require(tSnap.exists() && uSnap.exists()) { "Treasury or recipient wallet not found" }
+                val targetOwnerUid = uSnap.getString("ownerUid") ?: targetAccountId
+                require(targetOwnerUid == uid || uSnap.getBoolean("isTreasury") == false) { "Invalid recipient" }
+                val tBal = (tSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                val uBal = (uSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                require(tBal >= rounded) { "Treasury reserve insufficient ($${"%,.2f".format(tBal)})" }
 
-                tx.update(
-                    personRef,
-                    mapOf(
-                        "balance" to roundCents(curBal + rounded),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-                if (isOwner && bankSnap != null && bankSnap.exists()) {
-                    val bBal = (bankSnap.get("balance") as? Number)?.toDouble() ?: 0.0
-                    tx.update(
-                        bankRef,
-                        mapOf(
-                            "balance" to roundCents(bBal + rounded),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
+                val tAcct = tSnap.getString("accountNumber") ?: TREASURY_ACCOUNT_NUMBER
+                val tName = tSnap.getString("name") ?: "Elijah Central Treasury"
+                val uAcct = uSnap.getString("accountNumber") ?: ""
+                val uName = uSnap.getString("name") ?: "Elijah User"
+
+                val participants = listOf(uid, targetOwnerUid).distinct().take(2)
+                tx.update(treasuryRef(), mapOf("balance" to roundCents(tBal - rounded), "updatedAt" to FieldValue.serverTimestamp()))
+                tx.update(targetRef, mapOf("balance" to roundCents(uBal + rounded), "updatedAt" to FieldValue.serverTimestamp()))
                 tx.set(
                     txRef,
                     mapOf(
-                        "userId" to uid,
-                        "personId" to personId,
-                        "counterpartyId" to "external_funding",
-                        "counterpartyName" to cleanSource,
-                        "title" to "Deposit Added",
-                        "subtitle" to cleanSource,
-                        "category" to TransactionCategory.DEPOSIT.name,
+                        "fromAccountId" to TREASURY_ACCOUNT_ID,
+                        "toAccountId" to targetAccountId,
+                        "fromAccountNumber" to tAcct,
+                        "toAccountNumber" to uAcct.ifBlank { targetAccountId.take(12) },
+                        "fromName" to tName.take(80),
+                        "toName" to uName.take(80),
+                        "participantUids" to participants,
+                        "title" to cleanReason,
+                        "subtitle" to "Disbursed from Treasury ID $tAcct -> ID $uAcct".take(160),
+                        "category" to TransactionCategory.DISBURSEMENT.name,
                         "amount" to rounded,
-                        "isCredit" to true,
                         "createdAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -1058,31 +1241,41 @@ class VibeReelRepository(
     }
 
     suspend fun transferBetweenPeople(
-        fromPersonId: String,
-        toPersonId: String,
+        fromAccountId: String,
+        toAccountId: String,
         amount: Double,
         note: String
     ): Result<Unit> {
-        guestStore?.let { return it.transferBetweenPeople(fromPersonId, toPersonId, amount, note) }
+        guestStore?.let { return it.transferBetweenPeople(fromAccountId, toAccountId, amount, note) }
         return try {
             val uid = requireUid()
-            require(fromPersonId != toPersonId) { "Choose two different people for transfer" }
+            require(fromAccountId != toAccountId) { "Choose two different wallets" }
+            require(isValidDocId(fromAccountId) && isValidDocId(toAccountId)) { "Invalid wallet IDs" }
             require(amount > 0.0) { "Amount must be greater than zero" }
-            val rounded = roundCents(amount)
-            val cleanNote = note.trim().ifBlank { "Elijah P2P Transfer" }.take(80)
 
-            val fromRef = peopleCol().document(fromPersonId)
-            val toRef = peopleCol().document(toPersonId)
-            val bankRef = bankAccountRef()
-            val senderTxRef = transactionsCol().document("tx_${UUID.randomUUID()}")
-            val receiverTxRef = transactionsCol().document("tx_${UUID.randomUUID()}")
+            if (fromAccountId == TREASURY_ACCOUNT_ID) {
+                return requestTreasuryDisbursement(
+                    targetAccountId = toAccountId,
+                    amount = amount,
+                    reason = note.ifBlank { "Treasury Disbursement" }
+                )
+            }
+
+            require(fromAccountId == uid) { "You can only transfer funds from your own wallet or request Treasury disbursement" }
+
+            val rounded = roundCents(amount)
+            val cleanNote = note.trim().ifBlank { "Elijah P2P Transfer" }.take(140)
+            val fromRef = walletAccountsCol().document(fromAccountId)
+            val toRef = walletAccountsCol().document(toAccountId)
+            val txRef = ledgerTxCol().document("tx_${UUID.randomUUID()}")
 
             firestoreDb().runTransaction { tx ->
                 val fromSnap = tx.get(fromRef)
                 val toSnap = tx.get(toRef)
-                val bankSnap = tx.get(bankRef)
-                require(fromSnap.exists()) { "Sender not found" }
-                require(toSnap.exists()) { "Recipient not found" }
+                require(fromSnap.exists()) { "Sender wallet not found" }
+                require(toSnap.exists()) { "Recipient wallet not found" }
+                val frozen = fromSnap.getBoolean("cardFrozen") ?: false
+                require(!frozen) { "Your wallet card is frozen. Unfreeze before sending." }
 
                 val fromBal = (fromSnap.get("balance") as? Number)?.toDouble() ?: 0.0
                 val toBal = (toSnap.get("balance") as? Number)?.toDouble() ?: 0.0
@@ -1090,51 +1283,32 @@ class VibeReelRepository(
                 val toName = toSnap.getString("name") ?: "Recipient"
                 val fromAcct = fromSnap.getString("accountNumber") ?: ""
                 val toAcct = toSnap.getString("accountNumber") ?: ""
-                val fromOwner = fromSnap.getBoolean("isOwner") ?: false
-                val toOwner = toSnap.getBoolean("isOwner") ?: false
+                val toOwnerUid = toSnap.getString("ownerUid") ?: toAccountId
 
-                require(fromBal >= rounded) { "$fromName has insufficient funds ($${"%,.2f".format(fromBal)})" }
+                require(fromBal >= rounded) { "Insufficient funds ($${"%,.2f".format(fromBal)} available)" }
+
+                val participants = if (toOwnerUid == uid || toOwnerUid == TREASURY_UID) {
+                    listOf(uid, toOwnerUid).distinct()
+                } else {
+                    listOf(uid, toOwnerUid)
+                }
 
                 tx.update(fromRef, mapOf("balance" to roundCents(fromBal - rounded), "updatedAt" to FieldValue.serverTimestamp()))
                 tx.update(toRef, mapOf("balance" to roundCents(toBal + rounded), "updatedAt" to FieldValue.serverTimestamp()))
-
-                if (bankSnap.exists() && (fromOwner || toOwner)) {
-                    val bBal = (bankSnap.get("balance") as? Number)?.toDouble() ?: 0.0
-                    val delta = when {
-                        fromOwner -> -rounded
-                        toOwner -> rounded
-                        else -> 0.0
-                    }
-                    tx.update(bankRef, mapOf("balance" to roundCents((bBal + delta).coerceAtLeast(0.0)), "updatedAt" to FieldValue.serverTimestamp()))
-                }
-
                 tx.set(
-                    senderTxRef,
+                    txRef,
                     mapOf(
-                        "userId" to uid,
-                        "personId" to fromPersonId,
-                        "counterpartyId" to toPersonId,
-                        "counterpartyName" to toName.take(80),
-                        "title" to "Sent to $toName (ID $toAcct)".take(120),
+                        "fromAccountId" to fromAccountId,
+                        "toAccountId" to toAccountId,
+                        "fromAccountNumber" to fromAcct.ifBlank { fromAccountId.take(12) },
+                        "toAccountNumber" to toAcct.ifBlank { toAccountId.take(12) },
+                        "fromName" to fromName.take(80),
+                        "toName" to toName.take(80),
+                        "participantUids" to participants,
+                        "title" to "$fromName -> $toName (ID $toAcct)".take(120),
                         "subtitle" to cleanNote,
                         "category" to TransactionCategory.TRANSFER.name,
                         "amount" to rounded,
-                        "isCredit" to false,
-                        "createdAt" to FieldValue.serverTimestamp()
-                    )
-                )
-                tx.set(
-                    receiverTxRef,
-                    mapOf(
-                        "userId" to uid,
-                        "personId" to toPersonId,
-                        "counterpartyId" to fromPersonId,
-                        "counterpartyName" to fromName.take(80),
-                        "title" to "Received from $fromName (ID $fromAcct)".take(120),
-                        "subtitle" to cleanNote,
-                        "category" to TransactionCategory.TRANSFER.name,
-                        "amount" to rounded,
-                        "isCredit" to true,
                         "createdAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -1148,55 +1322,45 @@ class VibeReelRepository(
     }
 
     suspend fun transferByAccountId(
-        fromPersonId: String,
+        fromAccountId: String,
         recipientAccountId: String,
-        recipientNameIfNew: String,
         amount: Double,
         note: String
     ): Result<PersonAccount> {
         guestStore?.let {
-            return it.transferByAccountId(fromPersonId, recipientAccountId, recipientNameIfNew, amount, note)
+            return it.transferByAccountId(fromAccountId, recipientAccountId, amount, note)
         }
         return try {
             val uid = requireUid()
-            val cleanAccountId = recipientAccountId.trim().replace(Regex("\\s+"), "").take(24)
-            require(cleanAccountId.isNotEmpty()) { "Enter an Elijah Account ID (e.g. 0732884216)" }
+            val cleanAccountId = recipientAccountId.trim().replace(Regex("[^a-zA-Z0-9_-]"), "").take(24)
+            require(cleanAccountId.isNotEmpty()) { "Enter a registered Elijah Account ID (e.g. 0732884216)" }
             require(amount > 0.0) { "Amount must be greater than zero" }
-            val rounded = roundCents(amount)
 
-            val fromSnap = peopleCol().document(fromPersonId).get().await()
-            val fromSender = FirestoreMapper.toPersonAccount(fromSnap)
-                ?: return Result.failure(IllegalStateException("Sender not found"))
-            require(!fromSender.accountNumber.equals(cleanAccountId, ignoreCase = true)) {
-                "Recipient ID must be different from sender ID"
+            val matchingSnap = walletAccountsCol().whereEqualTo("accountNumber", cleanAccountId).limit(1).get().await()
+            if (matchingSnap.isEmpty) {
+                return Result.failure(
+                    IllegalStateException("No registered user holds Elijah ID $cleanAccountId. Have the recipient sign in and set their ID.")
+                )
             }
+            val recipientDoc = matchingSnap.documents.first()
+            val recipient = FirestoreMapper.toWalletPersonAccount(recipientDoc, uid)
+                ?: return Result.failure(IllegalStateException("Recipient wallet invalid"))
+            require(recipient.id != fromAccountId) { "Recipient ID must be different from sender" }
 
-            val existingSnap = peopleCol().whereEqualTo("accountNumber", cleanAccountId).limit(1).get().await()
-            val toPerson: PersonAccount = if (!existingSnap.isEmpty) {
-                FirestoreMapper.toPersonAccount(existingSnap.documents.first())!!
-            } else {
-                val resolvedName = recipientNameIfNew.trim().ifBlank { "ID $cleanAccountId" }.take(48)
-                val created = addPerson(
-                    name = resolvedName,
-                    handle = "@id_${cleanAccountId.takeLast(6).lowercase()}",
-                    initialBalance = 0.0,
-                    customAccountId = cleanAccountId
-                ).getOrThrow()
-                created
-            }
+            transferBetweenPeople(
+                fromAccountId = fromAccountId,
+                toAccountId = recipient.id,
+                amount = roundCents(amount),
+                note = note.ifBlank { "Transfer to ID $cleanAccountId" }
+            ).getOrThrow()
 
-            val cleanNote = note.trim().ifBlank { "Elijah ID Transfer -> $cleanAccountId" }.take(80)
-            transferBetweenPeople(fromPersonId, toPerson.id, rounded, cleanNote).getOrThrow()
-            Result.success(toPerson.copy(balance = roundCents(toPerson.balance + rounded)))
+            Result.success(recipient.copy(balance = roundCents(recipient.balance + roundCents(amount))))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
-
-    suspend fun depositToBank(amount: Double, sourceLabel: String): Result<Unit> =
-        depositToPerson(OWNER_PERSON_ID, amount, sourceLabel)
 
     suspend fun payServiceBill(serviceName: String, reference: String, amount: Double): Result<Unit> {
         guestStore?.let { return it.payServiceBill(serviceName, reference, amount) }
@@ -1208,36 +1372,38 @@ class VibeReelRepository(
             require(amount > 0.0) { "Amount must be greater than zero" }
             val rounded = roundCents(amount)
 
-            val bankRef = bankAccountRef()
-            val ownerRef = peopleCol().document(OWNER_PERSON_ID)
-            val txRef = transactionsCol().document("tx_${UUID.randomUUID()}")
+            val txRef = ledgerTxCol().document("tx_${UUID.randomUUID()}")
 
             firestoreDb().runTransaction { tx ->
-                val bankSnap = tx.get(bankRef)
-                val ownerSnap = tx.get(ownerRef)
-                require(bankSnap.exists()) { "Bank account unavailable" }
-                val frozen = bankSnap.getBoolean("cardFrozen") ?: false
+                val tSnap = tx.get(treasuryRef())
+                val uSnap = tx.get(myWalletRef())
+                require(tSnap.exists() && uSnap.exists()) { "Wallet or Treasury unavailable" }
+                val frozen = uSnap.getBoolean("cardFrozen") ?: false
                 require(!frozen) { "Your card & payments are frozen. Unfreeze card first." }
-                val bal = (bankSnap.get("balance") as? Number)?.toDouble() ?: 0.0
-                require(bal >= rounded) { "Insufficient bank balance" }
+                val uBal = (uSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                val tBal = (tSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                require(uBal >= rounded) { "Insufficient wallet balance" }
 
-                val nextBal = roundCents(bal - rounded)
-                tx.update(bankRef, mapOf("balance" to nextBal, "updatedAt" to FieldValue.serverTimestamp()))
-                if (ownerSnap.exists()) {
-                    tx.update(ownerRef, mapOf("balance" to nextBal, "updatedAt" to FieldValue.serverTimestamp()))
-                }
+                val uAcct = uSnap.getString("accountNumber") ?: ""
+                val uName = uSnap.getString("name") ?: "Elijah User"
+                val tAcct = tSnap.getString("accountNumber") ?: TREASURY_ACCOUNT_NUMBER
+
+                tx.update(myWalletRef(), mapOf("balance" to roundCents(uBal - rounded), "updatedAt" to FieldValue.serverTimestamp()))
+                tx.update(treasuryRef(), mapOf("balance" to roundCents(tBal + rounded), "updatedAt" to FieldValue.serverTimestamp()))
                 tx.set(
                     txRef,
                     mapOf(
-                        "userId" to uid,
-                        "personId" to OWNER_PERSON_ID,
-                        "counterpartyId" to "utility_biller",
-                        "counterpartyName" to cleanService,
+                        "fromAccountId" to uid,
+                        "toAccountId" to TREASURY_ACCOUNT_ID,
+                        "fromAccountNumber" to uAcct.ifBlank { uid.take(12) },
+                        "toAccountNumber" to tAcct,
+                        "fromName" to uName.take(80),
+                        "toName" to cleanService,
+                        "participantUids" to listOf(uid, TREASURY_UID),
                         "title" to cleanService,
-                        "subtitle" to "Ref: $cleanRef",
+                        "subtitle" to "Ref: $cleanRef • Settled to Treasury",
                         "category" to TransactionCategory.UTILITY.name,
                         "amount" to rounded,
-                        "isCredit" to false,
                         "createdAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -1255,33 +1421,36 @@ class VibeReelRepository(
         return try {
             val uid = requireUid()
             val bonus = roundCents((totalLikes.coerceAtLeast(10L) * 0.35).coerceIn(12.0, 250.0))
-            val bankRef = bankAccountRef()
-            val ownerRef = peopleCol().document(OWNER_PERSON_ID)
-            val txRef = transactionsCol().document("tx_${UUID.randomUUID()}")
+            val txRef = ledgerTxCol().document("tx_${UUID.randomUUID()}")
 
             firestoreDb().runTransaction { tx ->
-                val bankSnap = tx.get(bankRef)
-                val ownerSnap = tx.get(ownerRef)
-                val bal = (bankSnap.get("balance") as? Number)?.toDouble() ?: 0.0
-                val nextBal = roundCents(bal + bonus)
-                if (bankSnap.exists()) {
-                    tx.update(bankRef, mapOf("balance" to nextBal, "updatedAt" to FieldValue.serverTimestamp()))
-                }
-                if (ownerSnap.exists()) {
-                    tx.update(ownerRef, mapOf("balance" to nextBal, "updatedAt" to FieldValue.serverTimestamp()))
-                }
+                val tSnap = tx.get(treasuryRef())
+                val uSnap = tx.get(myWalletRef())
+                require(tSnap.exists() && uSnap.exists()) { "Wallet or Treasury unavailable" }
+                val tBal = (tSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                val uBal = (uSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                require(tBal >= bonus) { "Treasury reserve insufficient for payout" }
+
+                val tAcct = tSnap.getString("accountNumber") ?: TREASURY_ACCOUNT_NUMBER
+                val uAcct = uSnap.getString("accountNumber") ?: ""
+                val uName = uSnap.getString("name") ?: "Elijah Creator"
+
+                tx.update(treasuryRef(), mapOf("balance" to roundCents(tBal - bonus), "updatedAt" to FieldValue.serverTimestamp()))
+                tx.update(myWalletRef(), mapOf("balance" to roundCents(uBal + bonus), "updatedAt" to FieldValue.serverTimestamp()))
                 tx.set(
                     txRef,
                     mapOf(
-                        "userId" to uid,
-                        "personId" to OWNER_PERSON_ID,
-                        "counterpartyId" to "creator_fund",
-                        "counterpartyName" to "Elijah Creator Fund",
-                        "title" to "Creator Rewards Claimed",
-                        "subtitle" to "Monetization payout from reel engagement",
+                        "fromAccountId" to TREASURY_ACCOUNT_ID,
+                        "toAccountId" to uid,
+                        "fromAccountNumber" to tAcct,
+                        "toAccountNumber" to uAcct.ifBlank { uid.take(12) },
+                        "fromName" to "Elijah Creator Fund (Treasury)",
+                        "toName" to uName.take(80),
+                        "participantUids" to listOf(uid, TREASURY_UID),
+                        "title" to "Creator Rewards Disbursed",
+                        "subtitle" to "Engagement royalty paid from Central Treasury",
                         "category" to TransactionCategory.REWARD.name,
                         "amount" to bonus,
-                        "isCredit" to true,
                         "createdAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -1298,12 +1467,11 @@ class VibeReelRepository(
         guestStore?.let { return it.toggleCardFrozen() }
         return try {
             requireUid()
-            val bankRef = bankAccountRef()
             val nextFrozen = firestoreDb().runTransaction { tx ->
-                val snap = tx.get(bankRef)
-                require(snap.exists()) { "Account not found" }
+                val snap = tx.get(myWalletRef())
+                require(snap.exists()) { "Wallet not found" }
                 val next = !(snap.getBoolean("cardFrozen") ?: false)
-                tx.update(bankRef, mapOf("cardFrozen" to next, "updatedAt" to FieldValue.serverTimestamp()))
+                tx.update(myWalletRef(), mapOf("cardFrozen" to next, "updatedAt" to FieldValue.serverTimestamp()))
                 next
             }.await()
             Result.success(nextFrozen)
@@ -1319,7 +1487,7 @@ class VibeReelRepository(
         return try {
             requireUid()
             require(limit in 100.0..25000.0) { "Limit must be between $100 and $25,000" }
-            bankAccountRef().update(
+            myWalletRef().update(
                 mapOf(
                     "monthlySpendLimit" to roundCents(limit),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -1333,7 +1501,7 @@ class VibeReelRepository(
         }
     }
 
-    // --- Savings Vault Operations ---
+    // --- Savings Vault Operations (Atomic Wallet <-> Vault) ---
 
     suspend fun createSavingsVault(
         name: String,
@@ -1351,16 +1519,15 @@ class VibeReelRepository(
             val roundedDeposit = roundCents(initialDeposit.coerceAtLeast(0.0))
             val vaultId = "vault_${UUID.randomUUID()}"
             val vaultRef = vaultsCol().document(vaultId)
-            val bankRef = bankAccountRef()
-            val ownerRef = peopleCol().document(OWNER_PERSON_ID)
-            val txRef = transactionsCol().document("tx_${UUID.randomUUID()}")
+            val txRef = ledgerTxCol().document("tx_${UUID.randomUUID()}")
 
             firestoreDb().runTransaction { tx ->
-                val bankSnap = tx.get(bankRef)
-                val ownerSnap = tx.get(ownerRef)
-                require(bankSnap.exists()) { "Bank account unavailable" }
-                val bal = (bankSnap.get("balance") as? Number)?.toDouble() ?: 0.0
-                require(bal >= roundedDeposit) { "Insufficient bank balance for initial deposit" }
+                val uSnap = tx.get(myWalletRef())
+                require(uSnap.exists()) { "Wallet unavailable" }
+                val bal = (uSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                require(bal >= roundedDeposit) { "Insufficient wallet balance for initial deposit" }
+                val uAcct = uSnap.getString("accountNumber") ?: ""
+                val uName = uSnap.getString("name") ?: "Elijah User"
 
                 tx.set(
                     vaultRef,
@@ -1376,23 +1543,21 @@ class VibeReelRepository(
                     )
                 )
                 if (roundedDeposit > 0.0) {
-                    val nextBal = roundCents(bal - roundedDeposit)
-                    tx.update(bankRef, mapOf("balance" to nextBal, "updatedAt" to FieldValue.serverTimestamp()))
-                    if (ownerSnap.exists()) {
-                        tx.update(ownerRef, mapOf("balance" to nextBal, "updatedAt" to FieldValue.serverTimestamp()))
-                    }
+                    tx.update(myWalletRef(), mapOf("balance" to roundCents(bal - roundedDeposit), "updatedAt" to FieldValue.serverTimestamp()))
                     tx.set(
                         txRef,
                         mapOf(
-                            "userId" to uid,
-                            "personId" to OWNER_PERSON_ID,
-                            "counterpartyId" to vaultId,
-                            "counterpartyName" to cleanName,
+                            "fromAccountId" to uid,
+                            "toAccountId" to vaultId,
+                            "fromAccountNumber" to uAcct.ifBlank { uid.take(12) },
+                            "toAccountNumber" to "VAULT",
+                            "fromName" to uName.take(80),
+                            "toName" to cleanName,
+                            "participantUids" to listOf(uid),
                             "title" to "Saved to $cleanName",
-                            "subtitle" to "Initial vault deposit (${apyPercent}% APY)",
+                            "subtitle" to "Initial vault transfer (${apyPercent}% APY)",
                             "category" to TransactionCategory.SAVINGS.name,
                             "amount" to roundedDeposit,
-                            "isCredit" to false,
                             "createdAt" to FieldValue.serverTimestamp()
                         )
                     )
@@ -1412,38 +1577,35 @@ class VibeReelRepository(
             val uid = requireUid()
             require(amount > 0.0) { "Amount must be greater than zero" }
             val rounded = roundCents(amount)
-            val bankRef = bankAccountRef()
-            val ownerRef = peopleCol().document(OWNER_PERSON_ID)
             val vaultRef = vaultsCol().document(vault.id)
-            val txRef = transactionsCol().document("tx_${UUID.randomUUID()}")
+            val txRef = ledgerTxCol().document("tx_${UUID.randomUUID()}")
 
             firestoreDb().runTransaction { tx ->
-                val bankSnap = tx.get(bankRef)
-                val ownerSnap = tx.get(ownerRef)
+                val uSnap = tx.get(myWalletRef())
                 val vaultSnap = tx.get(vaultRef)
-                require(bankSnap.exists() && vaultSnap.exists()) { "Account or vault unavailable" }
-                val bal = (bankSnap.get("balance") as? Number)?.toDouble() ?: 0.0
-                require(bal >= rounded) { "Insufficient bank balance" }
+                require(uSnap.exists() && vaultSnap.exists()) { "Wallet or vault unavailable" }
+                val bal = (uSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                require(bal >= rounded) { "Insufficient wallet balance" }
                 val curSaved = (vaultSnap.get("savedAmount") as? Number)?.toDouble() ?: 0.0
+                val uAcct = uSnap.getString("accountNumber") ?: ""
+                val uName = uSnap.getString("name") ?: "Elijah User"
 
-                val nextBal = roundCents(bal - rounded)
-                tx.update(bankRef, mapOf("balance" to nextBal, "updatedAt" to FieldValue.serverTimestamp()))
-                if (ownerSnap.exists()) {
-                    tx.update(ownerRef, mapOf("balance" to nextBal, "updatedAt" to FieldValue.serverTimestamp()))
-                }
+                tx.update(myWalletRef(), mapOf("balance" to roundCents(bal - rounded), "updatedAt" to FieldValue.serverTimestamp()))
                 tx.update(vaultRef, mapOf("savedAmount" to roundCents(curSaved + rounded), "updatedAt" to FieldValue.serverTimestamp()))
                 tx.set(
                     txRef,
                     mapOf(
-                        "userId" to uid,
-                        "personId" to OWNER_PERSON_ID,
-                        "counterpartyId" to vault.id,
-                        "counterpartyName" to vault.name.take(80),
+                        "fromAccountId" to uid,
+                        "toAccountId" to vault.id,
+                        "fromAccountNumber" to uAcct.ifBlank { uid.take(12) },
+                        "toAccountNumber" to "VAULT",
+                        "fromName" to uName.take(80),
+                        "toName" to vault.name.take(80),
+                        "participantUids" to listOf(uid),
                         "title" to "Saved to ${vault.name}".take(120),
                         "subtitle" to "${vault.apyPercent}% APY Vault transfer",
                         "category" to TransactionCategory.SAVINGS.name,
                         "amount" to rounded,
-                        "isCredit" to false,
                         "createdAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -1462,38 +1624,35 @@ class VibeReelRepository(
             val uid = requireUid()
             require(amount > 0.0) { "Amount must be greater than zero" }
             val rounded = roundCents(amount)
-            val bankRef = bankAccountRef()
-            val ownerRef = peopleCol().document(OWNER_PERSON_ID)
             val vaultRef = vaultsCol().document(vault.id)
-            val txRef = transactionsCol().document("tx_${UUID.randomUUID()}")
+            val txRef = ledgerTxCol().document("tx_${UUID.randomUUID()}")
 
             firestoreDb().runTransaction { tx ->
-                val bankSnap = tx.get(bankRef)
-                val ownerSnap = tx.get(ownerRef)
+                val uSnap = tx.get(myWalletRef())
                 val vaultSnap = tx.get(vaultRef)
-                require(bankSnap.exists() && vaultSnap.exists()) { "Vault not found" }
+                require(uSnap.exists() && vaultSnap.exists()) { "Vault not found" }
                 val curSaved = (vaultSnap.get("savedAmount") as? Number)?.toDouble() ?: 0.0
                 require(curSaved >= rounded) { "Insufficient balance in ${vault.name}" }
-                val bal = (bankSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                val bal = (uSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                val uAcct = uSnap.getString("accountNumber") ?: ""
+                val uName = uSnap.getString("name") ?: "Elijah User"
 
-                val nextBal = roundCents(bal + rounded)
-                tx.update(bankRef, mapOf("balance" to nextBal, "updatedAt" to FieldValue.serverTimestamp()))
-                if (ownerSnap.exists()) {
-                    tx.update(ownerRef, mapOf("balance" to nextBal, "updatedAt" to FieldValue.serverTimestamp()))
-                }
+                tx.update(myWalletRef(), mapOf("balance" to roundCents(bal + rounded), "updatedAt" to FieldValue.serverTimestamp()))
                 tx.update(vaultRef, mapOf("savedAmount" to roundCents(curSaved - rounded), "updatedAt" to FieldValue.serverTimestamp()))
                 tx.set(
                     txRef,
                     mapOf(
-                        "userId" to uid,
-                        "personId" to OWNER_PERSON_ID,
-                        "counterpartyId" to vault.id,
-                        "counterpartyName" to vault.name.take(80),
+                        "fromAccountId" to vault.id,
+                        "toAccountId" to uid,
+                        "fromAccountNumber" to "VAULT",
+                        "toAccountNumber" to uAcct.ifBlank { uid.take(12) },
+                        "fromName" to vault.name.take(80),
+                        "toName" to uName.take(80),
+                        "participantUids" to listOf(uid),
                         "title" to "Withdrew from ${vault.name}".take(120),
-                        "subtitle" to "Transferred back to Elijah Checking",
+                        "subtitle" to "Transferred back to Elijah Wallet",
                         "category" to TransactionCategory.SAVINGS.name,
                         "amount" to rounded,
-                        "isCredit" to true,
                         "createdAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -1512,24 +1671,34 @@ class VibeReelRepository(
             val uid = requireUid()
             val interest = roundCents((vault.savedAmount * (vault.apyPercent / 100.0) / 12.0).coerceAtLeast(1.25))
             val vaultRef = vaultsCol().document(vault.id)
-            val txRef = transactionsCol().document("tx_${UUID.randomUUID()}")
+            val txRef = ledgerTxCol().document("tx_${UUID.randomUUID()}")
             firestoreDb().runTransaction { tx ->
-                val snap = tx.get(vaultRef)
-                require(snap.exists()) { "Vault not found" }
-                val cur = (snap.get("savedAmount") as? Number)?.toDouble() ?: 0.0
+                val tSnap = tx.get(treasuryRef())
+                val uSnap = tx.get(myWalletRef())
+                val vSnap = tx.get(vaultRef)
+                require(tSnap.exists() && vSnap.exists()) { "Vault or Treasury not found" }
+                val tBal = (tSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                require(tBal >= interest) { "Treasury reserve insufficient for yield" }
+                val cur = (vSnap.get("savedAmount") as? Number)?.toDouble() ?: 0.0
+                val tAcct = tSnap.getString("accountNumber") ?: TREASURY_ACCOUNT_NUMBER
+                val uAcct = uSnap.getString("accountNumber") ?: "VAULT"
+
+                tx.update(treasuryRef(), mapOf("balance" to roundCents(tBal - interest), "updatedAt" to FieldValue.serverTimestamp()))
                 tx.update(vaultRef, mapOf("savedAmount" to roundCents(cur + interest), "updatedAt" to FieldValue.serverTimestamp()))
                 tx.set(
                     txRef,
                     mapOf(
-                        "userId" to uid,
-                        "personId" to OWNER_PERSON_ID,
-                        "counterpartyId" to vault.id,
-                        "counterpartyName" to vault.name.take(80),
+                        "fromAccountId" to TREASURY_ACCOUNT_ID,
+                        "toAccountId" to uid,
+                        "fromAccountNumber" to tAcct,
+                        "toAccountNumber" to uAcct,
+                        "fromName" to "Elijah Central Treasury",
+                        "toName" to "${vault.name} Vault".take(80),
+                        "participantUids" to listOf(uid, TREASURY_UID),
                         "title" to "Interest Earned: ${vault.name}".take(120),
-                        "subtitle" to "${vault.apyPercent}% APY monthly yield",
+                        "subtitle" to "${vault.apyPercent}% APY yield funded by Treasury",
                         "category" to TransactionCategory.REWARD.name,
                         "amount" to interest,
-                        "isCredit" to true,
                         "createdAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -1542,7 +1711,7 @@ class VibeReelRepository(
         }
     }
 
-    // --- Loan Operations ---
+    // --- Loan Operations (Funded from & Repaid to Treasury) ---
 
     suspend fun applyForLoan(purpose: String, amount: Double, termMonths: Int): Result<Unit> {
         guestStore?.let { return it.applyForLoan(purpose, amount, termMonths) }
@@ -1562,22 +1731,23 @@ class VibeReelRepository(
             val monthlyPayment = roundCents(totalRepayable / termMonths)
             val loanId = "loan_${UUID.randomUUID()}"
 
-            val bankRef = bankAccountRef()
-            val ownerRef = peopleCol().document(OWNER_PERSON_ID)
             val loanRef = loansCol().document(loanId)
-            val txRef = transactionsCol().document("tx_${UUID.randomUUID()}")
+            val txRef = ledgerTxCol().document("tx_${UUID.randomUUID()}")
 
             firestoreDb().runTransaction { tx ->
-                val bankSnap = tx.get(bankRef)
-                val ownerSnap = tx.get(ownerRef)
-                require(bankSnap.exists()) { "Bank account unavailable" }
-                val bal = (bankSnap.get("balance") as? Number)?.toDouble() ?: 0.0
-                val nextBal = roundCents(bal + roundedPrincipal)
+                val tSnap = tx.get(treasuryRef())
+                val uSnap = tx.get(myWalletRef())
+                require(tSnap.exists() && uSnap.exists()) { "Wallet or Treasury unavailable" }
+                val tBal = (tSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                val uBal = (uSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                require(tBal >= roundedPrincipal) { "Treasury reserve insufficient for loan disbursement" }
 
-                tx.update(bankRef, mapOf("balance" to nextBal, "updatedAt" to FieldValue.serverTimestamp()))
-                if (ownerSnap.exists()) {
-                    tx.update(ownerRef, mapOf("balance" to nextBal, "updatedAt" to FieldValue.serverTimestamp()))
-                }
+                val tAcct = tSnap.getString("accountNumber") ?: TREASURY_ACCOUNT_NUMBER
+                val uAcct = uSnap.getString("accountNumber") ?: ""
+                val uName = uSnap.getString("name") ?: "Elijah User"
+
+                tx.update(treasuryRef(), mapOf("balance" to roundCents(tBal - roundedPrincipal), "updatedAt" to FieldValue.serverTimestamp()))
+                tx.update(myWalletRef(), mapOf("balance" to roundCents(uBal + roundedPrincipal), "updatedAt" to FieldValue.serverTimestamp()))
                 tx.set(
                     loanRef,
                     mapOf(
@@ -1596,15 +1766,17 @@ class VibeReelRepository(
                 tx.set(
                     txRef,
                     mapOf(
-                        "userId" to uid,
-                        "personId" to OWNER_PERSON_ID,
-                        "counterpartyId" to "elijah_credit",
-                        "counterpartyName" to "Elijah Credit",
+                        "fromAccountId" to TREASURY_ACCOUNT_ID,
+                        "toAccountId" to uid,
+                        "fromAccountNumber" to tAcct,
+                        "toAccountNumber" to uAcct.ifBlank { uid.take(12) },
+                        "fromName" to "Elijah Credit (Treasury)",
+                        "toName" to uName.take(80),
+                        "participantUids" to listOf(uid, TREASURY_UID),
                         "title" to "Loan Disbursed: $cleanPurpose".take(120),
-                        "subtitle" to "$termMonths mo @ $apr% APR • Credited to Bank",
+                        "subtitle" to "$termMonths mo @ $apr% APR • Funded by Treasury",
                         "category" to TransactionCategory.LOAN.name,
                         "amount" to roundedPrincipal,
-                        "isCredit" to true,
                         "createdAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -1625,29 +1797,29 @@ class VibeReelRepository(
             require(amount > 0.0) { "Repayment amount must be positive" }
             val payment = roundCents(amount.coerceAtMost(loan.remainingAmount))
 
-            val bankRef = bankAccountRef()
-            val ownerRef = peopleCol().document(OWNER_PERSON_ID)
             val loanRef = loansCol().document(loan.id)
-            val txRef = transactionsCol().document("tx_${UUID.randomUUID()}")
+            val txRef = ledgerTxCol().document("tx_${UUID.randomUUID()}")
 
             firestoreDb().runTransaction { tx ->
-                val bankSnap = tx.get(bankRef)
-                val ownerSnap = tx.get(ownerRef)
+                val tSnap = tx.get(treasuryRef())
+                val uSnap = tx.get(myWalletRef())
                 val loanSnap = tx.get(loanRef)
-                require(bankSnap.exists() && loanSnap.exists()) { "Bank or loan unavailable" }
-                val bal = (bankSnap.get("balance") as? Number)?.toDouble() ?: 0.0
-                require(bal >= payment) { "Insufficient bank balance for repayment" }
+                require(tSnap.exists() && uSnap.exists() && loanSnap.exists()) { "Wallet or loan unavailable" }
+                val uBal = (uSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                val tBal = (tSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                require(uBal >= payment) { "Insufficient wallet balance for repayment" }
                 val rem = (loanSnap.get("remainingAmount") as? Number)?.toDouble() ?: loan.remainingAmount
                 val clampedPay = roundCents(payment.coerceAtMost(rem))
                 val newRemaining = roundCents((rem - clampedPay).coerceAtLeast(0.0))
                 val newStatus = if (newRemaining <= 0.01) "PAID" else "ACTIVE"
                 val finalRemaining = if (newStatus == "PAID") 0.0 else newRemaining
 
-                val nextBal = roundCents(bal - clampedPay)
-                tx.update(bankRef, mapOf("balance" to nextBal, "updatedAt" to FieldValue.serverTimestamp()))
-                if (ownerSnap.exists()) {
-                    tx.update(ownerRef, mapOf("balance" to nextBal, "updatedAt" to FieldValue.serverTimestamp()))
-                }
+                val uAcct = uSnap.getString("accountNumber") ?: ""
+                val uName = uSnap.getString("name") ?: "Elijah User"
+                val tAcct = tSnap.getString("accountNumber") ?: TREASURY_ACCOUNT_NUMBER
+
+                tx.update(myWalletRef(), mapOf("balance" to roundCents(uBal - clampedPay), "updatedAt" to FieldValue.serverTimestamp()))
+                tx.update(treasuryRef(), mapOf("balance" to roundCents(tBal + clampedPay), "updatedAt" to FieldValue.serverTimestamp()))
                 tx.update(
                     loanRef,
                     mapOf(
@@ -1659,15 +1831,17 @@ class VibeReelRepository(
                 tx.set(
                     txRef,
                     mapOf(
-                        "userId" to uid,
-                        "personId" to OWNER_PERSON_ID,
-                        "counterpartyId" to loan.id,
-                        "counterpartyName" to "Elijah Credit",
+                        "fromAccountId" to uid,
+                        "toAccountId" to TREASURY_ACCOUNT_ID,
+                        "fromAccountNumber" to uAcct.ifBlank { uid.take(12) },
+                        "toAccountNumber" to tAcct,
+                        "fromName" to uName.take(80),
+                        "toName" to "Elijah Credit (Treasury)",
+                        "participantUids" to listOf(uid, TREASURY_UID),
                         "title" to "Loan Repayment: ${loan.purpose}".take(120),
                         "subtitle" to if (newStatus == "PAID") "Paid in full" else "Remaining: $${"%.2f".format(finalRemaining)}",
                         "category" to TransactionCategory.LOAN.name,
                         "amount" to clampedPay,
-                        "isCredit" to false,
                         "createdAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -1680,7 +1854,7 @@ class VibeReelRepository(
         }
     }
 
-    // --- Ad Campaign Operations ---
+    // --- Ad Campaign Operations (Paid to Treasury) ---
 
     suspend fun launchAdCampaign(
         reelId: String,
@@ -1700,23 +1874,23 @@ class VibeReelRepository(
             val totalBudget = roundCents(dailyBudget * durationDays)
             val cleanAudience = targetAudience.trim().ifBlank { "#elijah" }.take(64)
 
-            val bankRef = bankAccountRef()
-            val ownerRef = peopleCol().document(OWNER_PERSON_ID)
             val adRef = adsCol().document("ad_${UUID.randomUUID()}")
-            val txRef = transactionsCol().document("tx_${UUID.randomUUID()}")
+            val txRef = ledgerTxCol().document("tx_${UUID.randomUUID()}")
 
             firestoreDb().runTransaction { tx ->
-                val bankSnap = tx.get(bankRef)
-                val ownerSnap = tx.get(ownerRef)
-                require(bankSnap.exists()) { "Bank account unavailable" }
-                val bal = (bankSnap.get("balance") as? Number)?.toDouble() ?: 0.0
-                require(bal >= totalBudget) { "Insufficient bank balance (needs $${"%.2f".format(totalBudget)})" }
+                val tSnap = tx.get(treasuryRef())
+                val uSnap = tx.get(myWalletRef())
+                require(tSnap.exists() && uSnap.exists()) { "Wallet or Treasury unavailable" }
+                val uBal = (uSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                val tBal = (tSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                require(uBal >= totalBudget) { "Insufficient wallet balance (needs $${"%.2f".format(totalBudget)})" }
 
-                val nextBal = roundCents(bal - totalBudget)
-                tx.update(bankRef, mapOf("balance" to nextBal, "updatedAt" to FieldValue.serverTimestamp()))
-                if (ownerSnap.exists()) {
-                    tx.update(ownerRef, mapOf("balance" to nextBal, "updatedAt" to FieldValue.serverTimestamp()))
-                }
+                val uAcct = uSnap.getString("accountNumber") ?: ""
+                val uName = uSnap.getString("name") ?: "Elijah User"
+                val tAcct = tSnap.getString("accountNumber") ?: TREASURY_ACCOUNT_NUMBER
+
+                tx.update(myWalletRef(), mapOf("balance" to roundCents(uBal - totalBudget), "updatedAt" to FieldValue.serverTimestamp()))
+                tx.update(treasuryRef(), mapOf("balance" to roundCents(tBal + totalBudget), "updatedAt" to FieldValue.serverTimestamp()))
                 tx.set(
                     adRef,
                     mapOf(
@@ -1737,15 +1911,17 @@ class VibeReelRepository(
                 tx.set(
                     txRef,
                     mapOf(
-                        "userId" to uid,
-                        "personId" to OWNER_PERSON_ID,
-                        "counterpartyId" to "elijah_ads",
-                        "counterpartyName" to "Elijah Ads",
+                        "fromAccountId" to uid,
+                        "toAccountId" to TREASURY_ACCOUNT_ID,
+                        "fromAccountNumber" to uAcct.ifBlank { uid.take(12) },
+                        "toAccountNumber" to tAcct,
+                        "fromName" to uName.take(80),
+                        "toName" to "Elijah Ads (Treasury)",
+                        "participantUids" to listOf(uid, TREASURY_UID),
                         "title" to "Ad Boost: $cleanTitle".take(120),
                         "subtitle" to "$durationDays days • $goal • $cleanAudience".take(160),
                         "category" to TransactionCategory.AD_SPEND.name,
                         "amount" to totalBudget,
-                        "isCredit" to false,
                         "createdAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -1877,8 +2053,7 @@ class VibeReelRepository(
             }
             val ref = archRef()
             val existingSnap = ref.get().await()
-            val payload = mutableMapOf<String, Any>(
-                "userId" to uid,
+            val editablePayload = mapOf<String, Any>(
                 "projectName" to projectName.trim().ifBlank { "Elijah Studio Loft" }.take(80),
                 "ceilingHeightMeters" to ceilingHeightMeters.coerceIn(1.5f, 20f).toDouble(),
                 "costPerSqMeterUsd" to costPerSqMeterUsd.coerceIn(0f, 50000f).toDouble(),
@@ -1886,10 +2061,13 @@ class VibeReelRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             if (existingSnap.exists()) {
-                ref.update(payload).await()
+                ref.update(editablePayload).await()
             } else {
-                payload["createdAt"] = FieldValue.serverTimestamp()
-                ref.set(payload).await()
+                val createPayload = editablePayload + mapOf(
+                    "userId" to uid,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+                ref.set(createPayload).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -2041,8 +2219,11 @@ class VibeReelRepository(
 
     companion object {
         private const val TAG = "VibeReelRepository"
-        const val PRIMARY_BANK_ACCOUNT_ID = "primary_wallet"
-        const val OWNER_PERSON_ID = "person_owner"
+        const val TREASURY_ACCOUNT_ID = "elijah_treasury"
+        const val TREASURY_UID = "ELIJAH_TREASURY"
+        const val TREASURY_ACCOUNT_NUMBER = "0700000001"
+        const val TREASURY_INITIAL_RESERVE = 1_000_000.0
+        const val WELCOME_GRANT_USD = 100.0
         const val DEFAULT_ARCH_PROJECT_ID = "default_arch_project"
     }
 }

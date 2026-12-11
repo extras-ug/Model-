@@ -3,17 +3,22 @@ package com.example.data.repository
 import com.example.data.model.AdCampaign
 import com.example.data.model.BankAccount
 import com.example.data.model.BankTransaction
+import com.example.data.model.LibraryVideoClip
 import com.example.data.model.LoanRecord
 import com.example.data.model.PersonAccount
 import com.example.data.model.Reel
 import com.example.data.model.ReelComment
 import com.example.data.model.SavedMoleculeRecord
 import com.example.data.model.SavingsVault
+import com.example.data.model.SoundTrack
+import com.example.data.model.StudioCatalogConfig
 import com.example.data.model.TechProjectRecord
 import com.example.data.model.TechProjectType
 import com.example.data.model.TransactionCategory
 import com.example.data.model.UserProfile
 import com.example.data.model.VibeReelCatalog
+import com.example.science.ChemElementSpec
+import com.example.science.ElijahScienceClient
 import com.example.science.MoleculeAnalysis
 import com.example.science.MoleculeGraph
 import com.example.studio.ArchitectureRoom
@@ -30,6 +35,7 @@ import kotlin.math.roundToLong
 /**
  * In-memory local session store used only when the user explicitly selects
  * "Use Without Login (Guest Mode)". Never accesses Cloud Firestore.
+ * Mirrors the exact single-Treasury economy and database catalog shapes.
  */
 class GuestLocalStore {
     private val now = System.currentTimeMillis()
@@ -55,30 +61,82 @@ class GuestLocalStore {
     private val _followingIds = MutableStateFlow<Set<String>>(emptySet())
     private val _commentsByReel = MutableStateFlow<Map<String, List<ReelComment>>>(emptyMap())
 
-    private val _bankAccount = MutableStateFlow<BankAccount?>(
-        BankAccount(
-            accountId = VibeReelRepository.PRIMARY_BANK_ACCOUNT_ID,
-            accountNumber = "0710884216",
-            accountHolder = "Guest Creator",
-            tierLabel = "Elijah Checking • Guest Mode",
-            balance = 2450.0,
-            currency = "USD",
-            cardFrozen = false,
-            virtualCardLast4 = "8419",
-            monthlySpendLimit = 5000.0,
-            updatedAt = now
+    // Single Treasury ($1,000,000 - $100 disbursed to Guest wallet) + Single Guest Wallet ($100.00)
+    private val _wallets = MutableStateFlow(
+        listOf(
+            PersonAccount(
+                id = VibeReelRepository.TREASURY_ACCOUNT_ID,
+                ownerUid = VibeReelRepository.TREASURY_UID,
+                name = "Elijah Central Treasury",
+                handle = "@elijah_treasury",
+                accountNumber = VibeReelRepository.TREASURY_ACCOUNT_NUMBER,
+                balance = VibeReelRepository.TREASURY_INITIAL_RESERVE - VibeReelRepository.WELCOME_GRANT_USD,
+                accentColorHex = "#F59E0B",
+                isOwner = false,
+                isTreasury = true,
+                cardFrozen = false,
+                virtualCardLast4 = "0001",
+                monthlySpendLimit = 25000.0,
+                createdAt = now,
+                updatedAt = now
+            ),
+            PersonAccount(
+                id = GUEST_USER_ID,
+                ownerUid = GUEST_USER_ID,
+                name = "Guest Creator",
+                handle = "@elijah_guest",
+                accountNumber = "0710884216",
+                balance = VibeReelRepository.WELCOME_GRANT_USD,
+                accentColorHex = "#FF2D55",
+                isOwner = true,
+                isTreasury = false,
+                cardFrozen = false,
+                virtualCardLast4 = "4216",
+                monthlySpendLimit = 5000.0,
+                createdAt = now + 1,
+                updatedAt = now + 1
+            )
         )
     )
 
-    private val _people = MutableStateFlow(buildStarterPeople(now))
-    private val _transactions = MutableStateFlow(buildStarterTransactions(now))
-    private val _vaults = MutableStateFlow(buildStarterVaults(now))
+    private val _transactions = MutableStateFlow(
+        listOf(
+            BankTransaction(
+                id = "welcome_$GUEST_USER_ID",
+                personId = GUEST_USER_ID,
+                counterpartyId = VibeReelRepository.TREASURY_ACCOUNT_ID,
+                counterpartyName = "Elijah Central Treasury",
+                fromAccountId = VibeReelRepository.TREASURY_ACCOUNT_ID,
+                toAccountId = GUEST_USER_ID,
+                fromAccountNumber = VibeReelRepository.TREASURY_ACCOUNT_NUMBER,
+                toAccountNumber = "0710884216",
+                fromName = "Elijah Central Treasury",
+                toName = "Guest Creator",
+                participantUids = listOf(GUEST_USER_ID, VibeReelRepository.TREASURY_UID),
+                title = "Treasury Welcome Disbursement",
+                subtitle = "Funded from Elijah Central Treasury (ID ${VibeReelRepository.TREASURY_ACCOUNT_NUMBER})",
+                category = TransactionCategory.DISBURSEMENT,
+                amount = VibeReelRepository.WELCOME_GRANT_USD,
+                isCredit = true,
+                createdAt = now
+            )
+        )
+    )
+
+    private val _vaults = MutableStateFlow<List<SavingsVault>>(emptyList())
     private val _loans = MutableStateFlow<List<LoanRecord>>(emptyList())
     private val _adCampaigns = MutableStateFlow(buildStarterAds(now))
     private val _studioExports = MutableStateFlow<List<StudioExportRecord>>(emptyList())
     private val _archProject = MutableStateFlow<Triple<String, Float, Pair<Float, List<ArchitectureRoom>>>?>(null)
     private val _savedMolecules = MutableStateFlow<List<SavedMoleculeRecord>>(emptyList())
     private val _techProjects = MutableStateFlow<List<TechProjectRecord>>(emptyList())
+
+    private val _sounds = MutableStateFlow(VibeReelCatalog.sounds)
+    private val _libraryClips = MutableStateFlow(VibeReelCatalog.libraryVideoClips)
+    private val _hashtags = MutableStateFlow(VibeReelCatalog.trendingHashtags)
+    private val _scienceElements = MutableStateFlow(ElijahScienceClient.defaultElements)
+    private val _sciencePresets = MutableStateFlow(ElijahScienceClient.defaultPresets)
+    private val _studioPresets = MutableStateFlow(StudioCatalogConfig())
 
     fun observeUserProfile(): Flow<UserProfile?> = _userProfile.asStateFlow()
 
@@ -99,17 +157,52 @@ class GuestLocalStore {
         map[reelId].orEmpty().sortedBy { it.createdAt }
     }
 
-    fun observeBankAccount(): Flow<BankAccount?> = _bankAccount.asStateFlow()
-    fun observePeople(): Flow<List<PersonAccount>> = _people.map { list ->
-        list.sortedWith(compareByDescending<PersonAccount> { it.isOwner }.thenBy { it.createdAt })
+    fun observeBankAccount(): Flow<BankAccount?> = _wallets.map { list ->
+        list.firstOrNull { it.id == GUEST_USER_ID }?.let { w ->
+            BankAccount(
+                accountId = w.id,
+                accountNumber = w.accountNumber,
+                accountHolder = w.name,
+                tierLabel = "Elijah Checking • Guest Mode",
+                balance = w.balance,
+                currency = "USD",
+                isTreasury = false,
+                cardFrozen = w.cardFrozen,
+                virtualCardLast4 = w.virtualCardLast4,
+                monthlySpendLimit = w.monthlySpendLimit,
+                updatedAt = w.updatedAt
+            )
+        }
+    }
+
+    fun observePeople(): Flow<List<PersonAccount>> = _wallets.map { list ->
+        list.sortedWith(
+            compareByDescending<PersonAccount> { it.isTreasury }
+                .thenByDescending { it.isOwner }
+                .thenBy { it.createdAt }
+        )
     }
 
     fun observeTransactions(): Flow<List<BankTransaction>> = _transactions.map { list ->
-        list.sortedByDescending { it.createdAt }
+        list.map { tx ->
+            tx.copy(
+                personId = GUEST_USER_ID,
+                isCredit = tx.toAccountId == GUEST_USER_ID
+            )
+        }.sortedByDescending { it.createdAt }
     }
 
-    fun observeTransactionsForPerson(personId: String): Flow<List<BankTransaction>> = _transactions.map { list ->
-        list.filter { it.personId == personId }.sortedByDescending { it.createdAt }
+    fun observeTransactionsForPerson(accountId: String): Flow<List<BankTransaction>> = _transactions.map { list ->
+        list.filter {
+            it.fromAccountId == accountId ||
+                it.toAccountId == accountId ||
+                (accountId == GUEST_USER_ID && (it.fromAccountId.startsWith("vault_") || it.toAccountId.startsWith("vault_")))
+        }.map { tx ->
+            tx.copy(
+                personId = accountId,
+                isCredit = tx.toAccountId == accountId
+            )
+        }.sortedByDescending { it.createdAt }
     }
 
     fun observeSavingsVaults(): Flow<List<SavingsVault>> = _vaults.map { list ->
@@ -139,6 +232,13 @@ class GuestLocalStore {
         list.sortedByDescending { it.updatedAt }
     }
 
+    fun observeSounds(): Flow<List<SoundTrack>> = _sounds.asStateFlow()
+    fun observeLibraryClips(): Flow<List<LibraryVideoClip>> = _libraryClips.asStateFlow()
+    fun observeTrendingHashtags(): Flow<List<String>> = _hashtags.asStateFlow()
+    fun observeScienceElements(): Flow<List<ChemElementSpec>> = _scienceElements.asStateFlow()
+    fun observeSciencePresets(): Flow<List<MoleculeGraph>> = _sciencePresets.asStateFlow()
+    fun observeStudioPresets(): Flow<StudioCatalogConfig> = _studioPresets.asStateFlow()
+
     fun updateUserProfile(displayName: String, handle: String, bio: String): Result<Unit> {
         val cleanName = displayName.trim().take(50)
         if (cleanName.isEmpty()) return Result.failure(IllegalArgumentException("Display name cannot be empty"))
@@ -153,6 +253,9 @@ class GuestLocalStore {
                 bio = cleanBio,
                 updatedAt = ts
             )
+        }
+        _wallets.update { list ->
+            list.map { if (it.id == GUEST_USER_ID) it.copy(name = cleanName, handle = formattedHandle, updatedAt = ts) else it }
         }
         return Result.success(Unit)
     }
@@ -282,164 +385,110 @@ class GuestLocalStore {
         return Result.success(Unit)
     }
 
-    fun addPerson(
-        name: String,
-        handle: String,
-        initialBalance: Double,
-        customAccountId: String = ""
-    ): Result<PersonAccount> {
-        val cleanName = name.trim().take(48)
-        if (cleanName.isEmpty()) return Result.failure(IllegalArgumentException("Enter person's name"))
-        val formattedHandle = handle.trim()
-            .ifBlank { "@${cleanName.lowercase().replace(Regex("[^a-z0-9]+"), "_")}" }
-            .let { if (it.startsWith("@")) it else "@$it" }
-            .take(32)
-            .let { if (it.length >= 2) it else "@user" }
-        val normalizedCustomId = customAccountId.trim().replace(Regex("\\s+"), "").take(24)
-        if (normalizedCustomId.isNotEmpty() && _people.value.any { it.accountNumber == normalizedCustomId }) {
-            return Result.failure(IllegalArgumentException("Elijah ID $normalizedCustomId is already assigned"))
+    fun updateMyAccountId(newAccountId: String): Result<String> {
+        val cleanId = newAccountId.trim().replace(Regex("[^a-zA-Z0-9_-]"), "").take(24)
+        if (cleanId.length < 4) return Result.failure(IllegalArgumentException("Account ID must be at least 4 characters"))
+        if (cleanId == VibeReelRepository.TREASURY_ACCOUNT_NUMBER) {
+            return Result.failure(IllegalArgumentException("Reserved for Elijah Central Treasury"))
         }
-        val roundedBalance = roundCents(initialBalance.coerceAtLeast(0.0))
-        val palette = listOf("#00F0FF", "#FF2D55", "#10B981", "#8B5CF6", "#F59E0B")
-        val accent = palette[_people.value.size % palette.size]
-        val acctId = normalizedCustomId.ifBlank { "07${(10000000..99999999).random()}" }
         val ts = System.currentTimeMillis()
-        val person = PersonAccount(
-            id = "person_${UUID.randomUUID()}",
-            name = cleanName,
-            handle = formattedHandle,
-            accountNumber = acctId,
-            balance = roundedBalance,
-            accentColorHex = accent,
-            isOwner = false,
-            createdAt = ts,
-            updatedAt = ts
-        )
-        _people.update { it + person }
-        if (roundedBalance > 0.0) {
-            appendTx(
-                personId = person.id,
-                counterpartyId = "bank_treasury",
-                counterpartyName = "Opening Deposit",
-                title = "Account Funded",
-                subtitle = "ID $acctId initial balance for $cleanName".take(160),
-                category = TransactionCategory.DEPOSIT,
-                amount = roundedBalance,
-                isCredit = true
-            )
+        _wallets.update { list ->
+            list.map { if (it.id == GUEST_USER_ID) it.copy(accountNumber = cleanId, updatedAt = ts) else it }
         }
-        return Result.success(person)
+        return Result.success(cleanId)
     }
 
-    fun depositToPerson(personId: String, amount: Double, sourceLabel: String): Result<Unit> {
-        if (amount <= 0.0) return Result.failure(IllegalArgumentException("Amount must be greater than zero"))
+    fun requestTreasuryDisbursement(targetAccountId: String, amount: Double, reason: String): Result<Unit> {
+        if (targetAccountId == VibeReelRepository.TREASURY_ACCOUNT_ID) {
+            return Result.failure(IllegalArgumentException("Treasury cannot disburse to itself"))
+        }
+        if (amount !in 1.0..10000.0) {
+            return Result.failure(IllegalArgumentException("Disbursement must be between $1 and $10,000"))
+        }
         val rounded = roundCents(amount)
-        val target = _people.value.firstOrNull { it.id == personId }
-            ?: return Result.failure(IllegalStateException("Person account not found"))
-        val cleanSource = sourceLabel.trim().ifBlank { "Instant Deposit" }.take(60)
+        val treasury = _wallets.value.firstOrNull { it.id == VibeReelRepository.TREASURY_ACCOUNT_ID }
+            ?: return Result.failure(IllegalStateException("Treasury unavailable"))
+        val target = _wallets.value.firstOrNull { it.id == targetAccountId }
+            ?: return Result.failure(IllegalStateException("Recipient wallet unavailable"))
+        if (treasury.balance < rounded) {
+            return Result.failure(IllegalArgumentException("Treasury reserve insufficient"))
+        }
         val ts = System.currentTimeMillis()
-        _people.update { list ->
-            list.map { if (it.id == personId) it.copy(balance = roundCents(it.balance + rounded), updatedAt = ts) else it }
+        _wallets.update { list ->
+            list.map {
+                when (it.id) {
+                    treasury.id -> it.copy(balance = roundCents(it.balance - rounded), updatedAt = ts)
+                    target.id -> it.copy(balance = roundCents(it.balance + rounded), updatedAt = ts)
+                    else -> it
+                }
+            }
         }
-        if (target.isOwner) {
-            updateOwnerBankBalance(roundCents((_bankAccount.value?.balance ?: 0.0) + rounded))
-        }
-        appendTx(
-            personId = personId,
-            counterpartyId = "external_funding",
-            counterpartyName = cleanSource,
-            title = "Deposit Added",
-            subtitle = cleanSource,
-            category = TransactionCategory.DEPOSIT,
-            amount = rounded,
-            isCredit = true
+        appendLedger(
+            from = treasury,
+            to = target,
+            title = reason.trim().ifBlank { "Treasury Disbursement" }.take(120),
+            subtitle = "Disbursed from Treasury ID ${treasury.accountNumber} -> ID ${target.accountNumber}",
+            category = TransactionCategory.DISBURSEMENT,
+            amount = rounded
         )
         return Result.success(Unit)
     }
 
     fun transferBetweenPeople(
-        fromPersonId: String,
-        toPersonId: String,
+        fromAccountId: String,
+        toAccountId: String,
         amount: Double,
         note: String
     ): Result<Unit> {
-        if (fromPersonId == toPersonId) return Result.failure(IllegalArgumentException("Choose two different people for transfer"))
+        if (fromAccountId == toAccountId) return Result.failure(IllegalArgumentException("Choose two different wallets"))
         if (amount <= 0.0) return Result.failure(IllegalArgumentException("Amount must be greater than zero"))
-        val rounded = roundCents(amount)
-        val cleanNote = note.trim().ifBlank { "Elijah P2P Transfer" }.take(80)
-        val from = _people.value.firstOrNull { it.id == fromPersonId }
-            ?: return Result.failure(IllegalStateException("Sender not found"))
-        val to = _people.value.firstOrNull { it.id == toPersonId }
-            ?: return Result.failure(IllegalStateException("Recipient not found"))
-        if (from.balance < rounded) {
-            return Result.failure(IllegalArgumentException("${from.name} has insufficient funds ($${"%,.2f".format(from.balance)})"))
+        if (fromAccountId == VibeReelRepository.TREASURY_ACCOUNT_ID) {
+            return requestTreasuryDisbursement(toAccountId, amount, note.ifBlank { "Treasury Disbursement" })
         }
+        val rounded = roundCents(amount)
+        val from = _wallets.value.firstOrNull { it.id == fromAccountId }
+            ?: return Result.failure(IllegalStateException("Sender wallet not found"))
+        val to = _wallets.value.firstOrNull { it.id == toAccountId }
+            ?: return Result.failure(IllegalStateException("Recipient wallet not found"))
+        if (from.cardFrozen) return Result.failure(IllegalStateException("Your wallet card is frozen."))
+        if (from.balance < rounded) return Result.failure(IllegalArgumentException("Insufficient funds"))
         val ts = System.currentTimeMillis()
-        _people.update { list ->
+        _wallets.update { list ->
             list.map {
                 when (it.id) {
-                    fromPersonId -> it.copy(balance = roundCents(it.balance - rounded), updatedAt = ts)
-                    toPersonId -> it.copy(balance = roundCents(it.balance + rounded), updatedAt = ts)
+                    from.id -> it.copy(balance = roundCents(it.balance - rounded), updatedAt = ts)
+                    to.id -> it.copy(balance = roundCents(it.balance + rounded), updatedAt = ts)
                     else -> it
                 }
             }
         }
-        if (from.isOwner || to.isOwner) {
-            val delta = if (from.isOwner) -rounded else rounded
-            updateOwnerBankBalance(roundCents(((_bankAccount.value?.balance ?: 0.0) + delta).coerceAtLeast(0.0)))
-        }
-        appendTx(
-            personId = fromPersonId,
-            counterpartyId = toPersonId,
-            counterpartyName = to.name.take(80),
-            title = "Sent to ${to.name} (ID ${to.accountNumber})".take(120),
-            subtitle = cleanNote,
+        appendLedger(
+            from = from,
+            to = to,
+            title = "${from.name} -> ${to.name} (ID ${to.accountNumber})".take(120),
+            subtitle = note.trim().ifBlank { "Elijah P2P Transfer" }.take(140),
             category = TransactionCategory.TRANSFER,
-            amount = rounded,
-            isCredit = false
-        )
-        appendTx(
-            personId = toPersonId,
-            counterpartyId = fromPersonId,
-            counterpartyName = from.name.take(80),
-            title = "Received from ${from.name} (ID ${from.accountNumber})".take(120),
-            subtitle = cleanNote,
-            category = TransactionCategory.TRANSFER,
-            amount = rounded,
-            isCredit = true
+            amount = rounded
         )
         return Result.success(Unit)
     }
 
     fun transferByAccountId(
-        fromPersonId: String,
+        fromAccountId: String,
         recipientAccountId: String,
-        recipientNameIfNew: String,
         amount: Double,
         note: String
     ): Result<PersonAccount> {
-        val cleanId = recipientAccountId.trim().replace(Regex("\\s+"), "").take(24)
-        if (cleanId.isEmpty()) return Result.failure(IllegalArgumentException("Enter an Elijah Account ID (e.g. 0732884216)"))
-        if (amount <= 0.0) return Result.failure(IllegalArgumentException("Amount must be greater than zero"))
-        val from = _people.value.firstOrNull { it.id == fromPersonId }
-            ?: return Result.failure(IllegalStateException("Sender not found"))
-        if (from.accountNumber.equals(cleanId, ignoreCase = true)) {
-            return Result.failure(IllegalArgumentException("Recipient ID must be different from sender ID"))
-        }
-        val toPerson = _people.value.firstOrNull { it.accountNumber == cleanId } ?: run {
-            val resolvedName = recipientNameIfNew.trim().ifBlank { "ID $cleanId" }.take(48)
-            addPerson(
-                name = resolvedName,
-                handle = "@id_${cleanId.takeLast(6).lowercase()}",
-                initialBalance = 0.0,
-                customAccountId = cleanId
-            ).getOrElse { return Result.failure(it) }
-        }
-        val cleanNote = note.trim().ifBlank { "Elijah ID Transfer -> $cleanId" }.take(80)
-        transferBetweenPeople(fromPersonId, toPerson.id, roundCents(amount), cleanNote)
+        val cleanId = recipientAccountId.trim().replace(Regex("[^a-zA-Z0-9_-]"), "").take(24)
+        if (cleanId.isEmpty()) return Result.failure(IllegalArgumentException("Enter an Elijah Account ID"))
+        val to = _wallets.value.firstOrNull { it.accountNumber == cleanId }
+            ?: return Result.failure(
+                IllegalStateException("Guest Mode only holds your local wallet & Treasury. Sign in with Google to send money to real users on Firestore.")
+            )
+        transferBetweenPeople(fromAccountId, to.id, roundCents(amount), note)
             .onFailure { return Result.failure(it) }
-        val updatedRecipient = _people.value.firstOrNull { it.id == toPerson.id } ?: toPerson
-        return Result.success(updatedRecipient)
+        val updated = _wallets.value.firstOrNull { it.id == to.id } ?: to
+        return Result.success(updated)
     }
 
     fun payServiceBill(serviceName: String, reference: String, amount: Double): Result<Unit> {
@@ -447,51 +496,52 @@ class GuestLocalStore {
         val cleanRef = reference.trim().take(48)
         if (cleanService.isEmpty() || cleanRef.isEmpty()) return Result.failure(IllegalArgumentException("Enter service details"))
         if (amount <= 0.0) return Result.failure(IllegalArgumentException("Amount must be greater than zero"))
-        val bank = _bankAccount.value ?: return Result.failure(IllegalStateException("Bank account unavailable"))
-        if (bank.cardFrozen) return Result.failure(IllegalStateException("Your card & payments are frozen. Unfreeze card first."))
+        val guest = myWallet() ?: return Result.failure(IllegalStateException("Wallet unavailable"))
+        val treasury = treasuryWallet() ?: return Result.failure(IllegalStateException("Treasury unavailable"))
+        if (guest.cardFrozen) return Result.failure(IllegalStateException("Your card & payments are frozen."))
         val rounded = roundCents(amount)
-        if (bank.balance < rounded) return Result.failure(IllegalArgumentException("Insufficient bank balance"))
-        updateOwnerBalances(roundCents(bank.balance - rounded))
-        appendTx(
-            personId = VibeReelRepository.OWNER_PERSON_ID,
-            counterpartyId = "utility_biller",
-            counterpartyName = cleanService,
+        if (guest.balance < rounded) return Result.failure(IllegalArgumentException("Insufficient wallet balance"))
+        moveFunds(guest.id, treasury.id, rounded)
+        appendLedger(
+            from = guest,
+            to = treasury.copy(name = cleanService),
             title = cleanService,
-            subtitle = "Ref: $cleanRef",
+            subtitle = "Ref: $cleanRef • Settled to Treasury",
             category = TransactionCategory.UTILITY,
-            amount = rounded,
-            isCredit = false
+            amount = rounded
         )
         return Result.success(Unit)
     }
 
     fun claimCreatorEarnings(totalLikes: Long): Result<Double> {
         val bonus = roundCents((totalLikes.coerceAtLeast(10L) * 0.35).coerceIn(12.0, 250.0))
-        val bal = _bankAccount.value?.balance ?: 0.0
-        updateOwnerBalances(roundCents(bal + bonus))
-        appendTx(
-            personId = VibeReelRepository.OWNER_PERSON_ID,
-            counterpartyId = "creator_fund",
-            counterpartyName = "Elijah Creator Fund",
-            title = "Creator Rewards Claimed",
-            subtitle = "Monetization payout from reel engagement",
+        val guest = myWallet() ?: return Result.failure(IllegalStateException("Wallet unavailable"))
+        val treasury = treasuryWallet() ?: return Result.failure(IllegalStateException("Treasury unavailable"))
+        if (treasury.balance < bonus) return Result.failure(IllegalStateException("Treasury reserve insufficient"))
+        moveFunds(treasury.id, guest.id, bonus)
+        appendLedger(
+            from = treasury.copy(name = "Elijah Creator Fund (Treasury)"),
+            to = guest,
+            title = "Creator Rewards Disbursed",
+            subtitle = "Engagement royalty paid from Central Treasury",
             category = TransactionCategory.REWARD,
-            amount = bonus,
-            isCredit = true
+            amount = bonus
         )
         return Result.success(bonus)
     }
 
     fun toggleCardFrozen(): Result<Boolean> {
-        val bank = _bankAccount.value ?: return Result.failure(IllegalStateException("Account not found"))
-        val next = !bank.cardFrozen
-        _bankAccount.value = bank.copy(cardFrozen = next, updatedAt = System.currentTimeMillis())
+        val guest = myWallet() ?: return Result.failure(IllegalStateException("Wallet not found"))
+        val next = !guest.cardFrozen
+        val ts = System.currentTimeMillis()
+        _wallets.update { list -> list.map { if (it.id == GUEST_USER_ID) it.copy(cardFrozen = next, updatedAt = ts) else it } }
         return Result.success(next)
     }
 
     fun updateCardSpendLimit(limit: Double): Result<Unit> {
         if (limit !in 100.0..25000.0) return Result.failure(IllegalArgumentException("Limit must be between $100 and $25,000"))
-        _bankAccount.update { it?.copy(monthlySpendLimit = roundCents(limit), updatedAt = System.currentTimeMillis()) }
+        val ts = System.currentTimeMillis()
+        _wallets.update { list -> list.map { if (it.id == GUEST_USER_ID) it.copy(monthlySpendLimit = roundCents(limit), updatedAt = ts) else it } }
         return Result.success(Unit)
     }
 
@@ -506,8 +556,8 @@ class GuestLocalStore {
         if (cleanName.isEmpty()) return Result.failure(IllegalArgumentException("Enter a savings goal name"))
         if (targetAmount <= 0.0) return Result.failure(IllegalArgumentException("Target amount must be greater than zero"))
         val roundedDeposit = roundCents(initialDeposit.coerceAtLeast(0.0))
-        val bank = _bankAccount.value ?: return Result.failure(IllegalStateException("Bank account unavailable"))
-        if (bank.balance < roundedDeposit) return Result.failure(IllegalArgumentException("Insufficient bank balance for initial deposit"))
+        val guest = myWallet() ?: return Result.failure(IllegalStateException("Wallet unavailable"))
+        if (guest.balance < roundedDeposit) return Result.failure(IllegalArgumentException("Insufficient wallet balance for initial deposit"))
         val ts = System.currentTimeMillis()
         val vault = SavingsVault(
             id = "vault_${UUID.randomUUID()}",
@@ -520,16 +570,18 @@ class GuestLocalStore {
         )
         _vaults.update { listOf(vault) + it }
         if (roundedDeposit > 0.0) {
-            updateOwnerBalances(roundCents(bank.balance - roundedDeposit))
-            appendTx(
-                personId = VibeReelRepository.OWNER_PERSON_ID,
-                counterpartyId = vault.id,
-                counterpartyName = cleanName,
+            adjustWalletBalance(GUEST_USER_ID, -roundedDeposit)
+            appendRawTx(
+                fromId = GUEST_USER_ID,
+                toId = vault.id,
+                fromNum = guest.accountNumber,
+                toNum = "VAULT",
+                fromName = guest.name,
+                toName = cleanName,
                 title = "Saved to $cleanName",
-                subtitle = "Initial vault deposit (${apyPercent}% APY)",
+                subtitle = "Initial vault transfer (${apyPercent}% APY)",
                 category = TransactionCategory.SAVINGS,
-                amount = roundedDeposit,
-                isCredit = false
+                amount = roundedDeposit
             )
         }
         return Result.success(Unit)
@@ -538,22 +590,24 @@ class GuestLocalStore {
     fun depositToSavingsVault(vault: SavingsVault, amount: Double): Result<Unit> {
         if (amount <= 0.0) return Result.failure(IllegalArgumentException("Amount must be greater than zero"))
         val rounded = roundCents(amount)
-        val bank = _bankAccount.value ?: return Result.failure(IllegalStateException("Bank account unavailable"))
-        if (bank.balance < rounded) return Result.failure(IllegalArgumentException("Insufficient bank balance"))
+        val guest = myWallet() ?: return Result.failure(IllegalStateException("Wallet unavailable"))
+        if (guest.balance < rounded) return Result.failure(IllegalArgumentException("Insufficient wallet balance"))
         val ts = System.currentTimeMillis()
-        updateOwnerBalances(roundCents(bank.balance - rounded))
+        adjustWalletBalance(GUEST_USER_ID, -rounded)
         _vaults.update { list ->
             list.map { if (it.id == vault.id) it.copy(savedAmount = roundCents(it.savedAmount + rounded), updatedAt = ts) else it }
         }
-        appendTx(
-            personId = VibeReelRepository.OWNER_PERSON_ID,
-            counterpartyId = vault.id,
-            counterpartyName = vault.name.take(80),
+        appendRawTx(
+            fromId = GUEST_USER_ID,
+            toId = vault.id,
+            fromNum = guest.accountNumber,
+            toNum = "VAULT",
+            fromName = guest.name,
+            toName = vault.name,
             title = "Saved to ${vault.name}".take(120),
             subtitle = "${vault.apyPercent}% APY Vault transfer",
             category = TransactionCategory.SAVINGS,
-            amount = rounded,
-            isCredit = false
+            amount = rounded
         )
         return Result.success(Unit)
     }
@@ -564,21 +618,23 @@ class GuestLocalStore {
         val current = _vaults.value.firstOrNull { it.id == vault.id }
             ?: return Result.failure(IllegalStateException("Vault not found"))
         if (current.savedAmount < rounded) return Result.failure(IllegalArgumentException("Insufficient balance in ${vault.name}"))
-        val bank = _bankAccount.value ?: return Result.failure(IllegalStateException("Bank account unavailable"))
+        val guest = myWallet() ?: return Result.failure(IllegalStateException("Wallet unavailable"))
         val ts = System.currentTimeMillis()
-        updateOwnerBalances(roundCents(bank.balance + rounded))
+        adjustWalletBalance(GUEST_USER_ID, rounded)
         _vaults.update { list ->
             list.map { if (it.id == vault.id) it.copy(savedAmount = roundCents(it.savedAmount - rounded), updatedAt = ts) else it }
         }
-        appendTx(
-            personId = VibeReelRepository.OWNER_PERSON_ID,
-            counterpartyId = vault.id,
-            counterpartyName = vault.name.take(80),
+        appendRawTx(
+            fromId = vault.id,
+            toId = GUEST_USER_ID,
+            fromNum = "VAULT",
+            toNum = guest.accountNumber,
+            fromName = vault.name,
+            toName = guest.name,
             title = "Withdrew from ${vault.name}".take(120),
-            subtitle = "Transferred back to Elijah Checking",
+            subtitle = "Transferred back to Elijah Wallet",
             category = TransactionCategory.SAVINGS,
-            amount = rounded,
-            isCredit = true
+            amount = rounded
         )
         return Result.success(Unit)
     }
@@ -586,20 +642,26 @@ class GuestLocalStore {
     fun claimVaultInterest(vault: SavingsVault): Result<Double> {
         val current = _vaults.value.firstOrNull { it.id == vault.id }
             ?: return Result.failure(IllegalStateException("Vault not found"))
+        val treasury = treasuryWallet() ?: return Result.failure(IllegalStateException("Treasury unavailable"))
+        val guest = myWallet() ?: return Result.failure(IllegalStateException("Wallet unavailable"))
         val interest = roundCents((current.savedAmount * (current.apyPercent / 100.0) / 12.0).coerceAtLeast(1.25))
+        if (treasury.balance < interest) return Result.failure(IllegalStateException("Treasury reserve insufficient"))
         val ts = System.currentTimeMillis()
+        adjustWalletBalance(VibeReelRepository.TREASURY_ACCOUNT_ID, -interest)
         _vaults.update { list ->
             list.map { if (it.id == vault.id) it.copy(savedAmount = roundCents(it.savedAmount + interest), updatedAt = ts) else it }
         }
-        appendTx(
-            personId = VibeReelRepository.OWNER_PERSON_ID,
-            counterpartyId = vault.id,
-            counterpartyName = vault.name.take(80),
+        appendRawTx(
+            fromId = VibeReelRepository.TREASURY_ACCOUNT_ID,
+            toId = GUEST_USER_ID,
+            fromNum = treasury.accountNumber,
+            toNum = guest.accountNumber,
+            fromName = treasury.name,
+            toName = "${vault.name} Vault",
             title = "Interest Earned: ${vault.name}".take(120),
-            subtitle = "${vault.apyPercent}% APY monthly yield",
+            subtitle = "${vault.apyPercent}% APY yield funded by Treasury",
             category = TransactionCategory.REWARD,
-            amount = interest,
-            isCredit = true
+            amount = interest
         )
         return Result.success(interest)
     }
@@ -608,8 +670,10 @@ class GuestLocalStore {
         val cleanPurpose = purpose.trim().take(60).ifBlank { "Creator Growth Loan" }
         if (amount !in 50.0..5000.0) return Result.failure(IllegalArgumentException("Loan amount must be between $50 and $5,000"))
         if (termMonths !in listOf(3, 6, 12)) return Result.failure(IllegalArgumentException("Choose 3, 6, or 12 months"))
-        val bank = _bankAccount.value ?: return Result.failure(IllegalStateException("Bank account unavailable"))
+        val guest = myWallet() ?: return Result.failure(IllegalStateException("Wallet unavailable"))
+        val treasury = treasuryWallet() ?: return Result.failure(IllegalStateException("Treasury unavailable"))
         val roundedPrincipal = roundCents(amount)
+        if (treasury.balance < roundedPrincipal) return Result.failure(IllegalStateException("Treasury reserve insufficient"))
         val apr = when (termMonths) {
             3 -> 6.9
             6 -> 8.5
@@ -630,17 +694,15 @@ class GuestLocalStore {
             createdAt = ts,
             updatedAt = ts
         )
-        updateOwnerBalances(roundCents(bank.balance + roundedPrincipal))
+        moveFunds(treasury.id, guest.id, roundedPrincipal)
         _loans.update { listOf(loan) + it }
-        appendTx(
-            personId = VibeReelRepository.OWNER_PERSON_ID,
-            counterpartyId = "elijah_credit",
-            counterpartyName = "Elijah Credit",
+        appendLedger(
+            from = treasury.copy(name = "Elijah Credit (Treasury)"),
+            to = guest,
             title = "Loan Disbursed: $cleanPurpose".take(120),
-            subtitle = "$termMonths mo @ $apr% APR • Credited to Bank",
+            subtitle = "$termMonths mo @ $apr% APR • Funded by Treasury",
             category = TransactionCategory.LOAN,
-            amount = roundedPrincipal,
-            isCredit = true
+            amount = roundedPrincipal
         )
         return Result.success(Unit)
     }
@@ -650,30 +712,29 @@ class GuestLocalStore {
             return Result.failure(IllegalArgumentException("Loan is already paid off"))
         }
         if (amount <= 0.0) return Result.failure(IllegalArgumentException("Repayment amount must be positive"))
-        val bank = _bankAccount.value ?: return Result.failure(IllegalStateException("Bank account unavailable"))
+        val guest = myWallet() ?: return Result.failure(IllegalStateException("Wallet unavailable"))
+        val treasury = treasuryWallet() ?: return Result.failure(IllegalStateException("Treasury unavailable"))
         val current = _loans.value.firstOrNull { it.id == loan.id }
             ?: return Result.failure(IllegalStateException("Loan unavailable"))
         val payment = roundCents(amount.coerceAtMost(current.remainingAmount))
-        if (bank.balance < payment) return Result.failure(IllegalArgumentException("Insufficient bank balance for repayment"))
+        if (guest.balance < payment) return Result.failure(IllegalArgumentException("Insufficient wallet balance for repayment"))
         val newRemaining = roundCents((current.remainingAmount - payment).coerceAtLeast(0.0))
         val newStatus = if (newRemaining <= 0.01) "PAID" else "ACTIVE"
         val finalRemaining = if (newStatus == "PAID") 0.0 else newRemaining
         val ts = System.currentTimeMillis()
-        updateOwnerBalances(roundCents(bank.balance - payment))
+        moveFunds(guest.id, treasury.id, payment)
         _loans.update { list ->
             list.map {
                 if (it.id == loan.id) it.copy(remainingAmount = finalRemaining, status = newStatus, updatedAt = ts) else it
             }
         }
-        appendTx(
-            personId = VibeReelRepository.OWNER_PERSON_ID,
-            counterpartyId = loan.id,
-            counterpartyName = "Elijah Credit",
+        appendLedger(
+            from = guest,
+            to = treasury.copy(name = "Elijah Credit (Treasury)"),
             title = "Loan Repayment: ${loan.purpose}".take(120),
             subtitle = if (newStatus == "PAID") "Paid in full" else "Remaining: $${"%.2f".format(finalRemaining)}",
             category = TransactionCategory.LOAN,
-            amount = payment,
-            isCredit = false
+            amount = payment
         )
         return Result.success(Unit)
     }
@@ -690,8 +751,9 @@ class GuestLocalStore {
         if (dailyBudget !in 5.0..500.0) return Result.failure(IllegalArgumentException("Daily budget must be between $5 and $500"))
         if (durationDays !in 1..30) return Result.failure(IllegalArgumentException("Duration must be between 1 and 30 days"))
         val totalBudget = roundCents(dailyBudget * durationDays)
-        val bank = _bankAccount.value ?: return Result.failure(IllegalStateException("Bank account unavailable"))
-        if (bank.balance < totalBudget) return Result.failure(IllegalArgumentException("Insufficient bank balance (needs $${"%.2f".format(totalBudget)})"))
+        val guest = myWallet() ?: return Result.failure(IllegalStateException("Wallet unavailable"))
+        val treasury = treasuryWallet() ?: return Result.failure(IllegalStateException("Treasury unavailable"))
+        if (guest.balance < totalBudget) return Result.failure(IllegalArgumentException("Insufficient wallet balance (needs $${"%.2f".format(totalBudget)})"))
         val cleanTitle = campaignTitle.trim().take(60).ifBlank { "Reel Boost Campaign" }
         val cleanAudience = targetAudience.trim().ifBlank { "#elijah" }.take(64)
         val ts = System.currentTimeMillis()
@@ -709,17 +771,15 @@ class GuestLocalStore {
             createdAt = ts,
             updatedAt = ts
         )
-        updateOwnerBalances(roundCents(bank.balance - totalBudget))
+        moveFunds(guest.id, treasury.id, totalBudget)
         _adCampaigns.update { listOf(campaign) + it }
-        appendTx(
-            personId = VibeReelRepository.OWNER_PERSON_ID,
-            counterpartyId = "elijah_ads",
-            counterpartyName = "Elijah Ads",
+        appendLedger(
+            from = guest,
+            to = treasury.copy(name = "Elijah Ads (Treasury)"),
             title = "Ad Boost: $cleanTitle".take(120),
             subtitle = "$durationDays days • $goal • $cleanAudience".take(160),
             category = TransactionCategory.AD_SPEND,
-            amount = totalBudget,
-            isCredit = false
+            amount = totalBudget
         )
         return Result.success(Unit)
     }
@@ -824,39 +884,82 @@ class GuestLocalStore {
         return Result.success(Unit)
     }
 
-    private fun updateOwnerBalances(nextBalance: Double) {
-        updateOwnerBankBalance(nextBalance)
+    private fun myWallet(): PersonAccount? = _wallets.value.firstOrNull { it.id == GUEST_USER_ID }
+    private fun treasuryWallet(): PersonAccount? = _wallets.value.firstOrNull { it.id == VibeReelRepository.TREASURY_ACCOUNT_ID }
+
+    private fun moveFunds(fromId: String, toId: String, amount: Double) {
         val ts = System.currentTimeMillis()
-        _people.update { list ->
-            list.map { if (it.isOwner) it.copy(balance = nextBalance, updatedAt = ts) else it }
+        _wallets.update { list ->
+            list.map {
+                when (it.id) {
+                    fromId -> it.copy(balance = roundCents((it.balance - amount).coerceAtLeast(0.0)), updatedAt = ts)
+                    toId -> it.copy(balance = roundCents(it.balance + amount), updatedAt = ts)
+                    else -> it
+                }
+            }
         }
     }
 
-    private fun updateOwnerBankBalance(nextBalance: Double) {
+    private fun adjustWalletBalance(walletId: String, delta: Double) {
         val ts = System.currentTimeMillis()
-        _bankAccount.update { it?.copy(balance = nextBalance, updatedAt = ts) }
+        _wallets.update { list ->
+            list.map {
+                if (it.id == walletId) it.copy(balance = roundCents((it.balance + delta).coerceAtLeast(0.0)), updatedAt = ts) else it
+            }
+        }
     }
 
-    private fun appendTx(
-        personId: String,
-        counterpartyId: String,
-        counterpartyName: String,
+    private fun appendLedger(
+        from: PersonAccount,
+        to: PersonAccount,
         title: String,
         subtitle: String,
         category: TransactionCategory,
-        amount: Double,
-        isCredit: Boolean
+        amount: Double
+    ) {
+        appendRawTx(
+            fromId = from.id,
+            toId = to.id,
+            fromNum = from.accountNumber,
+            toNum = to.accountNumber,
+            fromName = from.name,
+            toName = to.name,
+            title = title,
+            subtitle = subtitle,
+            category = category,
+            amount = amount
+        )
+    }
+
+    private fun appendRawTx(
+        fromId: String,
+        toId: String,
+        fromNum: String,
+        toNum: String,
+        fromName: String,
+        toName: String,
+        title: String,
+        subtitle: String,
+        category: TransactionCategory,
+        amount: Double
     ) {
         val tx = BankTransaction(
             id = "tx_${UUID.randomUUID()}",
-            personId = personId,
-            counterpartyId = counterpartyId,
-            counterpartyName = counterpartyName,
+            personId = GUEST_USER_ID,
+            counterpartyId = if (toId == GUEST_USER_ID) fromId else toId,
+            counterpartyName = if (toId == GUEST_USER_ID) fromName else toName,
+            fromAccountId = fromId,
+            toAccountId = toId,
+            fromAccountNumber = fromNum,
+            toAccountNumber = toNum,
+            fromName = fromName,
+            toName = toName,
+            participantUids = listOf(GUEST_USER_ID, VibeReelRepository.TREASURY_UID),
             title = title,
             subtitle = subtitle,
             category = category,
             amount = amount,
-            isCredit = isCredit,
+            isCredit = toId == GUEST_USER_ID,
             createdAt = System.currentTimeMillis()
         )
         _transactions.update { listOf(tx) + it }
@@ -920,160 +1023,6 @@ class GuestLocalStore {
                 )
             }
         }
-
-        private fun buildStarterPeople(ts: Long): List<PersonAccount> = listOf(
-            PersonAccount(
-                id = VibeReelRepository.OWNER_PERSON_ID,
-                name = "Guest Creator",
-                handle = "@elijah_guest",
-                accountNumber = "0710884216",
-                balance = 2450.0,
-                accentColorHex = "#FF2D55",
-                isOwner = true,
-                createdAt = ts,
-                updatedAt = ts
-            ),
-            PersonAccount(
-                id = "person_maya",
-                name = "Maya Lin",
-                handle = "@maya_design",
-                accountNumber = "0732884216",
-                balance = 920.0,
-                accentColorHex = "#00F0FF",
-                isOwner = false,
-                createdAt = ts + 1,
-                updatedAt = ts + 1
-            ),
-            PersonAccount(
-                id = "person_kairo",
-                name = "Kairo Vance",
-                handle = "@kairo_lens",
-                accountNumber = "0741902834",
-                balance = 1380.0,
-                accentColorHex = "#8B5CF6",
-                isOwner = false,
-                createdAt = ts + 2,
-                updatedAt = ts + 2
-            ),
-            PersonAccount(
-                id = "person_jordan",
-                name = "Jordan Blake",
-                handle = "@jordan_arch",
-                accountNumber = "0758204190",
-                balance = 640.0,
-                accentColorHex = "#38BDF8",
-                isOwner = false,
-                createdAt = ts + 3,
-                updatedAt = ts + 3
-            ),
-            PersonAccount(
-                id = "person_samira",
-                name = "Samira Patel",
-                handle = "@samira_beats",
-                accountNumber = "0764193025",
-                balance = 1150.0,
-                accentColorHex = "#10B981",
-                isOwner = false,
-                createdAt = ts + 4,
-                updatedAt = ts + 4
-            )
-        )
-
-        private fun buildStarterTransactions(ts: Long): List<BankTransaction> = listOf(
-            BankTransaction(
-                id = "tx_welcome_owner",
-                personId = VibeReelRepository.OWNER_PERSON_ID,
-                counterpartyId = "bank_treasury",
-                counterpartyName = "Elijah Bank",
-                title = "Elijah Checking Opening",
-                subtitle = "Zero-fee checking credit",
-                category = TransactionCategory.DEPOSIT,
-                amount = 2000.0,
-                isCredit = true,
-                createdAt = ts
-            ),
-            BankTransaction(
-                id = "tx_creator_payout_owner",
-                personId = VibeReelRepository.OWNER_PERSON_ID,
-                counterpartyId = "creator_fund",
-                counterpartyName = "Elijah Creator Fund",
-                title = "Reel Engagement Royalty",
-                subtitle = "Creator Fund payout",
-                category = TransactionCategory.REWARD,
-                amount = 450.0,
-                isCredit = true,
-                createdAt = ts - 10_000L
-            ),
-            BankTransaction(
-                id = "tx_maya_seed",
-                personId = "person_maya",
-                counterpartyId = "bank_treasury",
-                counterpartyName = "Elijah Bank",
-                title = "Studio Retainer Deposit",
-                subtitle = "Graphic & CAD branding work",
-                category = TransactionCategory.DEPOSIT,
-                amount = 920.0,
-                isCredit = true,
-                createdAt = ts - 20_000L
-            ),
-            BankTransaction(
-                id = "tx_kairo_seed",
-                personId = "person_kairo",
-                counterpartyId = "bank_treasury",
-                counterpartyName = "Elijah Bank",
-                title = "Camera Rental Settlement",
-                subtitle = "Night shoot package",
-                category = TransactionCategory.DEPOSIT,
-                amount = 1380.0,
-                isCredit = true,
-                createdAt = ts - 30_000L
-            ),
-            BankTransaction(
-                id = "tx_jordan_seed",
-                personId = "person_jordan",
-                counterpartyId = "bank_treasury",
-                counterpartyName = "Elijah Bank",
-                title = "Architecture CAD Retainer",
-                subtitle = "Floor plan & BIM fee",
-                category = TransactionCategory.DEPOSIT,
-                amount = 640.0,
-                isCredit = true,
-                createdAt = ts - 40_000L
-            ),
-            BankTransaction(
-                id = "tx_samira_seed",
-                personId = "person_samira",
-                counterpartyId = "bank_treasury",
-                counterpartyName = "Elijah Bank",
-                title = "Audio Stem Licensing",
-                subtitle = "Royalty payout",
-                category = TransactionCategory.DEPOSIT,
-                amount = 1150.0,
-                isCredit = true,
-                createdAt = ts - 50_000L
-            )
-        )
-
-        private fun buildStarterVaults(ts: Long): List<SavingsVault> = listOf(
-            SavingsVault(
-                id = "vault_studio_gear",
-                name = "Studio Camera & Audio",
-                targetAmount = 1500.0,
-                savedAmount = 640.0,
-                apyPercent = 6.5,
-                accentColorHex = "#00F0FF",
-                updatedAt = ts
-            ),
-            SavingsVault(
-                id = "vault_emergency",
-                name = "Emergency Reserve",
-                targetAmount = 3000.0,
-                savedAmount = 1120.0,
-                apyPercent = 7.2,
-                accentColorHex = "#10B981",
-                updatedAt = ts
-            )
-        )
 
         private fun buildStarterAds(ts: Long): List<AdCampaign> = listOf(
             AdCampaign(

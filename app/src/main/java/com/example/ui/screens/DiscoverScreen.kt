@@ -70,6 +70,8 @@ import com.example.ui.theme.PulseCoral
 @Composable
 fun DiscoverScreen(
     reelsState: UiState<List<Reel>>,
+    trendingHashtags: List<String>,
+    sounds: List<SoundTrack>,
     searchQuery: String,
     selectedHashtag: String,
     onSearchQueryChange: (String) -> Unit,
@@ -77,6 +79,8 @@ fun DiscoverScreen(
     onSelectReel: (Reel) -> Unit,
     onSelectSound: (String) -> Unit
 ) {
+    val activeHashtags = trendingHashtags.ifEmpty { VibeReelCatalog.trendingHashtags }
+    val activeSounds = sounds.ifEmpty { VibeReelCatalog.sounds }
     val allReels = (reelsState as? UiState.Success)?.data ?: emptyList()
     val filteredReels = remember(allReels, searchQuery, selectedHashtag) {
         allReels.filter { reel ->
@@ -149,7 +153,7 @@ fun DiscoverScreen(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(VibeReelCatalog.trendingHashtags) { tag ->
+            items(activeHashtags) { tag ->
                 val isSelected = selectedHashtag.equals(tag, ignoreCase = true)
                 FilterChip(
                     selected = isSelected,
@@ -192,7 +196,7 @@ fun DiscoverScreen(
                         color = Color.White
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(VibeReelCatalog.sounds) { sound ->
+                        items(activeSounds) { sound ->
                             TrendingSoundCard(
                                 sound = sound,
                                 onClick = { onSelectSound(sound.title) }

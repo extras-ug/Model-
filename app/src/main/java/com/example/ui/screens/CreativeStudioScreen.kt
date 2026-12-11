@@ -73,6 +73,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.LibraryVideoClip
+import com.example.data.model.StudioCatalogConfig
+import com.example.data.model.VibeReelCatalog
 import com.example.studio.ArchitectureRoom
 import com.example.studio.StudioEngine
 import com.example.studio.StudioExportRecord
@@ -95,6 +98,8 @@ fun CreativeStudioScreen(
     initialTool: StudioToolId = StudioToolId.PDF,
     exports: List<StudioExportRecord>,
     savedArchitectureProject: Triple<String, Float, Pair<Float, List<ArchitectureRoom>>>?,
+    libraryClips: List<LibraryVideoClip> = VibeReelCatalog.libraryVideoClips,
+    studioCatalog: StudioCatalogConfig = StudioCatalogConfig(),
     onBack: () -> Unit,
     onNotify: (String) -> Unit,
     onSaveExport: (StudioExportRecord) -> Unit,
@@ -364,6 +369,7 @@ fun CreativeStudioScreen(
                     )
 
                     StudioToolId.PHOTOSHOP -> PhotoshopWorkspaceCard(
+                        psPresets = studioCatalog.psPresets,
                         onExportImage = { bmp, preset, brightness, contrast, saturation, rotation, flipX, format ->
                             scope.launch {
                                 val res = if (useServerMode) {
@@ -426,6 +432,9 @@ fun CreativeStudioScreen(
                     StudioToolId.PREMIERE -> PremiereWorkspaceCard(
                         isExporting = isExportingPremiere,
                         latestMp4Path = latestPremierePath,
+                        libraryClips = libraryClips,
+                        aspectRatios = studioCatalog.premiereAspectRatios,
+                        luts = studioCatalog.premiereLuts,
                         onExportSequence = { source, title, startPct, endPct, speed, ratio, lut ->
                             scope.launch {
                                 isExportingPremiere = true
@@ -467,6 +476,7 @@ fun CreativeStudioScreen(
 
                     StudioToolId.AUDITION -> AuditionWorkspaceCard(
                         latestAudioPath = latestAuditionPath,
+                        eqPresets = studioCatalog.auditionEqPresets,
                         onExportMix = { title, vocal, beat, sfx, nr, eq ->
                             scope.launch {
                                 val res = if (useServerMode) {
@@ -507,6 +517,7 @@ fun CreativeStudioScreen(
 
                     StudioToolId.ARCHITECTURE -> ArchitectureWorkspaceCard(
                         savedProject = savedArchitectureProject,
+                        defaultRooms = studioCatalog.defaultArchitectureRooms,
                         onProjectChanged = onSaveArchitectureProject,
                         onExportBlueprintPdf = { projectName, rooms, ceilingMeters, costPerSqM ->
                             scope.launch {

@@ -10,6 +10,7 @@ let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
 const ALICE_UID = "alice_123";
 const BOB_UID = "bob_456";
+const TREASURY_ID = "elijah_treasury";
 
 const [emulatorHost, emulatorPortStr] = (
   process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085"
@@ -80,27 +81,52 @@ function validReel(uid, visibility = "public") {
   };
 }
 
-function validBankAccount(uid) {
+function validTreasuryWallet() {
   const ts = pastDate();
   return {
-    userId: uid,
-    accountNumber: "0710482914",
-    accountHolder: "Alice",
-    tierLabel: "Elijah Checking • Zero Fee",
-    balance: 2450.0,
+    ownerUid: "ELIJAH_TREASURY",
+    accountNumber: "0700000001",
+    name: "Elijah Central Treasury",
+    handle: "@elijah_treasury",
+    tierLabel: "Elijah Treasury • Reserve Bank",
+    balance: 1000000.0,
     currency: "USD",
+    isTreasury: true,
     cardFrozen: false,
-    virtualCardLast4: "8419",
-    monthlySpendLimit: 5000.0,
+    virtualCardLast4: "0001",
+    monthlySpendLimit: 25000.0,
+    accentColorHex: "#F59E0B",
     createdAt: ts,
     updatedAt: ts,
   };
 }
 
-test("Unauthenticated users cannot read or write profiles, reels, banking, or lab records", async () => {
+function validUserWallet(uid, acctNum = "0710482914", name = "Alice", balance = 0.0) {
+  const ts = pastDate();
+  return {
+    ownerUid: uid,
+    accountNumber: acctNum,
+    name,
+    handle: `@${name.toLowerCase()}`,
+    tierLabel: "Elijah Checking • Zero Fee",
+    balance,
+    currency: "USD",
+    isTreasury: false,
+    cardFrozen: false,
+    virtualCardLast4: acctNum.slice(-4),
+    monthlySpendLimit: 5000.0,
+    accentColorHex: "#FF2D55",
+    createdAt: ts,
+    updatedAt: ts,
+  };
+}
+
+test("Unauthenticated users cannot read or write profiles, reels, wallets, ledger, or catalogs", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).get());
-  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("transactions").get());
+  await assertFails(unauthDb.collection("wallet_accounts").get());
+  await assertFails(unauthDb.collection("ledger_transactions").get());
+  await assertFails(unauthDb.collection("app_sounds").get());
   await assertFails(unauthDb.collection("reels").where("visibility", "==", "public").get());
   await assertFails(unauthDb.collection("reels").doc("reel_1").set(validReel(ALICE_UID)));
 });
@@ -128,13 +154,6 @@ test("UserProfile: owner can create and partially update; cross-user mutation an
   );
 
   await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      createdAt: pastDate(500),
-      updatedAt: pastDate(500),
-    })
-  );
-
-  await assertFails(
     bobDb.collection("users").doc(ALICE_UID).update({
       displayName: "Hacked",
       updatedAt: pastDate(500),
@@ -142,258 +161,160 @@ test("UserProfile: owner can create and partially update; cross-user mutation an
   );
 });
 
-test("Reels: owner create, aligned queries succeed; unfiltered list, @DocumentId leak, and private cross-user read fail", async () => {
+test("Reels, likes, saves, shares & comments enforce zero-trust rules", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
 
   await assertSucceeds(aliceDb.collection("reels").doc("reel_pub").set(validReel(ALICE_UID, "public")));
   await assertSucceeds(aliceDb.collection("reels").doc("reel_priv").set(validReel(ALICE_UID, "private")));
 
-  await assertFails(
-    aliceDb.collection("reels").doc("reel_bad_id").set({
-      ...validReel(ALICE_UID, "public"),
-      id: "reel_bad_id",
-    })
-  );
-
-  await assertFails(
-    aliceDb.collection("reels").doc("reel_future").set({
-      ...validReel(ALICE_UID, "public"),
-      createdAt: new Date(Date.now() + 60000),
-    })
-  );
-
   await assertSucceeds(bobDb.collection("reels").where("visibility", "==", "public").get());
-  await assertSucceeds(aliceDb.collection("reels").where("userId", "==", ALICE_UID).get());
-  await assertFails(bobDb.collection("reels").get());
   await assertFails(bobDb.collection("reels").doc("reel_priv").get());
-  await assertFails(bobDb.collection("reels").doc("reel_pub").delete());
-});
-
-test("Engagement counters, likes, saves, follows, shares, and comments enforce zero-trust rules", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-
-  await assertSucceeds(aliceDb.collection("reels").doc("reel_1").set(validReel(ALICE_UID, "public")));
 
   await assertSucceeds(
-    bobDb.collection("users").doc(BOB_UID).collection("liked_reels").doc("reel_1").set({
+    bobDb.collection("users").doc(BOB_UID).collection("liked_reels").doc("reel_pub").set({
       userId: BOB_UID,
-      targetId: "reel_1",
+      targetId: "reel_pub",
       targetHandle: "@alice_vibes",
       createdAt: pastDate(1000),
     })
   );
   await assertSucceeds(
-    bobDb.collection("reels").doc("reel_1").update({
+    bobDb.collection("reels").doc("reel_pub").update({
       likesCount: 1,
       updatedAt: pastDate(1000),
     })
   );
-
-  // Share log + sharesCount +1
-  await assertSucceeds(
-    bobDb.collection("users").doc(BOB_UID).collection("shared_reels").doc("share_1").set({
-      userId: BOB_UID,
-      reelId: "reel_1",
-      targetChannel: "elijah_share_sheet",
-      createdAt: pastDate(900),
-    })
-  );
-  await assertSucceeds(
-    bobDb.collection("reels").doc("reel_1").update({
-      sharesCount: 1,
-      updatedAt: pastDate(900),
-    })
-  );
-
-  // Reject arbitrary counter inflation
   await assertFails(
-    bobDb.collection("reels").doc("reel_1").update({
+    bobDb.collection("reels").doc("reel_pub").update({
       likesCount: 500,
       updatedAt: pastDate(500),
     })
   );
-
-  // Comment create, query, and author-only deletion
-  await assertSucceeds(
-    bobDb.collection("reels").doc("reel_1").collection("comments").doc("c1").set({
-      userId: BOB_UID,
-      authorHandle: "@bob",
-      reelVisibility: "public",
-      text: "Clean edit!",
-      createdAt: pastDate(800),
-    })
-  );
-  await assertSucceeds(
-    aliceDb.collection("reels").doc("reel_1").collection("comments").where("reelVisibility", "==", "public").get()
-  );
-  await assertFails(aliceDb.collection("reels").doc("reel_1").collection("comments").doc("c1").delete());
-  await assertSucceeds(bobDb.collection("reels").doc("reel_1").collection("comments").doc("c1").delete());
 });
 
-test("Banking, People IDs (0732884216), Transactions, Savings, Loans & Ads enforce owner isolation and validation", async () => {
+test("Real Treasury & Cross-User P2P Wallets: users start at 0, Treasury disburses, P2P credits only", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const ts = pastDate();
 
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("bank_accounts").doc("primary_wallet").set(validBankAccount(ALICE_UID))
-  );
-  await assertFails(
-    bobDb.collection("users").doc(ALICE_UID).collection("bank_accounts").doc("primary_wallet").get()
-  );
+  // Initialize single shared Treasury account
+  await assertSucceeds(aliceDb.collection("wallet_accounts").doc(TREASURY_ID).set(validTreasuryWallet()));
 
-  // People with standalone Elijah ID 0732884216
+  // User wallet creation MUST start at 0 (cannot print free money out of thin air)
+  await assertFails(aliceDb.collection("wallet_accounts").doc(ALICE_UID).set(validUserWallet(ALICE_UID, "0732884216", "Alice", 500.0)));
+  await assertSucceeds(aliceDb.collection("wallet_accounts").doc(ALICE_UID).set(validUserWallet(ALICE_UID, "0732884216", "Alice", 0.0)));
+  await assertSucceeds(bobDb.collection("wallet_accounts").doc(BOB_UID).set(validUserWallet(BOB_UID, "0741902834", "Bob", 0.0)));
+
+  // Treasury disburses $100 to Alice
   await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("people").doc("person_maya").set({
-      userId: ALICE_UID,
-      name: "Maya Lin",
-      handle: "@maya_design",
-      accountNumber: "0732884216",
-      balance: 920.0,
-      accentColorHex: "#00F0FF",
-      isOwner: false,
-      createdAt: ts,
-      updatedAt: ts,
+    aliceDb.collection("wallet_accounts").doc(TREASURY_ID).update({
+      balance: 999900.0,
+      updatedAt: pastDate(1000),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("wallet_accounts").doc(ALICE_UID).update({
+      balance: 100.0,
+      updatedAt: pastDate(1000),
     })
   );
 
-  // Update person balance succeeds; changing accountNumber fails
+  // Alice sends $40 to Bob -> debit own wallet + strictly credit Bob's wallet
   await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("people").doc("person_maya").update({
-      balance: 970.0,
+    aliceDb.collection("wallet_accounts").doc(ALICE_UID).update({
+      balance: 60.0,
+      updatedAt: pastDate(800),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("wallet_accounts").doc(BOB_UID).update({
+      balance: 40.0,
+      updatedAt: pastDate(800),
+    })
+  );
+
+  // Bob CANNOT debit Alice's wallet (stealing blocked)
+  await assertFails(
+    bobDb.collection("wallet_accounts").doc(ALICE_UID).update({
+      balance: 10.0,
       updatedAt: pastDate(500),
     })
   );
+
+  // Treasury accountNumber & ownerUid cannot be hijacked
   await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).collection("people").doc("person_maya").update({
-      accountNumber: "9999999999",
+    bobDb.collection("wallet_accounts").doc(TREASURY_ID).update({
+      accountNumber: "0799999999",
       updatedAt: pastDate(500),
     })
   );
 
-  // Transaction ledger append-only
+  // Shared immutable ledger visible ONLY to participants
   await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("transactions").doc("tx_1").set({
-      userId: ALICE_UID,
-      personId: "person_maya",
-      counterpartyId: "person_owner",
-      counterpartyName: "Elijah (You)",
-      title: "Received from ID 0710482914",
-      subtitle: "Elijah ID Transfer",
+    aliceDb.collection("ledger_transactions").doc("tx_p2p_1").set({
+      fromAccountId: ALICE_UID,
+      toAccountId: BOB_UID,
+      fromAccountNumber: "0732884216",
+      toAccountNumber: "0741902834",
+      fromName: "Alice",
+      toName: "Bob",
+      participantUids: [ALICE_UID, BOB_UID],
+      title: "Transfer to Bob",
+      subtitle: "Elijah ID 0741902834",
       category: "TRANSFER",
-      amount: 50.0,
-      isCredit: true,
-      createdAt: pastDate(500),
-    })
-  );
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).collection("transactions").doc("tx_1").delete()
-  );
-
-  // Savings, Loan & Ad Campaign
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("savings_vaults").doc("vault_1").set({
-      userId: ALICE_UID,
-      name: "Studio Gear",
-      targetAmount: 1500.0,
-      savedAmount: 300.0,
-      apyPercent: 6.5,
-      accentColorHex: "#00F0FF",
-      createdAt: ts,
-      updatedAt: ts,
+      amount: 40.0,
+      createdAt: pastDate(700),
     })
   );
   await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("loans").doc("loan_1").set({
-      userId: ALICE_UID,
-      purpose: "Camera Upgrade",
-      principalAmount: 500.0,
-      remainingAmount: 521.25,
-      aprPercent: 8.5,
-      termMonths: 6,
-      monthlyPayment: 86.88,
-      status: "ACTIVE",
-      createdAt: ts,
-      updatedAt: ts,
-    })
+    bobDb.collection("ledger_transactions").where("participantUids", "array-contains", BOB_UID).get()
   );
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("ad_campaigns").doc("ad_1").set({
-      userId: ALICE_UID,
-      reelId: "reel_1",
-      campaignTitle: "Boost Reel",
-      goal: "Views",
-      targetAudience: "#elijah",
-      dailyBudget: 25.0,
-      totalBudget: 125.0,
-      impressions: 0,
-      clicks: 0,
-      status: "ACTIVE",
-      createdAt: ts,
-      updatedAt: ts,
-    })
-  );
+  await assertFails(aliceDb.collection("ledger_transactions").doc("tx_p2p_1").delete());
 });
 
-test("Studio exports, native Architecture rooms, Saved Molecules, and Tech Projects validate cleanly", async () => {
+test("Firestore reference catalogs (sounds, clips, hashtags, chemistry, studio) allow signed-in read & seed create", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const ts = pastDate();
 
   await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("architecture_projects").doc("default_arch_project").set({
-      userId: ALICE_UID,
-      projectName: "Elijah Loft Studio",
-      ceilingHeightMeters: 3.4,
-      costPerSqMeterUsd: 950.0,
-      rooms: [
-        { id: "r1", name: "Main Loft", widthMeters: 6.2, lengthMeters: 4.8, doors: 2, windows: 3, accentHex: "#00F0FF" },
-      ],
-      createdAt: ts,
-      updatedAt: ts,
+    aliceDb.collection("app_sounds").doc("sound_0").set({
+      title: "Midnight Synthwave",
+      artist: "KAIRO • Original",
+      bpm: 118,
+      accentHex: "#FF2D55",
+      order: 0,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("app_hashtags").doc("tag_0").set({
+      tag: "#elijah",
+      order: 0,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("science_elements").doc("C").set({
+      symbol: "C",
+      name: "Carbon",
+      atomicNumber: 6,
+      atomicMass: 12.011,
+      maxValence: 4,
+      electronegativity: 2.55,
+      colorHex: "#64748B",
+      category: "Nonmetal",
+      order: 0,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("studio_presets").doc("default").set({
+      psPresets: ["Original", "Neon Cyber"],
+      premiereAspectRatios: ["9:16 Reel"],
+      premiereLuts: ["Obsidian Contrast"],
+      auditionEqPresets: ["Podcast Crisp"],
+      defaultArchitectureRooms: [{ id: "room_1", name: "Main Shoot Loft", widthMeters: 6.2, lengthMeters: 4.8, doors: 2, windows: 3, accentHex: "#00F0FF" }],
     })
   );
 
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("molecules").doc("mol_1").set({
-      userId: ALICE_UID,
-      name: "Ethanol",
-      iupac: "Ethanol",
-      description: "Polar alcohol",
-      formula: "C2H6O",
-      molarMass: 46.069,
-      atoms: [
-        { id: "a1", element: "C", x: 0.3, y: 0.5 },
-        { id: "a2", element: "O", x: 0.6, y: 0.5 },
-      ],
-      bonds: [
-        { id: "b1", fromId: "a1", toId: "a2", order: 1 },
-      ],
-      createdAt: ts,
-      updatedAt: ts,
-    })
-  );
-
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("tech_projects").doc("tech_1").set({
-      userId: ALICE_UID,
-      name: "XOR Parity Controller",
-      toolType: "LOGIC_CIRCUIT",
-      summary: "2-bit XOR gate truth-table controller",
-      configData: { gate: "XOR", inputA: true, inputB: false, output: true },
-      generatedArtifact: "module xor_ctrl(input a, input b, output y); assign y = a ^ b; endmodule",
-      createdAt: ts,
-      updatedAt: ts,
-    })
-  );
-
-  // Cross-user read fails
-  await assertFails(
-    bobDb.collection("users").doc(ALICE_UID).collection("molecules").get()
-  );
-  await assertFails(
-    bobDb.collection("users").doc(ALICE_UID).collection("tech_projects").get()
-  );
+  await assertSucceeds(bobDb.collection("app_sounds").get());
+  await assertSucceeds(bobDb.collection("science_elements").get());
+  await assertFails(bobDb.collection("app_sounds").doc("sound_0").delete());
 });

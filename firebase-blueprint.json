@@ -80,59 +80,47 @@
       },
       "required": ["userId", "reelId", "targetChannel", "createdAt"]
     },
-    "BankAccount": {
-      "title": "BankAccount",
-      "description": "User's primary Elijah checking wallet and virtual card settings.",
+    "WalletAccount": {
+      "title": "WalletAccount",
+      "description": "Authoritative platform wallet (elijah_treasury disburser account or real user wallet starting at 0).",
       "type": "object",
       "properties": {
-        "userId": { "type": "string" },
+        "ownerUid": { "type": "string" },
         "accountNumber": { "type": "string" },
-        "accountHolder": { "type": "string" },
+        "name": { "type": "string" },
+        "handle": { "type": "string" },
         "tierLabel": { "type": "string" },
         "balance": { "type": "number" },
         "currency": { "type": "string" },
+        "isTreasury": { "type": "boolean" },
         "cardFrozen": { "type": "boolean" },
         "virtualCardLast4": { "type": "string" },
         "monthlySpendLimit": { "type": "number" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["userId", "accountNumber", "accountHolder", "tierLabel", "balance", "currency", "cardFrozen", "virtualCardLast4", "monthlySpendLimit", "createdAt", "updatedAt"]
-    },
-    "PersonAccount": {
-      "title": "PersonAccount",
-      "description": "Person account ledger keyed by standalone Elijah ID (e.g. 0732884216).",
-      "type": "object",
-      "properties": {
-        "userId": { "type": "string" },
-        "name": { "type": "string" },
-        "handle": { "type": "string" },
-        "accountNumber": { "type": "string" },
-        "balance": { "type": "number" },
         "accentColorHex": { "type": "string" },
-        "isOwner": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["userId", "name", "handle", "accountNumber", "balance", "accentColorHex", "isOwner", "createdAt", "updatedAt"]
+      "required": ["ownerUid", "accountNumber", "name", "handle", "tierLabel", "balance", "currency", "isTreasury", "cardFrozen", "virtualCardLast4", "monthlySpendLimit", "accentColorHex", "createdAt", "updatedAt"]
     },
-    "BankTransaction": {
-      "title": "BankTransaction",
-      "description": "Per-person financial transaction history entry.",
+    "LedgerTransaction": {
+      "title": "LedgerTransaction",
+      "description": "Immutable shared financial ledger entry between real platform wallets or Treasury.",
       "type": "object",
       "properties": {
-        "userId": { "type": "string" },
-        "personId": { "type": "string" },
-        "counterpartyId": { "type": "string" },
-        "counterpartyName": { "type": "string" },
+        "fromAccountId": { "type": "string" },
+        "toAccountId": { "type": "string" },
+        "fromAccountNumber": { "type": "string" },
+        "toAccountNumber": { "type": "string" },
+        "fromName": { "type": "string" },
+        "toName": { "type": "string" },
+        "participantUids": { "type": "array", "items": { "type": "string" } },
         "title": { "type": "string" },
         "subtitle": { "type": "string" },
-        "category": { "type": "string", "enum": ["DEPOSIT", "TRANSFER", "SAVINGS", "LOAN", "AD_SPEND", "UTILITY", "REWARD"] },
+        "category": { "type": "string", "enum": ["DISBURSEMENT", "DEPOSIT", "TRANSFER", "SAVINGS", "LOAN", "AD_SPEND", "UTILITY", "REWARD"] },
         "amount": { "type": "number" },
-        "isCredit": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["userId", "personId", "counterpartyId", "counterpartyName", "title", "subtitle", "category", "amount", "isCredit", "createdAt"]
+      "required": ["fromAccountId", "toAccountId", "fromAccountNumber", "toAccountNumber", "fromName", "toName", "participantUids", "title", "subtitle", "category", "amount", "createdAt"]
     },
     "SavingsVault": {
       "title": "SavingsVault",
@@ -152,7 +140,7 @@
     },
     "LoanRecord": {
       "title": "LoanRecord",
-      "description": "Creator instant credit loan record and repayment status.",
+      "description": "Creator instant credit loan record disbursed from Treasury and repaid back to Treasury.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -190,7 +178,7 @@
     },
     "StudioExport": {
       "title": "StudioExport",
-      "description": "Exported artifact metadata for PDF, PS, Illustrator, Premiere, Audition, Architecture, and Science.",
+      "description": "Exported artifact metadata for PDF, PS, Illustrator, Premiere, Audition, Architecture.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -212,21 +200,7 @@
         "projectName": { "type": "string" },
         "ceilingHeightMeters": { "type": "number" },
         "costPerSqMeterUsd": { "type": "number" },
-        "rooms": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": { "type": "string" },
-              "name": { "type": "string" },
-              "widthMeters": { "type": "number" },
-              "lengthMeters": { "type": "number" },
-              "doors": { "type": "integer" },
-              "windows": { "type": "integer" },
-              "accentHex": { "type": "string" }
-            }
-          }
-        },
+        "rooms": { "type": "array", "items": { "type": "object" } },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -265,6 +239,88 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "name", "toolType", "summary", "configData", "generatedArtifact", "createdAt", "updatedAt"]
+    },
+    "SoundCatalogItem": {
+      "title": "SoundCatalogItem",
+      "description": "Firestore-backed soundtrack item for reels and audio selector.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "artist": { "type": "string" },
+        "bpm": { "type": "integer" },
+        "accentHex": { "type": "string" },
+        "order": { "type": "integer" }
+      },
+      "required": ["title", "artist", "bpm", "accentHex", "order"]
+    },
+    "LibraryClipItem": {
+      "title": "LibraryClipItem",
+      "description": "Firestore-backed video library clip metadata for Reel studio & Premiere workspace.",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string" },
+        "videoUrl": { "type": "string" },
+        "defaultSound": { "type": "string" },
+        "defaultCaption": { "type": "string" },
+        "defaultHashtags": { "type": "array", "items": { "type": "string" } },
+        "accentHex": { "type": "string" },
+        "order": { "type": "integer" }
+      },
+      "required": ["label", "videoUrl", "defaultSound", "defaultCaption", "defaultHashtags", "accentHex", "order"]
+    },
+    "HashtagItem": {
+      "title": "HashtagItem",
+      "description": "Firestore-backed trending hashtag item.",
+      "type": "object",
+      "properties": {
+        "tag": { "type": "string" },
+        "order": { "type": "integer" }
+      },
+      "required": ["tag", "order"]
+    },
+    "ChemElementItem": {
+      "title": "ChemElementItem",
+      "description": "Firestore-backed chemistry element palette entry.",
+      "type": "object",
+      "properties": {
+        "symbol": { "type": "string" },
+        "name": { "type": "string" },
+        "atomicNumber": { "type": "integer" },
+        "atomicMass": { "type": "number" },
+        "maxValence": { "type": "integer" },
+        "electronegativity": { "type": "number" },
+        "colorHex": { "type": "string" },
+        "category": { "type": "string" },
+        "order": { "type": "integer" }
+      },
+      "required": ["symbol", "name", "atomicNumber", "atomicMass", "maxValence", "electronegativity", "colorHex", "category", "order"]
+    },
+    "SciencePresetItem": {
+      "title": "SciencePresetItem",
+      "description": "Firestore-backed reference molecule scaffold preset.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "iupac": { "type": "string" },
+        "description": { "type": "string" },
+        "atoms": { "type": "array", "items": { "type": "object" } },
+        "bonds": { "type": "array", "items": { "type": "object" } },
+        "order": { "type": "integer" }
+      },
+      "required": ["name", "iupac", "description", "atoms", "bonds", "order"]
+    },
+    "StudioPresetConfig": {
+      "title": "StudioPresetConfig",
+      "description": "Firestore-backed Creative Studio presets and default architecture rooms.",
+      "type": "object",
+      "properties": {
+        "psPresets": { "type": "array", "items": { "type": "string" } },
+        "premiereAspectRatios": { "type": "array", "items": { "type": "string" } },
+        "premiereLuts": { "type": "array", "items": { "type": "string" } },
+        "auditionEqPresets": { "type": "array", "items": { "type": "string" } },
+        "defaultArchitectureRooms": { "type": "array", "items": { "type": "object" } }
+      },
+      "required": ["psPresets", "premiereAspectRatios", "premiereLuts", "auditionEqPresets", "defaultArchitectureRooms"]
     }
   },
   "firestore": {
@@ -273,9 +329,6 @@
     "/users/{userId}/saved_reels/{reelId}": { "schema": { "$ref": "#/entities/UserEngagementRef" }, "description": "Reels saved by the user." },
     "/users/{userId}/following/{creatorId}": { "schema": { "$ref": "#/entities/UserEngagementRef" }, "description": "Creators followed by the user." },
     "/users/{userId}/shared_reels/{shareId}": { "schema": { "$ref": "#/entities/ShareRecord" }, "description": "Reel share logs recorded by the user." },
-    "/users/{userId}/bank_accounts/{accountId}": { "schema": { "$ref": "#/entities/BankAccount" }, "description": "Primary checking wallet and card settings." },
-    "/users/{userId}/people/{personId}": { "schema": { "$ref": "#/entities/PersonAccount" }, "description": "People accounts with standalone Elijah IDs." },
-    "/users/{userId}/transactions/{txId}": { "schema": { "$ref": "#/entities/BankTransaction" }, "description": "Immutable per-person transaction history." },
     "/users/{userId}/savings_vaults/{vaultId}": { "schema": { "$ref": "#/entities/SavingsVault" }, "description": "Savings vaults." },
     "/users/{userId}/loans/{loanId}": { "schema": { "$ref": "#/entities/LoanRecord" }, "description": "Creator loans." },
     "/users/{userId}/ad_campaigns/{campaignId}": { "schema": { "$ref": "#/entities/AdCampaign" }, "description": "Promoted reel ad campaigns." },
@@ -283,7 +336,15 @@
     "/users/{userId}/architecture_projects/{projectId}": { "schema": { "$ref": "#/entities/ArchitectureProject" }, "description": "Architecture CAD floor plan projects." },
     "/users/{userId}/molecules/{moleculeId}": { "schema": { "$ref": "#/entities/SavedMolecule" }, "description": "Saved custom chemistry molecules." },
     "/users/{userId}/tech_projects/{projectId}": { "schema": { "$ref": "#/entities/TechProject" }, "description": "Saved technology development prototypes." },
+    "/wallet_accounts/{accountId}": { "schema": { "$ref": "#/entities/WalletAccount" }, "description": "Single Treasury disburser account plus real per-user wallets." },
+    "/ledger_transactions/{txId}": { "schema": { "$ref": "#/entities/LedgerTransaction" }, "description": "Immutable cross-wallet and treasury transaction ledger." },
     "/reels/{reelId}": { "schema": { "$ref": "#/entities/Reel" }, "description": "Short-form video reels." },
-    "/reels/{reelId}/comments/{commentId}": { "schema": { "$ref": "#/entities/ReelComment" }, "description": "Comments belonging to a reel." }
+    "/reels/{reelId}/comments/{commentId}": { "schema": { "$ref": "#/entities/ReelComment" }, "description": "Comments belonging to a reel." },
+    "/app_sounds/{soundId}": { "schema": { "$ref": "#/entities/SoundCatalogItem" }, "description": "Firestore catalog of soundtracks." },
+    "/app_library_clips/{clipId}": { "schema": { "$ref": "#/entities/LibraryClipItem" }, "description": "Firestore catalog of stock studio video clips." },
+    "/app_hashtags/{tagId}": { "schema": { "$ref": "#/entities/HashtagItem" }, "description": "Firestore catalog of trending hashtags." },
+    "/science_elements/{symbol}": { "schema": { "$ref": "#/entities/ChemElementItem" }, "description": "Firestore catalog of chemistry elements." },
+    "/science_presets/{presetId}": { "schema": { "$ref": "#/entities/SciencePresetItem" }, "description": "Firestore catalog of preset molecule graphs." },
+    "/studio_presets/{presetId}": { "schema": { "$ref": "#/entities/StudioPresetConfig" }, "description": "Firestore catalog of Creative Studio presets and CAD defaults." }
   }
 }

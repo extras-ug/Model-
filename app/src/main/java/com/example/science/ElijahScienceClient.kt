@@ -287,9 +287,11 @@ object ElijahScienceClient {
     fun replaceAtomElementInGraph(
         graph: MoleculeGraph,
         atomId: String,
-        newElementSymbol: String
+        newElementSymbol: String,
+        elements: List<ChemElementSpec> = defaultElements
     ): MoleculeGraph {
-        val valid = elementMap[newElementSymbol]?.symbol ?: "C"
+        val lookup = elements.ifEmpty { defaultElements }.associateBy { it.symbol }
+        val valid = lookup[newElementSymbol]?.symbol ?: "C"
         return graph.copy(
             atoms = graph.atoms.map { atom ->
                 if (atom.id == atomId) atom.copy(element = valid) else atom
@@ -300,10 +302,12 @@ object ElijahScienceClient {
     fun bulkReplaceElementInGraph(
         graph: MoleculeGraph,
         fromElementSymbol: String,
-        toElementSymbol: String
+        toElementSymbol: String,
+        elements: List<ChemElementSpec> = defaultElements
     ): Pair<MoleculeGraph, Int> {
-        val validFrom = elementMap[fromElementSymbol]?.symbol ?: fromElementSymbol
-        val validTo = elementMap[toElementSymbol]?.symbol ?: "N"
+        val lookup = elements.ifEmpty { defaultElements }.associateBy { it.symbol }
+        val validFrom = lookup[fromElementSymbol]?.symbol ?: fromElementSymbol
+        val validTo = lookup[toElementSymbol]?.symbol ?: "N"
         var replacedCount = 0
         val nextAtoms = graph.atoms.map { atom ->
             if (atom.element.equals(validFrom, ignoreCase = true)) {
@@ -404,7 +408,8 @@ object ElijahScienceClient {
     suspend fun analyzeMolecule(
         molecule: MoleculeGraph,
         useServer: Boolean,
-        serverBaseUrl: String
+        serverBaseUrl: String,
+        elements: List<ChemElementSpec> = defaultElements
     ): Pair<Boolean, MoleculeAnalysis> = withContext(Dispatchers.IO) {
         if (useServer) {
             val remote = runCatching {
@@ -428,7 +433,7 @@ object ElijahScienceClient {
             }.getOrNull()
             if (remote != null) return@withContext true to remote
         }
-        false to analyzeLocally(molecule)
+        false to analyzeLocally(molecule, elements)
     }
 
     suspend fun runAiScienceQuery(
@@ -436,7 +441,9 @@ object ElijahScienceClient {
         molecule: MoleculeGraph,
         domain: ScienceDomain,
         useServer: Boolean,
-        serverBaseUrl: String
+        serverBaseUrl: String,
+        elements: List<ChemElementSpec> = defaultElements,
+        presets: List<MoleculeGraph> = defaultPresets
     ): Triple<Boolean, MoleculeGraph, Pair<MoleculeAnalysis, Pair<String, String>>> =
         withContext(Dispatchers.IO) {
             if (useServer) {
@@ -470,33 +477,36 @@ object ElijahScienceClient {
                 if (remote != null) return@withContext remote
             }
 
+            val activeElements = elements.ifEmpty { defaultElements }
+            val activePresets = presets.ifEmpty { defaultPresets }
+
             // Local deterministic mirror of `elijahScienceAiLogic.js` when server is offline
             val lower = prompt.trim().lowercase()
             var nextMol = molecule
             var actionSummary = ""
             when {
                 lower.contains("aspirin") -> {
-                    nextMol = defaultPresets.first { it.id == "aspirin" }
+                    nextMol = activePresets.firstOrNull { it.id == "aspirin" } ?: molecule
                     actionSummary = "Loaded Aspirin (2-acetoxybenzoic acid)."
                 }
                 lower.contains("caffeine") -> {
-                    nextMol = defaultPresets.first { it.id == "caffeine" }
+                    nextMol = activePresets.firstOrNull { it.id == "caffeine" } ?: molecule
                     actionSummary = "Loaded Caffeine methylxanthine scaffold."
                 }
                 lower.contains("benzene") -> {
-                    nextMol = defaultPresets.first { it.id == "benzene" }
+                    nextMol = activePresets.firstOrNull { it.id == "benzene" } ?: molecule
                     actionSummary = "Loaded Benzene aromatic ring."
                 }
                 lower.contains("dopamine") -> {
-                    nextMol = defaultPresets.first { it.id == "dopamine" }
+                    nextMol = activePresets.firstOrNull { it.id == "dopamine" } ?: molecule
                     actionSummary = "Loaded Dopamine catecholamine structure."
                 }
                 lower.contains("ethanol") -> {
-                    nextMol = defaultPresets.first { it.id == "ethanol" }
+                    nextMol = activePresets.firstOrNull { it.id == "ethanol" } ?: molecule
                     actionSummary = "Loaded Ethanol molecule."
                 }
                 lower.contains("water") || lower.contains("h2o") -> {
-                    nextMol = defaultPresets.first { it.id == "water" }
+                    nextMol = activePresets.firstOrNull { it.id == "water" } ?: molecule
                     actionSummary = "Loaded Water (H2O) molecule."
                 }
                 lower.contains("hydroxyl") || lower.contains("add oh") || lower.contains("-oh") || Regex("\\badd\\b.*\\boh\\b").containsMatchIn(lower) -> {
@@ -535,10 +545,10 @@ object ElijahScienceClient {
                 else -> {
                     val match = Regex("replace\\s+([a-z]{1,2})\\s+(?:with|->|to)\\s+([a-z]{1,2})", RegexOption.IGNORE_CASE).find(lower)
                     if (match != null) {
-                        val fromSym = defaultElements.firstOrNull { it.symbol.equals(match.groupValues[1], true) }?.symbol
-                        val toSym = defaultElements.firstOrNull { it.symbol.equals(match.groupValues[2], true) }?.symbol
+                        val fromSym = activeElements.firstOrNull { it.symbol.equals(match.groupValues[1], true) }?.symbol
+                        val toSym = activeElements.firstOrNull { it.symbol.equals(match.groupValues[2], true) }?.symbol
                         if (fromSym != null && toSym != null) {
-                            val (replaced, count) = bulkReplaceElementInGraph(nextMol, fromSym, toSym)
+                            val (replaced, count) = bulkReplaceElementInGraph(nextMol, fromSym, toSym, activeElements)
                             nextMol = replaced
                             actionSummary = "Replaced $count $fromSym atom(s) with $toSym."
                         }
@@ -546,7 +556,7 @@ object ElijahScienceClient {
                 }
             }
 
-            val analysis = analyzeLocally(nextMol)
+            val analysis = analyzeLocally(nextMol, activeElements)
             val explanation = when {
                 lower.contains("bio") || lower.contains("lipinski") || lower.contains("drug") -> {
                     val pass = analysis.molarMass <= 500.0 && analysis.tpsaEstimate <= 140.0
@@ -609,7 +619,12 @@ object ElijahScienceClient {
             }
         }
 
-    fun analyzeLocally(molecule: MoleculeGraph): MoleculeAnalysis {
+    fun analyzeLocally(
+        molecule: MoleculeGraph,
+        elements: List<ChemElementSpec> = defaultElements
+    ): MoleculeAnalysis {
+        val lookup = elements.ifEmpty { defaultElements }.associateBy { it.symbol }
+        val fallbackCarbon = lookup["C"] ?: lookup.values.firstOrNull() ?: defaultElements.first()
         val atomIds = molecule.atoms.map { it.id }.toSet()
         val bondSum = mutableMapOf<String, Int>()
         molecule.atoms.forEach { bondSum[it.id] = 0 }
@@ -631,7 +646,7 @@ object ElijahScienceClient {
         var tpsa = 0.0
 
         for (a in molecule.atoms) {
-            val spec = elementMap[a.element] ?: elementMap["C"]!!
+            val spec = lookup[a.element] ?: fallbackCarbon
             counts[spec.symbol] = (counts[spec.symbol] ?: 0) + 1
             val used = bondSum[a.id] ?: 0
             val over = used > spec.maxValence
@@ -673,7 +688,7 @@ object ElijahScienceClient {
 
         var mass = 0.0
         for ((el, cnt) in counts) {
-            mass += (elementMap[el]?.atomicMass ?: 12.011) * cnt
+            mass += (lookup[el]?.atomicMass ?: elementMap[el]?.atomicMass ?: 12.011) * cnt
         }
 
         val c = counts["C"] ?: 0

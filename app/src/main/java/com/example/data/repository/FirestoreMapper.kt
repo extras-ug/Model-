@@ -3,20 +3,26 @@ package com.example.data.repository
 import com.example.data.model.AdCampaign
 import com.example.data.model.BankAccount
 import com.example.data.model.BankTransaction
+import com.example.data.model.LibraryVideoClip
 import com.example.data.model.LoanRecord
 import com.example.data.model.PersonAccount
 import com.example.data.model.Reel
 import com.example.data.model.ReelComment
 import com.example.data.model.SavedMoleculeRecord
 import com.example.data.model.SavingsVault
+import com.example.data.model.SoundTrack
+import com.example.data.model.StudioCatalogConfig
 import com.example.data.model.TechProjectRecord
 import com.example.data.model.TechProjectType
 import com.example.data.model.TransactionCategory
 import com.example.data.model.UserProfile
 import com.example.data.model.VibeReelCatalog
+import com.example.science.ChemElementSpec
 import com.example.science.MoleculeAtom
 import com.example.science.MoleculeBond
+import com.example.science.MoleculeGraph
 import com.example.studio.ArchitectureRoom
+import com.example.studio.CreativeStudioCatalog
 import com.example.studio.StudioExportRecord
 import com.example.studio.StudioToolId
 import com.google.firebase.Timestamp
@@ -100,15 +106,16 @@ internal object FirestoreMapper {
         )
     }
 
-    fun toBankAccount(doc: DocumentSnapshot): BankAccount? {
+    fun toBankAccountFromWallet(doc: DocumentSnapshot): BankAccount? {
         if (!doc.exists()) return null
         return BankAccount(
             accountId = doc.id,
-            accountNumber = doc.getString("accountNumber") ?: "0710482914",
-            accountHolder = doc.getString("accountHolder") ?: "Elijah Creator",
+            accountNumber = doc.getString("accountNumber") ?: "",
+            accountHolder = doc.getString("name") ?: "Elijah Creator",
             tierLabel = doc.getString("tierLabel") ?: "Elijah Checking • Zero Fee",
             balance = doc.doubleVal("balance", 0.0),
             currency = doc.getString("currency") ?: "USD",
+            isTreasury = doc.getBoolean("isTreasury") ?: false,
             cardFrozen = doc.getBoolean("cardFrozen") ?: false,
             virtualCardLast4 = doc.getString("virtualCardLast4") ?: "8419",
             monthlySpendLimit = doc.doubleVal("monthlySpendLimit", 5000.0),
@@ -116,35 +123,58 @@ internal object FirestoreMapper {
         )
     }
 
-    fun toPersonAccount(doc: DocumentSnapshot): PersonAccount? {
+    fun toWalletPersonAccount(doc: DocumentSnapshot, currentUid: String): PersonAccount? {
         if (!doc.exists()) return null
+        val ownerUid = doc.getString("ownerUid") ?: doc.id
+        val isTreasury = doc.getBoolean("isTreasury") ?: false
         return PersonAccount(
             id = doc.id,
-            name = doc.getString("name") ?: "",
+            ownerUid = ownerUid,
+            name = doc.getString("name") ?: "Elijah Wallet",
             handle = doc.getString("handle") ?: "@user",
             accountNumber = doc.getString("accountNumber") ?: "",
             balance = doc.doubleVal("balance", 0.0),
-            accentColorHex = doc.getString("accentColorHex") ?: "#00F0FF",
-            isOwner = doc.getBoolean("isOwner") ?: false,
+            accentColorHex = doc.getString("accentColorHex") ?: if (isTreasury) "#F59E0B" else "#00F0FF",
+            isOwner = !isTreasury && ownerUid == currentUid,
+            isTreasury = isTreasury,
+            cardFrozen = doc.getBoolean("cardFrozen") ?: false,
+            virtualCardLast4 = doc.getString("virtualCardLast4") ?: "8419",
+            monthlySpendLimit = doc.doubleVal("monthlySpendLimit", 5000.0),
             createdAt = doc.millis("createdAt"),
             updatedAt = doc.millis("updatedAt")
         )
     }
 
-    fun toBankTransaction(doc: DocumentSnapshot): BankTransaction? {
+    fun toLedgerTransaction(doc: DocumentSnapshot, viewedWalletId: String): BankTransaction? {
         if (!doc.exists()) return null
+        val fromId = doc.getString("fromAccountId") ?: ""
+        val toId = doc.getString("toAccountId") ?: ""
+        val fromNum = doc.getString("fromAccountNumber") ?: ""
+        val toNum = doc.getString("toAccountNumber") ?: ""
+        val fromName = doc.getString("fromName") ?: ""
+        val toName = doc.getString("toName") ?: ""
+        val isCredit = toId == viewedWalletId
         val catStr = doc.getString("category") ?: TransactionCategory.TRANSFER.name
         val cat = runCatching { TransactionCategory.valueOf(catStr) }.getOrDefault(TransactionCategory.TRANSFER)
+        val participants = (doc.get("participantUids") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+
         return BankTransaction(
             id = doc.id,
-            personId = doc.getString("personId") ?: VibeReelRepository.OWNER_PERSON_ID,
-            counterpartyId = doc.getString("counterpartyId") ?: "",
-            counterpartyName = doc.getString("counterpartyName") ?: "",
+            personId = viewedWalletId,
+            counterpartyId = if (isCredit) fromId else toId,
+            counterpartyName = if (isCredit) fromName else toName,
+            fromAccountId = fromId,
+            toAccountId = toId,
+            fromAccountNumber = fromNum,
+            toAccountNumber = toNum,
+            fromName = fromName,
+            toName = toName,
+            participantUids = participants,
             title = doc.getString("title") ?: "",
             subtitle = doc.getString("subtitle") ?: "",
             category = cat,
             amount = doc.doubleVal("amount", 0.0),
-            isCredit = doc.getBoolean("isCredit") ?: false,
+            isCredit = isCredit,
             createdAt = doc.millis("createdAt")
         )
     }
@@ -214,7 +244,16 @@ internal object FirestoreMapper {
     fun toArchitectureProject(doc: DocumentSnapshot): Triple<String, Float, Pair<Float, List<ArchitectureRoom>>>? {
         if (!doc.exists()) return null
         val rawRooms = (doc.get("rooms") as? List<*>) ?: emptyList<Any>()
-        val rooms = rawRooms.mapIndexedNotNull { idx, item ->
+        val rooms = parseArchitectureRooms(rawRooms)
+        return Triple(
+            doc.getString("projectName") ?: "Elijah Studio Loft",
+            doc.doubleVal("ceilingHeightMeters", 3.2).toFloat(),
+            doc.doubleVal("costPerSqMeterUsd", 850.0).toFloat() to rooms
+        )
+    }
+
+    private fun parseArchitectureRooms(rawRooms: List<*>): List<ArchitectureRoom> =
+        rawRooms.mapIndexedNotNull { idx, item ->
             val m = item as? Map<*, *> ?: return@mapIndexedNotNull null
             ArchitectureRoom(
                 id = (m["id"] as? String) ?: "room_${idx + 1}",
@@ -226,35 +265,11 @@ internal object FirestoreMapper {
                 accentHex = (m["accentHex"] as? String) ?: "#00F0FF"
             )
         }
-        return Triple(
-            doc.getString("projectName") ?: "Elijah Studio Loft",
-            doc.doubleVal("ceilingHeightMeters", 3.2).toFloat(),
-            doc.doubleVal("costPerSqMeterUsd", 850.0).toFloat() to rooms
-        )
-    }
 
     fun toSavedMolecule(doc: DocumentSnapshot): SavedMoleculeRecord? {
         if (!doc.exists()) return null
-        val rawAtoms = (doc.get("atoms") as? List<*>) ?: emptyList<Any>()
-        val atoms = rawAtoms.mapIndexedNotNull { idx, item ->
-            val m = item as? Map<*, *> ?: return@mapIndexedNotNull null
-            MoleculeAtom(
-                id = (m["id"] as? String) ?: "a_$idx",
-                element = (m["element"] as? String) ?: "C",
-                x = (m["x"] as? Number)?.toFloat() ?: 0.5f,
-                y = (m["y"] as? Number)?.toFloat() ?: 0.5f
-            )
-        }
-        val rawBonds = (doc.get("bonds") as? List<*>) ?: emptyList<Any>()
-        val bonds = rawBonds.mapIndexedNotNull { idx, item ->
-            val m = item as? Map<*, *> ?: return@mapIndexedNotNull null
-            MoleculeBond(
-                id = (m["id"] as? String) ?: "b_$idx",
-                fromId = (m["fromId"] as? String) ?: "",
-                toId = (m["toId"] as? String) ?: "",
-                order = (m["order"] as? Number)?.toInt() ?: 1
-            )
-        }
+        val atoms = parseAtoms((doc.get("atoms") as? List<*>) ?: emptyList<Any>())
+        val bonds = parseBonds((doc.get("bonds") as? List<*>) ?: emptyList<Any>())
         return SavedMoleculeRecord(
             id = doc.id,
             name = doc.getString("name") ?: "Custom Molecule",
@@ -268,6 +283,28 @@ internal object FirestoreMapper {
             updatedAt = doc.millis("updatedAt")
         )
     }
+
+    private fun parseAtoms(rawAtoms: List<*>): List<MoleculeAtom> =
+        rawAtoms.mapIndexedNotNull { idx, item ->
+            val m = item as? Map<*, *> ?: return@mapIndexedNotNull null
+            MoleculeAtom(
+                id = (m["id"] as? String) ?: "a_$idx",
+                element = (m["element"] as? String) ?: "C",
+                x = (m["x"] as? Number)?.toFloat() ?: 0.5f,
+                y = (m["y"] as? Number)?.toFloat() ?: 0.5f
+            )
+        }
+
+    private fun parseBonds(rawBonds: List<*>): List<MoleculeBond> =
+        rawBonds.mapIndexedNotNull { idx, item ->
+            val m = item as? Map<*, *> ?: return@mapIndexedNotNull null
+            MoleculeBond(
+                id = (m["id"] as? String) ?: "b_$idx",
+                fromId = (m["fromId"] as? String) ?: "",
+                toId = (m["toId"] as? String) ?: "",
+                order = (m["order"] as? Number)?.toInt() ?: 1
+            )
+        }
 
     fun toTechProject(doc: DocumentSnapshot): TechProjectRecord? {
         if (!doc.exists()) return null
@@ -287,6 +324,86 @@ internal object FirestoreMapper {
             generatedArtifact = doc.getString("generatedArtifact") ?: "",
             createdAt = doc.millis("createdAt"),
             updatedAt = doc.millis("updatedAt")
+        )
+    }
+
+    fun toSoundTrack(doc: DocumentSnapshot): Pair<Int, SoundTrack>? {
+        if (!doc.exists()) return null
+        return doc.intVal("order", 0) to SoundTrack(
+            title = doc.getString("title") ?: return null,
+            artist = doc.getString("artist") ?: "Creator Audio",
+            bpm = doc.intVal("bpm", 110),
+            accentHex = doc.getString("accentHex") ?: "#FF2D55"
+        )
+    }
+
+    fun toLibraryVideoClip(doc: DocumentSnapshot): Pair<Int, LibraryVideoClip>? {
+        if (!doc.exists()) return null
+        val tags = (doc.get("defaultHashtags") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+        return doc.intVal("order", 0) to LibraryVideoClip(
+            id = doc.id,
+            label = doc.getString("label") ?: return null,
+            videoUrl = VibeReelCatalog.resolvePlayableVideoUrl(doc.getString("videoUrl").orEmpty()),
+            defaultSound = doc.getString("defaultSound") ?: "Original Sound",
+            defaultCaption = doc.getString("defaultCaption") ?: "",
+            defaultHashtags = tags,
+            accentHex = doc.getString("accentHex") ?: "#FF2D55"
+        )
+    }
+
+    fun toHashtag(doc: DocumentSnapshot): Pair<Int, String>? {
+        if (!doc.exists()) return null
+        val tag = doc.getString("tag") ?: return null
+        return doc.intVal("order", 0) to tag
+    }
+
+    fun toChemElement(doc: DocumentSnapshot): Pair<Int, ChemElementSpec>? {
+        if (!doc.exists()) return null
+        val symbol = doc.getString("symbol") ?: doc.id
+        return doc.intVal("order", 0) to ChemElementSpec(
+            symbol = symbol,
+            name = doc.getString("name") ?: symbol,
+            atomicNumber = doc.intVal("atomicNumber", 6),
+            atomicMass = doc.doubleVal("atomicMass", 12.011),
+            maxValence = doc.intVal("maxValence", 4),
+            electronegativity = doc.doubleVal("electronegativity", 2.55),
+            colorHex = doc.getString("colorHex") ?: "#64748B",
+            category = doc.getString("category") ?: "Nonmetal"
+        )
+    }
+
+    fun toMoleculePreset(doc: DocumentSnapshot): Pair<Int, MoleculeGraph>? {
+        if (!doc.exists()) return null
+        val atoms = parseAtoms((doc.get("atoms") as? List<*>) ?: emptyList<Any>())
+        val bonds = parseBonds((doc.get("bonds") as? List<*>) ?: emptyList<Any>())
+        return doc.intVal("order", 0) to MoleculeGraph(
+            id = doc.id,
+            name = doc.getString("name") ?: return null,
+            iupac = doc.getString("iupac") ?: "",
+            description = doc.getString("description") ?: "",
+            atoms = atoms,
+            bonds = bonds
+        )
+    }
+
+    fun toStudioCatalogConfig(doc: DocumentSnapshot): StudioCatalogConfig? {
+        if (!doc.exists()) return null
+        val ps = (doc.get("psPresets") as? List<*>)?.mapNotNull { it as? String }
+            ?.ifEmpty { CreativeStudioCatalog.psPresets } ?: CreativeStudioCatalog.psPresets
+        val ratios = (doc.get("premiereAspectRatios") as? List<*>)?.mapNotNull { it as? String }
+            ?.ifEmpty { CreativeStudioCatalog.premiereAspectRatios } ?: CreativeStudioCatalog.premiereAspectRatios
+        val luts = (doc.get("premiereLuts") as? List<*>)?.mapNotNull { it as? String }
+            ?.ifEmpty { CreativeStudioCatalog.premiereLuts } ?: CreativeStudioCatalog.premiereLuts
+        val eqs = (doc.get("auditionEqPresets") as? List<*>)?.mapNotNull { it as? String }
+            ?.ifEmpty { CreativeStudioCatalog.auditionEqPresets } ?: CreativeStudioCatalog.auditionEqPresets
+        val rooms = parseArchitectureRooms((doc.get("defaultArchitectureRooms") as? List<*>) ?: emptyList<Any>())
+            .ifEmpty { CreativeStudioCatalog.defaultArchitectureRooms }
+        return StudioCatalogConfig(
+            psPresets = ps,
+            premiereAspectRatios = ratios,
+            premiereLuts = luts,
+            auditionEqPresets = eqs,
+            defaultArchitectureRooms = rooms
         )
     }
 }

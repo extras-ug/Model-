@@ -77,6 +77,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.example.data.model.LibraryVideoClip
 import com.example.data.model.VibeReelCatalog
 import com.example.studio.ArchitectureRoom
 import com.example.studio.CreativeStudioCatalog
@@ -103,17 +104,24 @@ import kotlin.math.sin
 fun PremiereWorkspaceCard(
     isExporting: Boolean,
     latestMp4Path: String?,
+    libraryClips: List<LibraryVideoClip> = VibeReelCatalog.libraryVideoClips,
+    aspectRatios: List<String> = CreativeStudioCatalog.premiereAspectRatios,
+    luts: List<String> = CreativeStudioCatalog.premiereLuts,
     onExportSequence: (sourceUriOrUrl: String, title: String, startPct: Int, endPct: Int, speed: Float, ratio: String, lut: String) -> Unit,
     onPostExportedToReels: (Uri) -> Unit
 ) {
+    val activeClips = libraryClips.ifEmpty { VibeReelCatalog.libraryVideoClips }
+    val activeRatios = aspectRatios.ifEmpty { CreativeStudioCatalog.premiereAspectRatios }
+    val activeLuts = luts.ifEmpty { CreativeStudioCatalog.premiereLuts }
+
     var sequenceTitle by remember { mutableStateOf("Elijah Neon Cut") }
-    var selectedSourceUrl by remember { mutableStateOf(VibeReelCatalog.libraryVideoClips.first().videoUrl) }
-    var selectedClipLabel by remember { mutableStateOf(VibeReelCatalog.libraryVideoClips.first().label) }
+    var selectedSourceUrl by remember { mutableStateOf(activeClips.firstOrNull()?.videoUrl ?: VibeReelCatalog.DEFAULT_FALLBACK_VIDEO_URL) }
+    var selectedClipLabel by remember { mutableStateOf(activeClips.firstOrNull()?.label ?: "Default Clip") }
     var trimStart by remember { mutableIntStateOf(5) }
     var trimEnd by remember { mutableIntStateOf(80) }
     var speed by remember { mutableFloatStateOf(1.0f) }
-    var selectedRatio by remember { mutableStateOf(CreativeStudioCatalog.premiereAspectRatios[0]) }
-    var selectedLut by remember { mutableStateOf(CreativeStudioCatalog.premiereLuts[0]) }
+    var selectedRatio by remember { mutableStateOf(activeRatios.firstOrNull() ?: "9:16 Reel") }
+    var selectedLut by remember { mutableStateOf(activeLuts.firstOrNull() ?: "Obsidian Contrast") }
 
     val videoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -161,7 +169,7 @@ fun PremiereWorkspaceCard(
 
             // Library clip quick selector
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(VibeReelCatalog.libraryVideoClips) { clip ->
+                items(activeClips) { clip ->
                     FilterChip(
                         selected = selectedSourceUrl == clip.videoUrl,
                         onClick = {
@@ -251,7 +259,7 @@ fun PremiereWorkspaceCard(
             }
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(CreativeStudioCatalog.premiereAspectRatios) { ratio ->
+                items(activeRatios) { ratio ->
                     FilterChip(
                         selected = selectedRatio == ratio,
                         onClick = { selectedRatio = ratio },
@@ -261,7 +269,7 @@ fun PremiereWorkspaceCard(
             }
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(CreativeStudioCatalog.premiereLuts) { lut ->
+                items(activeLuts) { lut ->
                     FilterChip(
                         selected = selectedLut == lut,
                         onClick = { selectedLut = lut },
@@ -334,18 +342,20 @@ fun PremiereWorkspaceCard(
 @Composable
 fun AuditionWorkspaceCard(
     latestAudioPath: String?,
+    eqPresets: List<String> = CreativeStudioCatalog.auditionEqPresets,
     onExportMix: (title: String, vocal: Float, beat: Float, sfx: Float, nr: Boolean, eq: String) -> Unit,
     onRecordingSaved: (StudioExportRecord) -> Unit,
     onImportAudio: (Uri) -> Unit,
     onNotify: (String) -> Unit
 ) {
+    val activeEqs = eqPresets.ifEmpty { CreativeStudioCatalog.auditionEqPresets }
     val context = LocalContext.current
     var mixTitle by remember { mutableStateOf("Elijah Podcast & Synth Mix") }
     var vocalGain by remember { mutableFloatStateOf(0.85f) }
     var beatGain by remember { mutableFloatStateOf(0.62f) }
     var sfxGain by remember { mutableFloatStateOf(0.42f) }
     var noiseReduction by remember { mutableStateOf(true) }
-    var selectedEq by remember { mutableStateOf(CreativeStudioCatalog.auditionEqPresets[0]) }
+    var selectedEq by remember { mutableStateOf(activeEqs.firstOrNull() ?: "Podcast Crisp") }
 
     var isRecording by remember { mutableStateOf(false) }
     var activeRecordingFile by remember { mutableStateOf<File?>(null) }
@@ -583,7 +593,7 @@ fun AuditionWorkspaceCard(
             }
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(CreativeStudioCatalog.auditionEqPresets) { eq ->
+                items(activeEqs) { eq ->
                     FilterChip(
                         selected = selectedEq == eq,
                         onClick = { selectedEq = eq },
@@ -610,17 +620,19 @@ fun AuditionWorkspaceCard(
 @Composable
 fun ArchitectureWorkspaceCard(
     savedProject: Triple<String, Float, Pair<Float, List<ArchitectureRoom>>>?,
+    defaultRooms: List<ArchitectureRoom> = CreativeStudioCatalog.defaultArchitectureRooms,
     onProjectChanged: (projectName: String, ceilingMeters: Float, costPerSqMeterUsd: Float, rooms: List<ArchitectureRoom>) -> Unit,
     onExportBlueprintPdf: (projectName: String, rooms: List<ArchitectureRoom>, ceilingMeters: Float, costPerSqM: Float) -> Unit,
     onExportCadSvg: (projectName: String, rooms: List<ArchitectureRoom>, ceilingMeters: Float, costPerSqM: Float) -> Unit
 ) {
+    val initialRooms = defaultRooms.ifEmpty { CreativeStudioCatalog.defaultArchitectureRooms }
     var initializedFromDb by remember { mutableStateOf(false) }
     var projectName by remember { mutableStateOf("Elijah Studio Loft") }
     var ceilingHeight by remember { mutableFloatStateOf(3.2f) }
     var costPerSqM by remember { mutableFloatStateOf(950f) }
     val rooms = remember {
         mutableStateListOf<ArchitectureRoom>().apply {
-            addAll(CreativeStudioCatalog.defaultArchitectureRooms)
+            addAll(initialRooms)
         }
     }
 

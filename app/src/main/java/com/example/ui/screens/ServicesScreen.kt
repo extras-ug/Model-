@@ -92,10 +92,10 @@ fun ServicesScreen(
     onSelectSection: (ServiceSection) -> Unit,
     onSelectPerson: (String) -> Unit,
     onOpenActivity: () -> Unit,
-    onAddPerson: (String, String, Double, String) -> Unit,
-    onDepositToPerson: (String, Double, String) -> Unit,
+    onUpdateMyAccountId: (String) -> Unit,
+    onRequestTreasuryDisbursement: (String, Double, String) -> Unit,
     onTransferBetweenPeople: (String, String, Double, String) -> Unit,
-    onTransferByAccountId: (String, String, String, Double, String) -> Unit,
+    onTransferByAccountId: (String, String, Double, String) -> Unit,
     onCreateSavingsVault: (String, Double, Double, Double, String) -> Unit,
     onDepositToVault: (SavingsVault, Double) -> Unit,
     onWithdrawFromVault: (SavingsVault, Double) -> Unit,
@@ -259,7 +259,7 @@ fun ServicesScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Elijah ID ${bankAccount?.accountNumber ?: "0710482914"}",
+                            text = "Elijah ID ${bankAccount?.accountNumber?.takeIf { it.isNotBlank() } ?: "Assigning..."}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MistGray
                         )
@@ -362,8 +362,8 @@ fun ServicesScreen(
                     selectedPersonTransactions = selectedPersonTransactions,
                     allTransactions = transactions,
                     onSelectPerson = onSelectPerson,
-                    onAddPerson = onAddPerson,
-                    onDepositToPerson = onDepositToPerson,
+                    onUpdateMyAccountId = onUpdateMyAccountId,
+                    onRequestTreasuryDisbursement = onRequestTreasuryDisbursement,
                     onTransferBetweenPeople = onTransferBetweenPeople,
                     onTransferByAccountId = onTransferByAccountId,
                     onQuickJumpSection = onSelectSection

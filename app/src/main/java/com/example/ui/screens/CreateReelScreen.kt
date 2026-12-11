@@ -64,6 +64,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.LibraryVideoClip
+import com.example.data.model.SoundTrack
 import com.example.data.model.VibeReelCatalog
 import com.example.ui.components.ReelVideoPlayer
 import com.example.ui.components.parseHexColor
@@ -78,6 +80,9 @@ import com.example.ui.theme.PulseCoral
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CreateReelScreen(
+    libraryClips: List<LibraryVideoClip>,
+    sounds: List<SoundTrack>,
+    hashtags: List<String>,
     initialSoundTitle: String? = null,
     initialVideoUri: Uri? = null,
     isPublishing: Boolean,
@@ -94,12 +99,16 @@ fun CreateReelScreen(
 ) {
     BackHandler(onBack = onClose)
 
+    val activeClips = libraryClips.ifEmpty { VibeReelCatalog.libraryVideoClips }
+    val activeSounds = sounds.ifEmpty { VibeReelCatalog.sounds }
+    val activeHashtags = hashtags.ifEmpty { VibeReelCatalog.trendingHashtags }
+
     val context = LocalContext.current
     val initialIsRemote = initialVideoUri?.scheme?.startsWith("http") == true
     var pickedLocalUri by remember(initialVideoUri) {
         mutableStateOf(if (initialVideoUri != null && !initialIsRemote) initialVideoUri else null)
     }
-    var selectedClip by remember { mutableStateOf(VibeReelCatalog.libraryVideoClips.first()) }
+    var selectedClip by remember { mutableStateOf(activeClips.first()) }
     var useLocalVideo by remember(initialVideoUri) {
         mutableStateOf(initialVideoUri != null && !initialIsRemote)
     }
@@ -221,7 +230,7 @@ fun CreateReelScreen(
                         color = MistGray
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(VibeReelCatalog.libraryVideoClips) { clip ->
+                        items(activeClips) { clip ->
                             val isSelected = !useLocalVideo && selectedClip.id == clip.id
                             FilterChip(
                                 selected = isSelected,
@@ -274,7 +283,7 @@ fun CreateReelScreen(
                         color = MistGray
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(VibeReelCatalog.sounds) { sound ->
+                        items(activeSounds) { sound ->
                             val isSelected = selectedSound == sound.title
                             FilterChip(
                                 selected = isSelected,
@@ -309,7 +318,7 @@ fun CreateReelScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        VibeReelCatalog.trendingHashtags.filter { it != "All" }.forEach { tag ->
+                        activeHashtags.filter { it != "All" }.forEach { tag ->
                             val isSelected = selectedTags.contains(tag)
                             FilterChip(
                                 selected = isSelected,

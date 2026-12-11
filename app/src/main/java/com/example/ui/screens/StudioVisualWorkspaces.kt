@@ -169,6 +169,7 @@ fun PdfWorkspaceCard(
 
 @Composable
 fun PhotoshopWorkspaceCard(
+    psPresets: List<String> = CreativeStudioCatalog.psPresets,
     onExportImage: (
         Bitmap,
         preset: String,
@@ -180,10 +181,11 @@ fun PhotoshopWorkspaceCard(
         format: String
     ) -> Unit
 ) {
+    val activePresets = psPresets.ifEmpty { CreativeStudioCatalog.psPresets }
     val context = LocalContext.current
     var pickedUri by remember { mutableStateOf<Uri?>(null) }
     var baseBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var selectedPreset by remember { mutableStateOf(CreativeStudioCatalog.psPresets[1]) }
+    var selectedPreset by remember { mutableStateOf(activePresets.getOrElse(1) { activePresets.firstOrNull() ?: "Original" }) }
     var brightness by remember { mutableFloatStateOf(0f) }
     var contrast by remember { mutableFloatStateOf(1.05f) }
     var saturation by remember { mutableFloatStateOf(1.15f) }
@@ -304,7 +306,7 @@ fun PhotoshopWorkspaceCard(
             }
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(CreativeStudioCatalog.psPresets) { preset ->
+                items(activePresets) { preset ->
                     FilterChip(
                         selected = selectedPreset == preset,
                         onClick = { selectedPreset = preset },

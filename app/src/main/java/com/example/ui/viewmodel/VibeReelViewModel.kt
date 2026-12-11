@@ -9,6 +9,7 @@ import com.example.data.model.AdCampaign
 import com.example.data.model.BankAccount
 import com.example.data.model.BankTransaction
 import com.example.data.model.FeedMode
+import com.example.data.model.LibraryVideoClip
 import com.example.data.model.LoanRecord
 import com.example.data.model.MainTab
 import com.example.data.model.PersonAccount
@@ -17,10 +18,13 @@ import com.example.data.model.ReelComment
 import com.example.data.model.SavedMoleculeRecord
 import com.example.data.model.SavingsVault
 import com.example.data.model.ServiceSection
+import com.example.data.model.SoundTrack
+import com.example.data.model.StudioCatalogConfig
 import com.example.data.model.TechProjectRecord
 import com.example.data.model.TechProjectType
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
+import com.example.data.model.VibeReelCatalog
 import com.example.data.repository.VibeReelRepository
 import com.example.science.ElijahScienceClient
 import com.example.science.ElijahScienceUiState
@@ -83,7 +87,7 @@ class VibeReelViewModel(
     private val _activeCommentReelId = MutableStateFlow<String?>(null)
     val activeCommentReelId: StateFlow<String?> = _activeCommentReelId.asStateFlow()
 
-    private val _selectedLedgerPersonId = MutableStateFlow<String>(VibeReelRepository.OWNER_PERSON_ID)
+    private val _selectedLedgerPersonId = MutableStateFlow<String>(currentUserId)
     val selectedLedgerPersonId: StateFlow<String> = _selectedLedgerPersonId.asStateFlow()
 
     private val _showDiscoverOverlay = MutableStateFlow(false)
@@ -102,7 +106,8 @@ class VibeReelViewModel(
     private var draggingAtomId: String? = null
 
     private val _elijahScienceState = MutableStateFlow(
-        ElijahScienceClient.defaultPresets.first().let { initialMol ->
+        (ElijahScienceClient.defaultPresets.firstOrNull()
+            ?: MoleculeGraph("empty", "Custom Molecule", atoms = emptyList(), bonds = emptyList())).let { initialMol ->
             ElijahScienceUiState(
                 elements = ElijahScienceClient.defaultElements,
                 presets = ElijahScienceClient.defaultPresets,
@@ -281,10 +286,62 @@ class VibeReelViewModel(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
 
+    val sounds: StateFlow<List<SoundTrack>> = repository.observeSounds()
+        .catch { error ->
+            if (error is CancellationException) throw error
+            emit(VibeReelCatalog.sounds)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), VibeReelCatalog.sounds)
+
+    val libraryClips: StateFlow<List<LibraryVideoClip>> = repository.observeLibraryClips()
+        .catch { error ->
+            if (error is CancellationException) throw error
+            emit(VibeReelCatalog.libraryVideoClips)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), VibeReelCatalog.libraryVideoClips)
+
+    val trendingHashtags: StateFlow<List<String>> = repository.observeTrendingHashtags()
+        .catch { error ->
+            if (error is CancellationException) throw error
+            emit(VibeReelCatalog.trendingHashtags)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), VibeReelCatalog.trendingHashtags)
+
+    val studioCatalog: StateFlow<StudioCatalogConfig> = repository.observeStudioPresets()
+        .catch { error ->
+            if (error is CancellationException) throw error
+            emit(StudioCatalogConfig())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), StudioCatalogConfig())
+
     init {
         viewModelScope.launch {
             repository.ensureInitialData(initialDisplayName, initialPhotoUrl).onFailure { err ->
                 Log.w(TAG, "Initial seed warning", err)
+            }
+        }
+        viewModelScope.launch {
+            repository.observeScienceElements().collect { elems ->
+                if (elems.isNotEmpty()) {
+                    val cur = _elijahScienceState.value
+                    _elijahScienceState.value = cur.copy(
+                        elements = elems,
+                        analysis = ElijahScienceClient.analyzeLocally(cur.molecule, elems)
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            repository.observeSciencePresets().collect { presetList ->
+                if (presetList.isNotEmpty()) {
+                    val cur = _elijahScienceState.value
+                    val nextMol = if (cur.molecule.id == "empty") presetList.first() else cur.molecule
+                    _elijahScienceState.value = cur.copy(
+                        presets = presetList,
+                        molecule = nextMol,
+                        analysis = ElijahScienceClient.analyzeLocally(nextMol, cur.elements)
+                    )
+                }
             }
         }
     }
@@ -484,24 +541,23 @@ class VibeReelViewModel(
         }
     }
 
-    // --- Banking, People P2P Transfers, Savings, Loans, Ads & Services ---
+    // --- Banking, Treasury Disbursements, P2P Transfers, Savings, Loans, Ads & Services ---
 
-    fun addPerson(name: String, handle: String, initialBalance: Double, customAccountId: String = "") {
+    fun updateMyAccountId(newAccountId: String) {
         viewModelScope.launch {
-            repository.addPerson(name, handle, initialBalance, customAccountId)
-                .onSuccess { person ->
-                    _selectedLedgerPersonId.value = person.id
-                    _statusMessage.value = "Added ${person.name} (ID ${person.accountNumber})"
+            repository.updateMyAccountId(newAccountId)
+                .onSuccess { claimed ->
+                    _statusMessage.value = "Updated your Elijah Account ID to $claimed"
                 }
-                .onFailure { _statusMessage.value = it.localizedMessage ?: "Could not add person" }
+                .onFailure { _statusMessage.value = it.localizedMessage ?: "Could not update Account ID" }
         }
     }
 
-    fun depositToPerson(personId: String, amount: Double, sourceLabel: String) {
+    fun requestTreasuryDisbursement(targetAccountId: String, amount: Double, reason: String) {
         viewModelScope.launch {
-            repository.depositToPerson(personId, amount, sourceLabel)
-                .onSuccess { _statusMessage.value = "Added $${"%.2f".format(amount)}" }
-                .onFailure { _statusMessage.value = it.localizedMessage ?: "Deposit failed" }
+            repository.requestTreasuryDisbursement(targetAccountId, amount, reason)
+                .onSuccess { _statusMessage.value = "Treasury disbursed $${"%.2f".format(amount)}" }
+                .onFailure { _statusMessage.value = it.localizedMessage ?: "Treasury disbursement failed" }
         }
     }
 
@@ -520,25 +576,16 @@ class VibeReelViewModel(
     fun transferByAccountId(
         fromPersonId: String,
         recipientAccountId: String,
-        recipientLabelIfNew: String,
         amount: Double,
         note: String
     ) {
         viewModelScope.launch {
-            repository.transferByAccountId(fromPersonId, recipientAccountId, recipientLabelIfNew, amount, note)
+            repository.transferByAccountId(fromPersonId, recipientAccountId, amount, note)
                 .onSuccess { recipient ->
                     val fromName = people.value.firstOrNull { it.id == fromPersonId }?.name ?: "Sender"
                     _statusMessage.value = "Transferred $${"%.2f".format(amount)} from $fromName to ID ${recipient.accountNumber} (${recipient.name})"
                 }
                 .onFailure { _statusMessage.value = it.localizedMessage ?: "Transfer failed" }
-        }
-    }
-
-    fun depositToBank(amount: Double, sourceLabel: String) {
-        viewModelScope.launch {
-            repository.depositToBank(amount, sourceLabel)
-                .onSuccess { _statusMessage.value = "Added $${"%.2f".format(amount)} to Elijah Checking" }
-                .onFailure { _statusMessage.value = it.localizedMessage ?: "Deposit failed" }
         }
     }
 
@@ -812,7 +859,8 @@ class VibeReelViewModel(
                     val nextMol = ElijahScienceClient.replaceAtomElementInGraph(
                         graph = cur.molecule,
                         atomId = hitAtom.id,
-                        newElementSymbol = cur.selectedElementSymbol
+                        newElementSymbol = cur.selectedElementSymbol,
+                        elements = cur.elements
                     )
                     updateMoleculeAndAnalyze(nextMol, selectedAtomId = hitAtom.id, pendingBondAtomId = null)
                 }
@@ -842,7 +890,8 @@ class VibeReelViewModel(
         val nextMol = ElijahScienceClient.replaceAtomElementInGraph(
             graph = cur.molecule,
             atomId = targetId,
-            newElementSymbol = newElementSymbol
+            newElementSymbol = newElementSymbol,
+            elements = cur.elements
         )
         updateMoleculeAndAnalyze(nextMol, selectedAtomId = targetId, pendingBondAtomId = null)
         _elijahScienceState.value = _elijahScienceState.value.copy(
@@ -874,7 +923,8 @@ class VibeReelViewModel(
         val (nextMol, count) = ElijahScienceClient.bulkReplaceElementInGraph(
             graph = cur.molecule,
             fromElementSymbol = cur.replaceFromSymbol,
-            toElementSymbol = cur.replaceToSymbol
+            toElementSymbol = cur.replaceToSymbol,
+            elements = cur.elements
         )
         if (count > 0) {
             pushMoleculeUndo()
@@ -920,7 +970,7 @@ class VibeReelViewModel(
         val nextMol = cur.molecule.copy(name = newName.take(60))
         _elijahScienceState.value = cur.copy(
             molecule = nextMol,
-            analysis = ElijahScienceClient.analyzeLocally(nextMol)
+            analysis = ElijahScienceClient.analyzeLocally(nextMol, cur.elements)
         )
     }
 
@@ -940,7 +990,7 @@ class VibeReelViewModel(
         val nextMol = ElijahScienceClient.moveAtomInGraph(cur.molecule, atomId, nx, ny)
         _elijahScienceState.value = cur.copy(
             molecule = nextMol,
-            analysis = ElijahScienceClient.analyzeLocally(nextMol)
+            analysis = ElijahScienceClient.analyzeLocally(nextMol, cur.elements)
         )
     }
 
@@ -954,7 +1004,9 @@ class VibeReelViewModel(
                 molecule = cur.molecule,
                 domain = cur.selectedDomain,
                 useServer = cur.useServerLogic,
-                serverBaseUrl = cur.serverUrl
+                serverBaseUrl = cur.serverUrl,
+                elements = cur.elements,
+                presets = cur.presets
             )
             if (nextMol != cur.molecule) pushMoleculeUndo()
             _elijahScienceState.value = _elijahScienceState.value.copy(
@@ -992,6 +1044,8 @@ class VibeReelViewModel(
 
     fun setScienceServerConfig(useServer: Boolean, serverUrl: String) {
         val cleanUrl = serverUrl.trim().ifBlank { "http://10.0.2.2:8787" }
+        val fallbackPresets = _elijahScienceState.value.presets.ifEmpty { ElijahScienceClient.defaultPresets }
+        val activeElements = _elijahScienceState.value.elements
         _elijahScienceState.value = _elijahScienceState.value.copy(
             useServerLogic = useServer,
             serverUrl = cleanUrl,
@@ -1001,12 +1055,13 @@ class VibeReelViewModel(
             val (ok, remotePresets) = if (useServer) {
                 ElijahScienceClient.fetchServerPresets(cleanUrl)
             } else {
-                false to ElijahScienceClient.defaultPresets
+                false to fallbackPresets
             }
             val (analyzedOnServer, analysis) = ElijahScienceClient.analyzeMolecule(
                 _elijahScienceState.value.molecule,
                 useServer,
-                cleanUrl
+                cleanUrl,
+                activeElements
             )
             _elijahScienceState.value = _elijahScienceState.value.copy(
                 presets = remotePresets,
@@ -1181,7 +1236,7 @@ class VibeReelViewModel(
         pendingBondAtomId: String?
     ) {
         val cur = _elijahScienceState.value
-        val localAnalysis = ElijahScienceClient.analyzeLocally(nextMol)
+        val localAnalysis = ElijahScienceClient.analyzeLocally(nextMol, cur.elements)
         _elijahScienceState.value = cur.copy(
             molecule = nextMol,
             analysis = localAnalysis,
@@ -1194,7 +1249,8 @@ class VibeReelViewModel(
                 val (fromServer, serverAnalysis) = ElijahScienceClient.analyzeMolecule(
                     nextMol,
                     true,
-                    cur.serverUrl
+                    cur.serverUrl,
+                    cur.elements
                 )
                 if (_elijahScienceState.value.molecule == nextMol) {
                     _elijahScienceState.value = _elijahScienceState.value.copy(

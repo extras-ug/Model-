@@ -84,42 +84,36 @@ service cloud.firestore {
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
-    function isValidBankAccount(data, expectedUserId) {
-      return data.userId is string && data.userId == expectedUserId &&
-             data.accountNumber is string && data.accountNumber.size() >= 1 && data.accountNumber.size() <= 32 &&
-             data.accountHolder is string && data.accountHolder.size() >= 1 && data.accountHolder.size() <= 60 &&
+    function isValidWalletAccount(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.accountNumber is string && data.accountNumber.size() >= 4 && data.accountNumber.size() <= 24 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             data.handle is string && data.handle.size() >= 2 && data.handle.size() <= 32 &&
              data.tierLabel is string && data.tierLabel.size() >= 1 && data.tierLabel.size() <= 80 &&
              data.balance is number && data.balance >= 0 &&
              data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 8 &&
+             data.isTreasury is bool &&
              data.cardFrozen is bool &&
              data.virtualCardLast4 is string && data.virtualCardLast4.size() == 4 &&
              data.monthlySpendLimit is number && data.monthlySpendLimit >= 100 && data.monthlySpendLimit <= 25000 &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
-    function isValidPersonAccount(data, expectedUserId) {
-      return data.userId is string && data.userId == expectedUserId &&
-             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
-             data.handle is string && data.handle.size() >= 2 && data.handle.size() <= 32 &&
-             data.accountNumber is string && data.accountNumber.size() >= 1 && data.accountNumber.size() <= 24 &&
-             data.balance is number && data.balance >= 0 &&
              data.accentColorHex is string && data.accentColorHex.size() >= 4 && data.accentColorHex.size() <= 16 &&
-             data.isOwner is bool &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
-    function isValidBankTransaction(data, expectedUserId) {
-      return data.userId is string && data.userId == expectedUserId &&
-             data.personId is string && data.personId.size() >= 1 && data.personId.size() <= 128 &&
-             data.counterpartyId is string && data.counterpartyId.size() >= 1 && data.counterpartyId.size() <= 128 &&
-             data.counterpartyName is string && data.counterpartyName.size() >= 1 && data.counterpartyName.size() <= 80 &&
+    function isValidLedgerTransaction(data) {
+      return data.fromAccountId is string && data.fromAccountId.size() >= 1 && data.fromAccountId.size() <= 128 &&
+             data.toAccountId is string && data.toAccountId.size() >= 1 && data.toAccountId.size() <= 128 &&
+             data.fromAccountNumber is string && data.fromAccountNumber.size() >= 1 && data.fromAccountNumber.size() <= 24 &&
+             data.toAccountNumber is string && data.toAccountNumber.size() >= 1 && data.toAccountNumber.size() <= 24 &&
+             data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 80 &&
+             data.toName is string && data.toName.size() >= 1 && data.toName.size() <= 80 &&
+             data.participantUids is list && data.participantUids.size() >= 1 && data.participantUids.size() <= 2 &&
+             request.auth.uid in data.participantUids &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
              data.subtitle is string && data.subtitle.size() <= 160 &&
-             data.category in ['DEPOSIT', 'TRANSFER', 'SAVINGS', 'LOAN', 'AD_SPEND', 'UTILITY', 'REWARD'] &&
+             data.category in ['DISBURSEMENT', 'DEPOSIT', 'TRANSFER', 'SAVINGS', 'LOAN', 'AD_SPEND', 'UTILITY', 'REWARD'] &&
              data.amount is number && data.amount > 0 &&
-             data.isCredit is bool &&
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
@@ -209,7 +203,148 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
-    // --- Collection Rules ---
+    // --- Shared Platform Wallets & Single Treasury Disburser ---
+
+    match /wallet_accounts/{accountId} {
+      // Wallet directory exposes non-PII handles, Elijah IDs, and live balances for real P2P transfers.
+      allow get, list: if isSignedIn() && isValidId(accountId);
+
+      // Users start strictly at 0 balance and receive real funds only from Treasury or other real users.
+      // Treasury initializes once at $1,000,000 reserve.
+      allow create: if isSignedIn() &&
+                       isValidId(accountId) &&
+                       incoming().keys().hasAll(['ownerUid', 'accountNumber', 'name', 'handle', 'tierLabel', 'balance', 'currency', 'isTreasury', 'cardFrozen', 'virtualCardLast4', 'monthlySpendLimit', 'accentColorHex', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'accountNumber', 'name', 'handle', 'tierLabel', 'balance', 'currency', 'isTreasury', 'cardFrozen', 'virtualCardLast4', 'monthlySpendLimit', 'accentColorHex', 'createdAt', 'updatedAt']) &&
+                       isValidWalletAccount(incoming()) && (
+                         (accountId == 'elijah_treasury' &&
+                          incoming().isTreasury == true &&
+                          incoming().ownerUid == 'ELIJAH_TREASURY' &&
+                          incoming().accountNumber == '0700000001' &&
+                          incoming().balance == 1000000.0) ||
+                         (accountId == request.auth.uid &&
+                          incoming().isTreasury == false &&
+                          incoming().ownerUid == request.auth.uid &&
+                          incoming().balance == 0)
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(accountId) &&
+                       isValidWalletAccount(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().isTreasury == existing().isTreasury &&
+                       incoming().createdAt == existing().createdAt && (
+                         // 1. Treasury balance movement (disbursements / repayments / bill inflows)
+                         (accountId == 'elijah_treasury' &&
+                          existing().isTreasury == true &&
+                          incoming().accountNumber == existing().accountNumber &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'updatedAt'])) ||
+                         // 2. Owner managing own wallet (spend, receive, rename, claim custom ID, card controls)
+                         (existing().isTreasury == false &&
+                          existing().ownerUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'accountNumber', 'name', 'handle', 'cardFrozen', 'monthlySpendLimit', 'updatedAt'])) ||
+                         // 3. Cross-user P2P credit: sender can ONLY increase recipient's balance, never debit it
+                         (existing().isTreasury == false &&
+                          existing().ownerUid != request.auth.uid &&
+                          incoming().accountNumber == existing().accountNumber &&
+                          incoming().balance > existing().balance &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'updatedAt']))
+                       );
+    }
+
+    match /ledger_transactions/{txId} {
+      allow get, list: if isSignedIn() && isValidId(txId) && request.auth.uid in existing().participantUids;
+      allow create: if isSignedIn() &&
+                       isValidId(txId) &&
+                       incoming().keys().hasAll(['fromAccountId', 'toAccountId', 'fromAccountNumber', 'toAccountNumber', 'fromName', 'toName', 'participantUids', 'title', 'subtitle', 'category', 'amount', 'createdAt']) &&
+                       incoming().keys().hasOnly(['fromAccountId', 'toAccountId', 'fromAccountNumber', 'toAccountNumber', 'fromName', 'toName', 'participantUids', 'title', 'subtitle', 'category', 'amount', 'createdAt']) &&
+                       isValidLedgerTransaction(incoming());
+    }
+
+    // --- Firestore Reference & App Catalogs ---
+
+    match /app_sounds/{soundId} {
+      allow get, list: if isSignedIn() && isValidId(soundId);
+      allow create: if isSignedIn() &&
+                       isValidId(soundId) &&
+                       incoming().keys().hasAll(['title', 'artist', 'bpm', 'accentHex', 'order']) &&
+                       incoming().keys().hasOnly(['title', 'artist', 'bpm', 'accentHex', 'order']) &&
+                       incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 100 &&
+                       incoming().artist is string && incoming().artist.size() >= 1 && incoming().artist.size() <= 100 &&
+                       incoming().bpm is int && incoming().bpm >= 40 && incoming().bpm <= 240 &&
+                       incoming().accentHex is string &&
+                       incoming().order is int;
+    }
+
+    match /app_library_clips/{clipId} {
+      allow get, list: if isSignedIn() && isValidId(clipId);
+      allow create: if isSignedIn() &&
+                       isValidId(clipId) &&
+                       incoming().keys().hasAll(['label', 'videoUrl', 'defaultSound', 'defaultCaption', 'defaultHashtags', 'accentHex', 'order']) &&
+                       incoming().keys().hasOnly(['label', 'videoUrl', 'defaultSound', 'defaultCaption', 'defaultHashtags', 'accentHex', 'order']) &&
+                       incoming().label is string && incoming().label.size() >= 1 && incoming().label.size() <= 80 &&
+                       incoming().videoUrl is string && incoming().videoUrl.size() >= 1 && incoming().videoUrl.size() <= 1000 &&
+                       incoming().defaultSound is string &&
+                       incoming().defaultCaption is string &&
+                       incoming().defaultHashtags is list &&
+                       incoming().accentHex is string &&
+                       incoming().order is int;
+    }
+
+    match /app_hashtags/{tagId} {
+      allow get, list: if isSignedIn() && isValidId(tagId);
+      allow create: if isSignedIn() &&
+                       isValidId(tagId) &&
+                       incoming().keys().hasAll(['tag', 'order']) &&
+                       incoming().keys().hasOnly(['tag', 'order']) &&
+                       incoming().tag is string && incoming().tag.size() >= 1 && incoming().tag.size() <= 32 &&
+                       incoming().order is int;
+    }
+
+    match /science_elements/{symbol} {
+      allow get, list: if isSignedIn() && isValidId(symbol);
+      allow create: if isSignedIn() &&
+                       isValidId(symbol) &&
+                       incoming().keys().hasAll(['symbol', 'name', 'atomicNumber', 'atomicMass', 'maxValence', 'electronegativity', 'colorHex', 'category', 'order']) &&
+                       incoming().keys().hasOnly(['symbol', 'name', 'atomicNumber', 'atomicMass', 'maxValence', 'electronegativity', 'colorHex', 'category', 'order']) &&
+                       incoming().symbol is string && incoming().symbol == symbol &&
+                       incoming().name is string &&
+                       incoming().atomicNumber is int && incoming().atomicNumber >= 1 &&
+                       incoming().atomicMass is number && incoming().atomicMass > 0 &&
+                       incoming().maxValence is int && incoming().maxValence >= 1 &&
+                       incoming().electronegativity is number &&
+                       incoming().colorHex is string &&
+                       incoming().category is string &&
+                       incoming().order is int;
+    }
+
+    match /science_presets/{presetId} {
+      allow get, list: if isSignedIn() && isValidId(presetId);
+      allow create: if isSignedIn() &&
+                       isValidId(presetId) &&
+                       incoming().keys().hasAll(['name', 'iupac', 'description', 'atoms', 'bonds', 'order']) &&
+                       incoming().keys().hasOnly(['name', 'iupac', 'description', 'atoms', 'bonds', 'order']) &&
+                       incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 60 &&
+                       incoming().iupac is string &&
+                       incoming().description is string &&
+                       incoming().atoms is list && incoming().atoms.size() <= 100 &&
+                       incoming().bonds is list && incoming().bonds.size() <= 150 &&
+                       incoming().order is int;
+    }
+
+    match /studio_presets/{presetId} {
+      allow get, list: if isSignedIn() && isValidId(presetId);
+      allow create: if isSignedIn() &&
+                       isValidId(presetId) &&
+                       incoming().keys().hasAll(['psPresets', 'premiereAspectRatios', 'premiereLuts', 'auditionEqPresets', 'defaultArchitectureRooms']) &&
+                       incoming().keys().hasOnly(['psPresets', 'premiereAspectRatios', 'premiereLuts', 'auditionEqPresets', 'defaultArchitectureRooms']) &&
+                       incoming().psPresets is list &&
+                       incoming().premiereAspectRatios is list &&
+                       incoming().premiereLuts is list &&
+                       incoming().auditionEqPresets is list &&
+                       incoming().defaultArchitectureRooms is list;
+    }
+
+    // --- Per-User Private & Profile Collections ---
 
     match /users/{userId} {
       // Public creator profiles contain zero PII; get is allowed for signed-in users, list is restricted to owner.
@@ -276,51 +411,6 @@ service cloud.firestore {
                          incoming().keys().hasOnly(['userId', 'reelId', 'targetChannel', 'createdAt']) &&
                          isValidShareRecord(incoming(), userId) &&
                          exists(/databases/$(database)/documents/reels/$(incoming().reelId));
-      }
-
-      match /bank_accounts/{accountId} {
-        allow get: if isOwner(userId) && isValidId(accountId);
-        allow list: if isOwner(userId);
-        allow create: if isOwner(userId) &&
-                         isValidId(accountId) &&
-                         incoming().keys().hasAll(['userId', 'accountNumber', 'accountHolder', 'tierLabel', 'balance', 'currency', 'cardFrozen', 'virtualCardLast4', 'monthlySpendLimit', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'accountNumber', 'accountHolder', 'tierLabel', 'balance', 'currency', 'cardFrozen', 'virtualCardLast4', 'monthlySpendLimit', 'createdAt', 'updatedAt']) &&
-                         isValidBankAccount(incoming(), userId);
-        allow update: if isOwner(userId) &&
-                         isValidId(accountId) &&
-                         incoming().userId == existing().userId &&
-                         incoming().createdAt == existing().createdAt &&
-                         isValidBankAccount(incoming(), userId) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'cardFrozen', 'monthlySpendLimit', 'accountHolder', 'updatedAt']);
-      }
-
-      match /people/{personId} {
-        allow get: if isOwner(userId) && isValidId(personId);
-        allow list: if isOwner(userId);
-        allow create: if isOwner(userId) &&
-                         isValidId(personId) &&
-                         incoming().keys().hasAll(['userId', 'name', 'handle', 'accountNumber', 'balance', 'accentColorHex', 'isOwner', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'name', 'handle', 'accountNumber', 'balance', 'accentColorHex', 'isOwner', 'createdAt', 'updatedAt']) &&
-                         isValidPersonAccount(incoming(), userId);
-        allow update: if isOwner(userId) &&
-                         isValidId(personId) &&
-                         incoming().userId == existing().userId &&
-                         incoming().createdAt == existing().createdAt &&
-                         incoming().accountNumber == existing().accountNumber &&
-                         incoming().isOwner == existing().isOwner &&
-                         isValidPersonAccount(incoming(), userId) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'name', 'handle', 'updatedAt']);
-        allow delete: if isOwner(userId) && isValidId(personId) && existing().isOwner == false;
-      }
-
-      match /transactions/{txId} {
-        allow get: if isOwner(userId) && isValidId(txId);
-        allow list: if isOwner(userId);
-        allow create: if isOwner(userId) &&
-                         isValidId(txId) &&
-                         incoming().keys().hasAll(['userId', 'personId', 'counterpartyId', 'counterpartyName', 'title', 'subtitle', 'category', 'amount', 'isCredit', 'createdAt']) &&
-                         incoming().keys().hasOnly(['userId', 'personId', 'counterpartyId', 'counterpartyName', 'title', 'subtitle', 'category', 'amount', 'isCredit', 'createdAt']) &&
-                         isValidBankTransaction(incoming(), userId);
       }
 
       match /savings_vaults/{vaultId} {
