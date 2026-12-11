@@ -77,6 +77,25 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      - name: Prepare google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ ! -f app/google-services.json ]; then
+            if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+              echo "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            elif [ -f google-services.json ]; then
+              cp google-services.json app/google-services.json
+            else
+              CANDIDATE=$(ls -1 google-services*.json app/google-services*.json 2>/dev/null | head -n 1 || true)
+              if [ -n "$CANDIDATE" ]; then
+                cp "$CANDIDATE" app/google-services.json
+              else
+                echo "::notice::app/google-services.json not found; compiling with passthrough mode."
+              fi
+            fi
+          fi
+
       - name: Make gradlew executable
         run: chmod +x gradlew
 

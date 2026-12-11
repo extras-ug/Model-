@@ -10,7 +10,6 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
-import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -45,10 +44,20 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 object AuthManager {
     private const val TAG = "ElijahAuth"
 
+    @Suppress("DiscouragedApi")
+    private fun resolveDefaultWebClientId(context: Context): String {
+        val resId = context.resources.getIdentifier(
+            "default_web_client_id",
+            "string",
+            context.packageName
+        )
+        return if (resId != 0) context.getString(resId).trim() else ""
+    }
+
     suspend fun attemptAutoSignIn(context: Context): Result<Boolean> {
         if (Firebase.auth.currentUser != null) return Result.success(true)
         return try {
-            val webClientId = context.getString(R.string.default_web_client_id)
+            val webClientId = resolveDefaultWebClientId(context)
             if (webClientId.isBlank()) return Result.success(false)
             val googleIdOption = GetGoogleIdOption.Builder()
                 .setFilterByAuthorizedAccounts(true)
@@ -87,8 +96,10 @@ object AuthManager {
 
     suspend fun signInWithGoogle(context: Context): Result<FirebaseUser> {
         return try {
-            val webClientId = context.getString(R.string.default_web_client_id)
-            require(webClientId.isNotBlank()) { "Google Sign-In client ID is missing from configuration." }
+            val webClientId = resolveDefaultWebClientId(context)
+            require(webClientId.isNotBlank()) {
+                "Google Sign-In is not configured (missing google-services.json default_web_client_id)."
+            }
             val signInWithGoogleOption = GetSignInWithGoogleOption.Builder(webClientId)
                 .build()
             val request = GetCredentialRequest.Builder()
