@@ -23,12 +23,14 @@ import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Biotech
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,7 +65,9 @@ import com.example.ui.theme.SuccessMint
 import kotlinx.coroutines.launch
 
 @Composable
-fun AuthScreen() {
+fun AuthScreen(
+    onContinueAsGuest: () -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var isLoading by remember { mutableStateOf(false) }
@@ -222,6 +226,30 @@ fun AuthScreen() {
                 }
             }
 
+            OutlinedButton(
+                onClick = onContinueAsGuest,
+                enabled = !isLoading,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("continue_as_guest_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PersonOutline,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Use Without Login (Guest Mode)",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -233,9 +261,10 @@ fun AuthScreen() {
                     modifier = Modifier.size(14.dp)
                 )
                 Text(
-                    text = "Protected with Cloud Firestore zero-trust user isolation",
+                    text = "Sign in with Google for Cloud Firestore sync, or explore locally in Guest Mode",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MistGray
+                    color = MistGray,
+                    textAlign = TextAlign.Center
                 )
             }
         }

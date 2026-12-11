@@ -52,6 +52,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +74,7 @@ import com.example.data.model.MainTab
 import com.example.data.model.Reel
 import com.example.data.model.ServiceSection
 import com.example.data.model.UiState
+import com.example.data.repository.GuestLocalStore
 import com.example.data.repository.VibeReelRepository
 import com.example.studio.StudioToolId
 import com.example.ui.screens.AuthScreen
@@ -120,44 +122,68 @@ fun AppContent() {
     val scope = rememberCoroutineScope()
     val auth = remember { Firebase.auth }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    var useGuestMode by rememberSaveable { mutableStateOf(false) }
 
     val user = currentUser
-    if (user == null) {
-        AuthScreen()
-    } else {
+    if (user != null) {
         key(user.uid) {
             ElijahMainShell(
                 currentUserId = user.uid,
+                isGuestMode = false,
                 initialDisplayName = user.displayName,
                 initialPhotoUrl = user.photoUrl?.toString(),
                 onSignOut = {
+                    useGuestMode = false
                     scope.launch {
                         AuthManager.signOut(context)
                     }
-                }
+                },
+                onSignedInFromGuest = {}
             )
         }
+    } else if (useGuestMode) {
+        key(GuestLocalStore.GUEST_USER_ID) {
+            ElijahMainShell(
+                currentUserId = GuestLocalStore.GUEST_USER_ID,
+                isGuestMode = true,
+                initialDisplayName = "Guest Creator",
+                initialPhotoUrl = null,
+                onSignOut = { useGuestMode = false },
+                onSignedInFromGuest = { useGuestMode = false }
+            )
+        }
+    } else {
+        AuthScreen(
+            onContinueAsGuest = { useGuestMode = true }
+        )
     }
 }
 
 @Composable
 fun ElijahMainShell(
     currentUserId: String,
+    isGuestMode: Boolean,
     initialDisplayName: String?,
     initialPhotoUrl: String?,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    onSignedInFromGuest: () -> Unit
 ) {
     val context = LocalContext.current
+    val shellScope = rememberCoroutineScope()
 
     val viewModel: VibeReelViewModel = viewModel(
-        key = currentUserId,
+        key = "${currentUserId}_${isGuestMode}",
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
                 VibeReelViewModel(
-                    repository = VibeReelRepository(app, currentUserId),
+                    repository = VibeReelRepository(
+                        context = app,
+                        userId = currentUserId,
+                        isGuestMode = isGuestMode
+                    ),
                     currentUserId = currentUserId,
                     initialDisplayName = initialDisplayName,
                     initialPhotoUrl = initialPhotoUrl
@@ -509,7 +535,18 @@ fun ElijahMainShell(
                                 onOpenServiceSection = viewModel::openServicesSection,
                                 onOpenStudio = { tool -> activeStudioTool = tool },
                                 onOpenActivity = { showActivityOverlay = true },
-                                onSignOut = onSignOut
+                                onSignOut = onSignOut,
+                                isGuestMode = isGuestMode,
+                                onSignInWithGoogle = {
+                                    shellScope.launch {
+                                        AuthManager.signInWithGoogle(context)
+                                            .onSuccess { onSignedInFromGuest() }
+                                            .onFailure { err ->
+                                                localToastMessage = err.localizedMessage
+                                                    ?: "Google sign-in cancelled or unavailable"
+                                            }
+                                    }
+                                }
                             )
                         }
                     }

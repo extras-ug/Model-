@@ -39,16 +39,23 @@ import java.util.UUID
 import kotlin.math.roundToLong
 
 class VibeReelRepository(
-    private val db: FirebaseFirestore,
-    private val userId: String
+    private val db: FirebaseFirestore?,
+    private val userId: String,
+    val isGuestMode: Boolean = false
 ) {
-    constructor(context: Context, userId: String) : this(
-        FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id)),
-        userId
+    constructor(context: Context, userId: String, isGuestMode: Boolean = false) : this(
+        db = if (isGuestMode) null else FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id)),
+        userId = userId,
+        isGuestMode = isGuestMode
     )
 
-    private fun userDoc() = db.collection("users").document(requireUid())
-    private fun reelsCol() = db.collection("reels")
+    private val guestStore: GuestLocalStore? = if (isGuestMode) GuestLocalStore() else null
+
+    private fun firestoreDb(): FirebaseFirestore =
+        requireNotNull(db) { "Cloud Firestore requires signing in with Google." }
+
+    private fun userDoc() = firestoreDb().collection("users").document(requireUid())
+    private fun reelsCol() = firestoreDb().collection("reels")
     private fun bankAccountRef() = userDoc().collection("bank_accounts").document(PRIMARY_BANK_ACCOUNT_ID)
     private fun peopleCol() = userDoc().collection("people")
     private fun transactionsCol() = userDoc().collection("transactions")
@@ -72,7 +79,7 @@ class VibeReelRepository(
     // --- Real-Time Observers (.snapshots()) ---
 
     fun observeUserProfile(targetUid: String = userId): Flow<UserProfile?> =
-        db.collection("users").document(targetUid)
+        guestStore?.observeUserProfile() ?: firestoreDb().collection("users").document(targetUid)
             .snapshots()
             .map { FirestoreMapper.toUserProfile(it) }
             .catch { error ->
@@ -81,7 +88,7 @@ class VibeReelRepository(
             }
 
     fun observePublicReels(): Flow<List<Reel>> =
-        reelsCol()
+        guestStore?.observePublicReels() ?: reelsCol()
             .whereEqualTo("visibility", "public")
             .snapshots()
             .map { snap ->
@@ -95,7 +102,7 @@ class VibeReelRepository(
             }
 
     fun observeMyReels(targetUid: String = userId): Flow<List<Reel>> =
-        reelsCol()
+        guestStore?.observeMyReels() ?: reelsCol()
             .whereEqualTo("userId", targetUid)
             .snapshots()
             .map { snap ->
@@ -110,7 +117,7 @@ class VibeReelRepository(
             }
 
     fun observeLikedReelIds(): Flow<Set<String>> =
-        userDoc().collection("liked_reels")
+        guestStore?.observeLikedReelIds() ?: userDoc().collection("liked_reels")
             .snapshots()
             .map { snap -> snap.documents.map { it.id }.toSet() }
             .catch { error ->
@@ -119,7 +126,7 @@ class VibeReelRepository(
             }
 
     fun observeSavedReelIds(): Flow<Set<String>> =
-        userDoc().collection("saved_reels")
+        guestStore?.observeSavedReelIds() ?: userDoc().collection("saved_reels")
             .snapshots()
             .map { snap -> snap.documents.map { it.id }.toSet() }
             .catch { error ->
@@ -128,7 +135,7 @@ class VibeReelRepository(
             }
 
     fun observeFollowingIds(): Flow<Set<String>> =
-        userDoc().collection("following")
+        guestStore?.observeFollowingIds() ?: userDoc().collection("following")
             .snapshots()
             .map { snap -> snap.documents.map { it.id }.toSet() }
             .catch { error ->
@@ -137,6 +144,7 @@ class VibeReelRepository(
             }
 
     fun observeComments(reelId: String, isPrivateOwnerOnly: Boolean = false): Flow<List<ReelComment>> {
+        guestStore?.let { return it.observeComments(reelId) }
         val base = reelsCol().document(reelId).collection("comments")
         val query = if (isPrivateOwnerOnly) {
             base.whereEqualTo("userId", requireUid())
@@ -156,7 +164,7 @@ class VibeReelRepository(
     }
 
     fun observeBankAccount(): Flow<BankAccount?> =
-        bankAccountRef()
+        guestStore?.observeBankAccount() ?: bankAccountRef()
             .snapshots()
             .map { FirestoreMapper.toBankAccount(it) }
             .catch { error ->
@@ -165,7 +173,7 @@ class VibeReelRepository(
             }
 
     fun observePeople(): Flow<List<PersonAccount>> =
-        peopleCol()
+        guestStore?.observePeople() ?: peopleCol()
             .snapshots()
             .map { snap ->
                 snap.documents
@@ -178,7 +186,7 @@ class VibeReelRepository(
             }
 
     fun observeTransactions(): Flow<List<BankTransaction>> =
-        transactionsCol()
+        guestStore?.observeTransactions() ?: transactionsCol()
             .snapshots()
             .map { snap ->
                 snap.documents
@@ -191,7 +199,7 @@ class VibeReelRepository(
             }
 
     fun observeTransactionsForPerson(personId: String): Flow<List<BankTransaction>> =
-        transactionsCol()
+        guestStore?.observeTransactionsForPerson(personId) ?: transactionsCol()
             .whereEqualTo("personId", personId)
             .snapshots()
             .map { snap ->
@@ -205,7 +213,7 @@ class VibeReelRepository(
             }
 
     fun observeSavingsVaults(): Flow<List<SavingsVault>> =
-        vaultsCol()
+        guestStore?.observeSavingsVaults() ?: vaultsCol()
             .snapshots()
             .map { snap ->
                 snap.documents
@@ -218,7 +226,7 @@ class VibeReelRepository(
             }
 
     fun observeLoans(): Flow<List<LoanRecord>> =
-        loansCol()
+        guestStore?.observeLoans() ?: loansCol()
             .snapshots()
             .map { snap ->
                 snap.documents
@@ -231,7 +239,7 @@ class VibeReelRepository(
             }
 
     fun observeAdCampaigns(): Flow<List<AdCampaign>> =
-        adsCol()
+        guestStore?.observeAdCampaigns() ?: adsCol()
             .snapshots()
             .map { snap ->
                 snap.documents
@@ -244,7 +252,7 @@ class VibeReelRepository(
             }
 
     fun observeStudioExports(): Flow<List<StudioExportRecord>> =
-        exportsCol()
+        guestStore?.observeStudioExports() ?: exportsCol()
             .snapshots()
             .map { snap ->
                 snap.documents
@@ -257,7 +265,7 @@ class VibeReelRepository(
             }
 
     fun observeArchitectureProject(): Flow<Triple<String, Float, Pair<Float, List<ArchitectureRoom>>>?> =
-        archRef()
+        guestStore?.observeArchitectureProject() ?: archRef()
             .snapshots()
             .map { FirestoreMapper.toArchitectureProject(it) }
             .catch { error ->
@@ -266,7 +274,7 @@ class VibeReelRepository(
             }
 
     fun observeSavedMolecules(): Flow<List<SavedMoleculeRecord>> =
-        moleculesCol()
+        guestStore?.observeSavedMolecules() ?: moleculesCol()
             .snapshots()
             .map { snap ->
                 snap.documents
@@ -279,7 +287,7 @@ class VibeReelRepository(
             }
 
     fun observeTechProjects(): Flow<List<TechProjectRecord>> =
-        techProjectsCol()
+        guestStore?.observeTechProjects() ?: techProjectsCol()
             .snapshots()
             .map { snap ->
                 snap.documents
@@ -297,6 +305,7 @@ class VibeReelRepository(
         displayNameHint: String? = null,
         avatarUrlHint: String? = null
     ): Result<Unit> {
+        if (guestStore != null) return Result.success(Unit)
         return try {
             val uid = requireUid()
             val cleanName = displayNameHint?.trim()?.takeIf { it.isNotEmpty() }?.take(50) ?: "Elijah Creator"
@@ -351,7 +360,7 @@ class VibeReelRepository(
             // 4. Seed user's people ledgers (including Elijah ID 0732884216) + opening transactions
             val peopleSnap = peopleCol().limit(1).get().await()
             if (peopleSnap.isEmpty) {
-                val batch = db.batch()
+                val batch = firestoreDb().batch()
                 val ownerAccountNum = bankAccountRef().get().await().getString("accountNumber") ?: "0710482914"
                 val seededPeople = listOf(
                     Triple(OWNER_PERSON_ID, cleanName.take(48), defaultHandle) to Triple(ownerAccountNum, 2450.0, "#FF2D55"),
@@ -408,7 +417,7 @@ class VibeReelRepository(
 
             // 5. Seed starter savings vaults
             if (vaultsCol().limit(1).get().await().isEmpty) {
-                val batch = db.batch()
+                val batch = firestoreDb().batch()
                 batch.set(
                     vaultsCol().document("vault_studio_gear"),
                     mapOf(
@@ -440,7 +449,7 @@ class VibeReelRepository(
 
             // 6. Seed starter active ad campaigns (drives 10-reel feed ad breaks)
             if (adsCol().limit(1).get().await().isEmpty) {
-                val batch = db.batch()
+                val batch = firestoreDb().batch()
                 batch.set(
                     adsCol().document("ad_starter_1"),
                     mapOf(
@@ -516,7 +525,7 @@ class VibeReelRepository(
             Triple("https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4", "VFX compositing layers and futuristic skyline tracking #tech #cinematography", VibeReelCatalog.sounds[1].title),
             Triple("https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4", "Behind the scenes: mastering 4:3/16:9 adaptive reel exports on Elijah #lifestyle #elijah", VibeReelCatalog.sounds[4].title)
         )
-        val batch = db.batch()
+        val batch = firestoreDb().batch()
         starterVideos.forEachIndexed { idx, videoTriple ->
             val creator = starterCreators[idx]
             val tags = Regex("#[a-zA-Z0-9_]+")
@@ -557,6 +566,7 @@ class VibeReelRepository(
         handle: String,
         bio: String
     ): Result<Unit> {
+        guestStore?.let { return it.updateUserProfile(displayName, handle, bio) }
         return try {
             val uid = requireUid()
             require(targetUid == uid) { "Cannot edit another user's profile." }
@@ -593,6 +603,9 @@ class VibeReelRepository(
         visibility: String,
         profile: UserProfile?
     ): Result<String> {
+        guestStore?.let {
+            return it.publishReel(videoUrl, caption, soundTitle, hashtags, accentColorHex, visibility, profile)
+        }
         return try {
             val uid = requireUid()
             val cleanUrl = videoUrl.trim().take(1000)
@@ -641,6 +654,7 @@ class VibeReelRepository(
     }
 
     suspend fun deleteReel(reelId: String): Result<Unit> {
+        guestStore?.let { return it.deleteReel(reelId) }
         return try {
             requireUid()
             require(isValidDocId(reelId)) { "Invalid reel ID" }
@@ -654,12 +668,13 @@ class VibeReelRepository(
     }
 
     suspend fun toggleLike(reel: Reel, currentlyLiked: Boolean): Result<Unit> {
+        guestStore?.let { return it.toggleLike(reel) }
         return try {
             val uid = requireUid()
             require(isValidDocId(reel.id)) { "Invalid reel ID" }
             val likeRef = userDoc().collection("liked_reels").document(reel.id)
             val reelRef = reelsCol().document(reel.id)
-            db.runTransaction { tx ->
+            firestoreDb().runTransaction { tx ->
                 val likeSnap = tx.get(likeRef)
                 val reelSnap = tx.get(reelRef)
                 val currentLikes = (reelSnap.get("likesCount") as? Number)?.toLong() ?: 0L
@@ -704,12 +719,13 @@ class VibeReelRepository(
     }
 
     suspend fun toggleBookmark(reel: Reel, currentlySaved: Boolean): Result<Unit> {
+        guestStore?.let { return it.toggleBookmark(reel) }
         return try {
             val uid = requireUid()
             require(isValidDocId(reel.id)) { "Invalid reel ID" }
             val savedRef = userDoc().collection("saved_reels").document(reel.id)
             val reelRef = reelsCol().document(reel.id)
-            db.runTransaction { tx ->
+            firestoreDb().runTransaction { tx ->
                 val savedSnap = tx.get(savedRef)
                 val reelSnap = tx.get(reelRef)
                 val currentCount = (reelSnap.get("bookmarksCount") as? Number)?.toLong() ?: 0L
@@ -758,6 +774,7 @@ class VibeReelRepository(
         creatorHandle: String,
         currentlyFollowing: Boolean
     ): Result<Unit> {
+        guestStore?.let { return it.toggleFollow(targetKey, currentlyFollowing) }
         return try {
             val uid = requireUid()
             val safeKey = targetKey.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
@@ -788,6 +805,7 @@ class VibeReelRepository(
         text: String,
         profile: UserProfile?
     ): Result<Unit> {
+        guestStore?.let { return it.addComment(reel, text, profile) }
         return try {
             val uid = requireUid()
             require(isValidDocId(reel.id)) { "Invalid reel ID" }
@@ -798,7 +816,7 @@ class VibeReelRepository(
             val reelRef = reelsCol().document(reel.id)
             val commentRef = reelRef.collection("comments").document(commentId)
 
-            db.runTransaction { tx ->
+            firestoreDb().runTransaction { tx ->
                 val reelSnap = tx.get(reelRef)
                 require(reelSnap.exists()) { "Reel no longer exists" }
                 val currentComments = (reelSnap.get("commentsCount") as? Number)?.toLong() ?: 0L
@@ -829,12 +847,13 @@ class VibeReelRepository(
     }
 
     suspend fun deleteComment(reel: Reel, commentId: String): Result<Unit> {
+        guestStore?.let { return it.deleteComment(reel, commentId) }
         return try {
             requireUid()
             require(isValidDocId(reel.id) && isValidDocId(commentId)) { "Invalid IDs" }
             val reelRef = reelsCol().document(reel.id)
             val commentRef = reelRef.collection("comments").document(commentId)
-            db.runTransaction { tx ->
+            firestoreDb().runTransaction { tx ->
                 val reelSnap = tx.get(reelRef)
                 val commentSnap = tx.get(commentRef)
                 if (commentSnap.exists()) {
@@ -860,12 +879,13 @@ class VibeReelRepository(
     }
 
     suspend fun recordShare(reelId: String, targetChannel: String = "android_share_sheet"): Result<Unit> {
+        guestStore?.let { return it.recordShare(reelId) }
         return try {
             val uid = requireUid()
             require(isValidDocId(reelId)) { "Invalid reel ID" }
             val reelRef = reelsCol().document(reelId)
             val shareRef = userDoc().collection("shared_reels").document("share_${UUID.randomUUID()}")
-            db.runTransaction { tx ->
+            firestoreDb().runTransaction { tx ->
                 val reelSnap = tx.get(reelRef)
                 require(reelSnap.exists()) { "Reel not found" }
                 val cur = (reelSnap.get("sharesCount") as? Number)?.toLong() ?: 0L
@@ -902,6 +922,7 @@ class VibeReelRepository(
         initialBalance: Double,
         customAccountId: String = ""
     ): Result<PersonAccount> {
+        guestStore?.let { return it.addPerson(name, handle, initialBalance, customAccountId) }
         return try {
             val uid = requireUid()
             val cleanName = name.trim().take(48)
@@ -923,7 +944,7 @@ class VibeReelRepository(
             val acctId = normalizedCustomId.ifBlank { "07${(10000000..99999999).random()}" }
             val personId = "person_${UUID.randomUUID()}"
 
-            val batch = db.batch()
+            val batch = firestoreDb().batch()
             batch.set(
                 peopleCol().document(personId),
                 mapOf(
@@ -978,6 +999,7 @@ class VibeReelRepository(
     }
 
     suspend fun depositToPerson(personId: String, amount: Double, sourceLabel: String): Result<Unit> {
+        guestStore?.let { return it.depositToPerson(personId, amount, sourceLabel) }
         return try {
             val uid = requireUid()
             require(amount > 0.0) { "Amount must be greater than zero" }
@@ -987,7 +1009,7 @@ class VibeReelRepository(
             val bankRef = bankAccountRef()
             val txRef = transactionsCol().document("tx_${UUID.randomUUID()}")
 
-            db.runTransaction { tx ->
+            firestoreDb().runTransaction { tx ->
                 val personSnap = tx.get(personRef)
                 require(personSnap.exists()) { "Person account not found" }
                 val isOwner = personSnap.getBoolean("isOwner") ?: false
@@ -1041,6 +1063,7 @@ class VibeReelRepository(
         amount: Double,
         note: String
     ): Result<Unit> {
+        guestStore?.let { return it.transferBetweenPeople(fromPersonId, toPersonId, amount, note) }
         return try {
             val uid = requireUid()
             require(fromPersonId != toPersonId) { "Choose two different people for transfer" }
@@ -1054,7 +1077,7 @@ class VibeReelRepository(
             val senderTxRef = transactionsCol().document("tx_${UUID.randomUUID()}")
             val receiverTxRef = transactionsCol().document("tx_${UUID.randomUUID()}")
 
-            db.runTransaction { tx ->
+            firestoreDb().runTransaction { tx ->
                 val fromSnap = tx.get(fromRef)
                 val toSnap = tx.get(toRef)
                 val bankSnap = tx.get(bankRef)
@@ -1131,6 +1154,9 @@ class VibeReelRepository(
         amount: Double,
         note: String
     ): Result<PersonAccount> {
+        guestStore?.let {
+            return it.transferByAccountId(fromPersonId, recipientAccountId, recipientNameIfNew, amount, note)
+        }
         return try {
             val uid = requireUid()
             val cleanAccountId = recipientAccountId.trim().replace(Regex("\\s+"), "").take(24)
@@ -1173,6 +1199,7 @@ class VibeReelRepository(
         depositToPerson(OWNER_PERSON_ID, amount, sourceLabel)
 
     suspend fun payServiceBill(serviceName: String, reference: String, amount: Double): Result<Unit> {
+        guestStore?.let { return it.payServiceBill(serviceName, reference, amount) }
         return try {
             val uid = requireUid()
             val cleanService = serviceName.trim().take(48)
@@ -1185,7 +1212,7 @@ class VibeReelRepository(
             val ownerRef = peopleCol().document(OWNER_PERSON_ID)
             val txRef = transactionsCol().document("tx_${UUID.randomUUID()}")
 
-            db.runTransaction { tx ->
+            firestoreDb().runTransaction { tx ->
                 val bankSnap = tx.get(bankRef)
                 val ownerSnap = tx.get(ownerRef)
                 require(bankSnap.exists()) { "Bank account unavailable" }
@@ -1224,6 +1251,7 @@ class VibeReelRepository(
     }
 
     suspend fun claimCreatorEarnings(totalLikes: Long): Result<Double> {
+        guestStore?.let { return it.claimCreatorEarnings(totalLikes) }
         return try {
             val uid = requireUid()
             val bonus = roundCents((totalLikes.coerceAtLeast(10L) * 0.35).coerceIn(12.0, 250.0))
@@ -1231,7 +1259,7 @@ class VibeReelRepository(
             val ownerRef = peopleCol().document(OWNER_PERSON_ID)
             val txRef = transactionsCol().document("tx_${UUID.randomUUID()}")
 
-            db.runTransaction { tx ->
+            firestoreDb().runTransaction { tx ->
                 val bankSnap = tx.get(bankRef)
                 val ownerSnap = tx.get(ownerRef)
                 val bal = (bankSnap.get("balance") as? Number)?.toDouble() ?: 0.0
@@ -1267,10 +1295,11 @@ class VibeReelRepository(
     }
 
     suspend fun toggleCardFrozen(): Result<Boolean> {
+        guestStore?.let { return it.toggleCardFrozen() }
         return try {
             requireUid()
             val bankRef = bankAccountRef()
-            val nextFrozen = db.runTransaction { tx ->
+            val nextFrozen = firestoreDb().runTransaction { tx ->
                 val snap = tx.get(bankRef)
                 require(snap.exists()) { "Account not found" }
                 val next = !(snap.getBoolean("cardFrozen") ?: false)
@@ -1286,6 +1315,7 @@ class VibeReelRepository(
     }
 
     suspend fun updateCardSpendLimit(limit: Double): Result<Unit> {
+        guestStore?.let { return it.updateCardSpendLimit(limit) }
         return try {
             requireUid()
             require(limit in 100.0..25000.0) { "Limit must be between $100 and $25,000" }
@@ -1312,6 +1342,7 @@ class VibeReelRepository(
         apyPercent: Double,
         accentColorHex: String
     ): Result<Unit> {
+        guestStore?.let { return it.createSavingsVault(name, targetAmount, initialDeposit, apyPercent, accentColorHex) }
         return try {
             val uid = requireUid()
             val cleanName = name.trim().take(48)
@@ -1324,7 +1355,7 @@ class VibeReelRepository(
             val ownerRef = peopleCol().document(OWNER_PERSON_ID)
             val txRef = transactionsCol().document("tx_${UUID.randomUUID()}")
 
-            db.runTransaction { tx ->
+            firestoreDb().runTransaction { tx ->
                 val bankSnap = tx.get(bankRef)
                 val ownerSnap = tx.get(ownerRef)
                 require(bankSnap.exists()) { "Bank account unavailable" }
@@ -1376,6 +1407,7 @@ class VibeReelRepository(
     }
 
     suspend fun depositToSavingsVault(vault: SavingsVault, amount: Double): Result<Unit> {
+        guestStore?.let { return it.depositToSavingsVault(vault, amount) }
         return try {
             val uid = requireUid()
             require(amount > 0.0) { "Amount must be greater than zero" }
@@ -1385,7 +1417,7 @@ class VibeReelRepository(
             val vaultRef = vaultsCol().document(vault.id)
             val txRef = transactionsCol().document("tx_${UUID.randomUUID()}")
 
-            db.runTransaction { tx ->
+            firestoreDb().runTransaction { tx ->
                 val bankSnap = tx.get(bankRef)
                 val ownerSnap = tx.get(ownerRef)
                 val vaultSnap = tx.get(vaultRef)
@@ -1425,6 +1457,7 @@ class VibeReelRepository(
     }
 
     suspend fun withdrawFromSavingsVault(vault: SavingsVault, amount: Double): Result<Unit> {
+        guestStore?.let { return it.withdrawFromSavingsVault(vault, amount) }
         return try {
             val uid = requireUid()
             require(amount > 0.0) { "Amount must be greater than zero" }
@@ -1434,7 +1467,7 @@ class VibeReelRepository(
             val vaultRef = vaultsCol().document(vault.id)
             val txRef = transactionsCol().document("tx_${UUID.randomUUID()}")
 
-            db.runTransaction { tx ->
+            firestoreDb().runTransaction { tx ->
                 val bankSnap = tx.get(bankRef)
                 val ownerSnap = tx.get(ownerRef)
                 val vaultSnap = tx.get(vaultRef)
@@ -1474,12 +1507,13 @@ class VibeReelRepository(
     }
 
     suspend fun claimVaultInterest(vault: SavingsVault): Result<Double> {
+        guestStore?.let { return it.claimVaultInterest(vault) }
         return try {
             val uid = requireUid()
             val interest = roundCents((vault.savedAmount * (vault.apyPercent / 100.0) / 12.0).coerceAtLeast(1.25))
             val vaultRef = vaultsCol().document(vault.id)
             val txRef = transactionsCol().document("tx_${UUID.randomUUID()}")
-            db.runTransaction { tx ->
+            firestoreDb().runTransaction { tx ->
                 val snap = tx.get(vaultRef)
                 require(snap.exists()) { "Vault not found" }
                 val cur = (snap.get("savedAmount") as? Number)?.toDouble() ?: 0.0
@@ -1511,6 +1545,7 @@ class VibeReelRepository(
     // --- Loan Operations ---
 
     suspend fun applyForLoan(purpose: String, amount: Double, termMonths: Int): Result<Unit> {
+        guestStore?.let { return it.applyForLoan(purpose, amount, termMonths) }
         return try {
             val uid = requireUid()
             val cleanPurpose = purpose.trim().take(60).ifBlank { "Creator Growth Loan" }
@@ -1532,7 +1567,7 @@ class VibeReelRepository(
             val loanRef = loansCol().document(loanId)
             val txRef = transactionsCol().document("tx_${UUID.randomUUID()}")
 
-            db.runTransaction { tx ->
+            firestoreDb().runTransaction { tx ->
                 val bankSnap = tx.get(bankRef)
                 val ownerSnap = tx.get(ownerRef)
                 require(bankSnap.exists()) { "Bank account unavailable" }
@@ -1583,6 +1618,7 @@ class VibeReelRepository(
     }
 
     suspend fun repayLoan(loan: LoanRecord, amount: Double): Result<Unit> {
+        guestStore?.let { return it.repayLoan(loan, amount) }
         return try {
             val uid = requireUid()
             require(loan.status == "ACTIVE" && loan.remainingAmount > 0.0) { "Loan is already paid off" }
@@ -1594,7 +1630,7 @@ class VibeReelRepository(
             val loanRef = loansCol().document(loan.id)
             val txRef = transactionsCol().document("tx_${UUID.randomUUID()}")
 
-            db.runTransaction { tx ->
+            firestoreDb().runTransaction { tx ->
                 val bankSnap = tx.get(bankRef)
                 val ownerSnap = tx.get(ownerRef)
                 val loanSnap = tx.get(loanRef)
@@ -1654,6 +1690,7 @@ class VibeReelRepository(
         dailyBudget: Double,
         durationDays: Int
     ): Result<Unit> {
+        guestStore?.let { return it.launchAdCampaign(reelId, campaignTitle, goal, targetAudience, dailyBudget, durationDays) }
         return try {
             val uid = requireUid()
             require(reelId.isNotBlank()) { "Select a reel to promote" }
@@ -1668,7 +1705,7 @@ class VibeReelRepository(
             val adRef = adsCol().document("ad_${UUID.randomUUID()}")
             val txRef = transactionsCol().document("tx_${UUID.randomUUID()}")
 
-            db.runTransaction { tx ->
+            firestoreDb().runTransaction { tx ->
                 val bankSnap = tx.get(bankRef)
                 val ownerSnap = tx.get(ownerRef)
                 require(bankSnap.exists()) { "Bank account unavailable" }
@@ -1722,6 +1759,7 @@ class VibeReelRepository(
     }
 
     suspend fun toggleAdCampaignStatus(campaign: AdCampaign): Result<Unit> {
+        guestStore?.let { return it.toggleAdCampaignStatus(campaign) }
         return try {
             requireUid()
             val ref = adsCol().document(campaign.id)
@@ -1743,6 +1781,10 @@ class VibeReelRepository(
     }
 
     suspend fun recordAdImpression(campaignId: String) {
+        if (guestStore != null) {
+            guestStore.recordAdImpression(campaignId)
+            return
+        }
         if (!isValidDocId(campaignId)) return
         runCatching {
             requireUid()
@@ -1756,6 +1798,10 @@ class VibeReelRepository(
     }
 
     suspend fun recordAdClick(campaignId: String) {
+        if (guestStore != null) {
+            guestStore.recordAdClick(campaignId)
+            return
+        }
         if (!isValidDocId(campaignId)) return
         runCatching {
             requireUid()
@@ -1771,6 +1817,7 @@ class VibeReelRepository(
     // --- Studio, Architecture, Science Molecules & Tech Projects ---
 
     suspend fun saveStudioExport(record: StudioExportRecord): Result<Unit> {
+        guestStore?.let { return it.saveStudioExport(record) }
         return try {
             val uid = requireUid()
             val docId = record.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").ifBlank { UUID.randomUUID().toString() }
@@ -1794,6 +1841,10 @@ class VibeReelRepository(
     }
 
     suspend fun deleteStudioExport(record: StudioExportRecord) {
+        if (guestStore != null) {
+            guestStore.deleteStudioExport(record)
+            return
+        }
         runCatching {
             requireUid()
             val docId = record.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
@@ -1810,6 +1861,7 @@ class VibeReelRepository(
         costPerSqMeterUsd: Float,
         rooms: List<ArchitectureRoom>
     ): Result<Unit> {
+        guestStore?.let { return it.saveArchitectureProject(projectName, ceilingHeightMeters, costPerSqMeterUsd, rooms) }
         return try {
             val uid = requireUid()
             val nativeRooms = rooms.take(30).map { r ->
@@ -1848,6 +1900,7 @@ class VibeReelRepository(
     }
 
     suspend fun saveMoleculeGraph(graph: MoleculeGraph, analysis: MoleculeAnalysis): Result<SavedMoleculeRecord> {
+        guestStore?.let { return it.saveMoleculeGraph(graph, analysis) }
         return try {
             val uid = requireUid()
             val docId = "mol_${UUID.randomUUID()}"
@@ -1895,6 +1948,7 @@ class VibeReelRepository(
     }
 
     suspend fun deleteSavedMolecule(moleculeId: String): Result<Unit> {
+        guestStore?.let { return it.deleteSavedMolecule(moleculeId) }
         return try {
             requireUid()
             require(isValidDocId(moleculeId)) { "Invalid molecule ID" }
@@ -1914,6 +1968,7 @@ class VibeReelRepository(
         configData: Map<String, String>,
         generatedArtifact: String
     ): Result<TechProjectRecord> {
+        guestStore?.let { return it.saveTechProject(name, toolType, summary, configData, generatedArtifact) }
         return try {
             val uid = requireUid()
             val docId = "tech_${UUID.randomUUID()}"
@@ -1950,6 +2005,7 @@ class VibeReelRepository(
     }
 
     suspend fun deleteTechProject(projectId: String): Result<Unit> {
+        guestStore?.let { return it.deleteTechProject(projectId) }
         return try {
             requireUid()
             require(isValidDocId(projectId)) { "Invalid project ID" }

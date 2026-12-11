@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -100,7 +101,9 @@ fun ProfileScreen(
     onOpenServiceSection: (ServiceSection) -> Unit,
     onOpenStudio: (StudioToolId) -> Unit,
     onOpenActivity: () -> Unit,
-    onSignOut: () -> Unit = {}
+    onSignOut: () -> Unit = {},
+    isGuestMode: Boolean = false,
+    onSignInWithGoogle: () -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var showEditDialog by remember { mutableStateOf(false) }
@@ -172,15 +175,15 @@ fun ProfileScreen(
                     )
                 }
                 IconButton(
-                    onClick = onSignOut,
+                    onClick = if (isGuestMode) onSignInWithGoogle else onSignOut,
                     modifier = Modifier
                         .size(48.dp)
-                        .testTag("profile_sign_out_button")
+                        .testTag(if (isGuestMode) "profile_top_sign_in_button" else "profile_sign_out_button")
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Logout,
-                        contentDescription = "Sign Out",
-                        tint = PulseCoral
+                        imageVector = if (isGuestMode) Icons.AutoMirrored.Rounded.Login else Icons.AutoMirrored.Rounded.Logout,
+                        contentDescription = if (isGuestMode) "Sign in with Google" else "Sign Out",
+                        tint = if (isGuestMode) NeonCyan else PulseCoral
                     )
                 }
             }
@@ -255,6 +258,50 @@ fun ProfileScreen(
                     text = stringResource(R.string.profile_edit),
                     color = Color.White
                 )
+            }
+
+            if (isGuestMode) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = NeonCyan.copy(alpha = 0.12f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, NeonCyan.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Guest Mode (Local Session)",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = NeonCyan,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Sign in to sync your wallet, reels & lab files to Cloud Firestore.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MistGray
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = onSignInWithGoogle,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NeonCyan,
+                                contentColor = Color.Black
+                            ),
+                            modifier = Modifier.testTag("profile_google_sign_in_button")
+                        ) {
+                            Text("Sign In", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
 
             // Wallet & Creator Services Quick Access
