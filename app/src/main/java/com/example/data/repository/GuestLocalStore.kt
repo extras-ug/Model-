@@ -74,7 +74,7 @@ class GuestLocalStore {
                 senderHandle = "@elijah",
                 type = NotificationType.DISBURSEMENT,
                 title = "Welcome to Elijah",
-                body = "Your guest wallet is ready. Sign in with Google to chat with real users and sync across devices.",
+                body = "Your wallet starts at $0.00. Only VIP Elijah Nabimanya Robert starts with a funded balance. Sign in with Google to receive funds or chat with real users.",
                 isRead = false,
                 createdAt = now
             )
@@ -83,7 +83,7 @@ class GuestLocalStore {
     private val _conversations = MutableStateFlow<List<ChatConversation>>(emptyList())
     private val _messagesByConv = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
 
-    // Single Treasury ($1,000,000 - $100 disbursed to Guest wallet) + Single Guest Wallet ($100.00)
+    // Single Treasury ($1,000,000 reserve) + Guest Wallet starting strictly at $0.00
     private val _wallets = MutableStateFlow(
         listOf(
             PersonAccount(
@@ -92,7 +92,7 @@ class GuestLocalStore {
                 name = "Elijah Central Treasury",
                 handle = "@elijah_treasury",
                 accountNumber = VibeReelRepository.TREASURY_ACCOUNT_NUMBER,
-                balance = VibeReelRepository.TREASURY_INITIAL_RESERVE - VibeReelRepository.WELCOME_GRANT_USD,
+                balance = VibeReelRepository.TREASURY_INITIAL_RESERVE,
                 accentColorHex = "#F59E0B",
                 isOwner = false,
                 isTreasury = true,
@@ -108,7 +108,7 @@ class GuestLocalStore {
                 name = "Guest Creator",
                 handle = "@elijah_guest",
                 accountNumber = "0710884216",
-                balance = VibeReelRepository.WELCOME_GRANT_USD,
+                balance = 0.0,
                 accentColorHex = "#FF2D55",
                 isOwner = true,
                 isTreasury = false,
@@ -121,29 +121,7 @@ class GuestLocalStore {
         )
     )
 
-    private val _transactions = MutableStateFlow(
-        listOf(
-            BankTransaction(
-                id = "welcome_$GUEST_USER_ID",
-                personId = GUEST_USER_ID,
-                counterpartyId = VibeReelRepository.TREASURY_ACCOUNT_ID,
-                counterpartyName = "Elijah Central Treasury",
-                fromAccountId = VibeReelRepository.TREASURY_ACCOUNT_ID,
-                toAccountId = GUEST_USER_ID,
-                fromAccountNumber = VibeReelRepository.TREASURY_ACCOUNT_NUMBER,
-                toAccountNumber = "0710884216",
-                fromName = "Elijah Central Treasury",
-                toName = "Guest Creator",
-                participantUids = listOf(GUEST_USER_ID, VibeReelRepository.TREASURY_UID),
-                title = "Treasury Welcome Disbursement",
-                subtitle = "Funded from Elijah Central Treasury (ID ${VibeReelRepository.TREASURY_ACCOUNT_NUMBER})",
-                category = TransactionCategory.DISBURSEMENT,
-                amount = VibeReelRepository.WELCOME_GRANT_USD,
-                isCredit = true,
-                createdAt = now
-            )
-        )
-    )
+    private val _transactions = MutableStateFlow<List<BankTransaction>>(emptyList())
 
     private val _vaults = MutableStateFlow<List<SavingsVault>>(emptyList())
     private val _loans = MutableStateFlow<List<LoanRecord>>(emptyList())

@@ -138,6 +138,7 @@ fun AppContent() {
                 isGuestMode = false,
                 initialDisplayName = user.displayName,
                 initialPhotoUrl = user.photoUrl?.toString(),
+                initialEmail = user.email,
                 onSignOut = {
                     useGuestMode = false
                     scope.launch {
@@ -154,6 +155,7 @@ fun AppContent() {
                 isGuestMode = true,
                 initialDisplayName = "Guest Creator",
                 initialPhotoUrl = null,
+                initialEmail = null,
                 onSignOut = { useGuestMode = false },
                 onSignedInFromGuest = { useGuestMode = false }
             )
@@ -171,6 +173,7 @@ fun ElijahMainShell(
     isGuestMode: Boolean,
     initialDisplayName: String?,
     initialPhotoUrl: String?,
+    initialEmail: String? = null,
     onSignOut: () -> Unit,
     onSignedInFromGuest: () -> Unit
 ) {
@@ -192,7 +195,8 @@ fun ElijahMainShell(
                     ),
                     currentUserId = currentUserId,
                     initialDisplayName = initialDisplayName,
-                    initialPhotoUrl = initialPhotoUrl
+                    initialPhotoUrl = initialPhotoUrl,
+                    initialEmail = initialEmail
                 )
             }
         }

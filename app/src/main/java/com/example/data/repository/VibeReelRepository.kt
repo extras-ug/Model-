@@ -441,12 +441,15 @@ class VibeReelRepository(
 
     suspend fun ensureInitialData(
         displayNameHint: String? = null,
-        avatarUrlHint: String? = null
+        avatarUrlHint: String? = null,
+        emailHint: String? = null
     ): Result<Unit> {
         if (guestStore != null) return Result.success(Unit)
         return try {
             val uid = requireUid()
+            val resolvedEmail = emailHint ?: Firebase.auth.currentUser?.email
             val cleanName = displayNameHint?.trim()?.takeIf { it.isNotEmpty() }?.take(50) ?: "Elijah Creator"
+            val isVip = isVipElijah(email = resolvedEmail, displayName = cleanName)
             val handleSlug = cleanName.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "elijah_creator" }
             val defaultHandle = "@$handleSlug".take(32)
 
@@ -491,9 +494,10 @@ class VibeReelRepository(
                 ).await()
             }
 
-            // 3. Ensure user's wallet starts strictly at $0.00, then disburse real $100.00 grant from Treasury once
+            // 3. Ensure every wallet starts strictly at $0.00; only VIP Elijah Nabimanya Robert receives the VIP starting disbursement from Treasury
             val myWalletSnap = myWalletRef().get().await()
             val walletWasAbsent = !myWalletSnap.exists()
+            val expectedTierLabel = if (isVip) VIP_TIER_LABEL else "Elijah Checking • Real Wallet"
             if (walletWasAbsent) {
                 val acctNum = "0710${abs(uid.hashCode()) % 900000 + 100000}".take(24)
                 val last4 = acctNum.takeLast(4).padStart(4, '0')
@@ -501,42 +505,49 @@ class VibeReelRepository(
                     mapOf(
                         "ownerUid" to uid,
                         "accountNumber" to acctNum,
-                        "name" to cleanName.take(60),
+                        "name" to (if (isVip) VIP_FULL_NAME else cleanName).take(60),
                         "handle" to defaultHandle,
-                        "tierLabel" to "Elijah Checking • Real Wallet",
+                        "tierLabel" to expectedTierLabel,
                         "balance" to 0.0,
                         "currency" to "USD",
                         "isTreasury" to false,
                         "cardFrozen" to false,
                         "virtualCardLast4" to last4,
-                        "monthlySpendLimit" to 5000.0,
-                        "accentColorHex" to "#FF2D55",
+                        "monthlySpendLimit" to if (isVip) 25000.0 else 5000.0,
+                        "accentColorHex" to if (isVip) "#F59E0B" else "#FF2D55",
                         "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else if (isVip && myWalletSnap.getString("tierLabel") != VIP_TIER_LABEL) {
+                myWalletRef().update(
+                    mapOf(
+                        "tierLabel" to VIP_TIER_LABEL,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
             }
 
-            // Check ledger via query (never tx.get on missing ledger_transactions doc) to ensure one-time $100 grant
+            // Disburse starting balance strictly to VIP Elijah Nabimanya Robert once (all other users stay at $0.00)
             val currentBal = (myWalletSnap.get("balance") as? Number)?.toDouble() ?: 0.0
-            if (walletWasAbsent || (currentBal == 0.0 && ledgerTxCol().whereArrayContains("participantUids", uid).limit(1).get().await().isEmpty)) {
-                val welcomeGrant = WELCOME_GRANT_USD
-                val welcomeTxId = "welcome_$uid"
+            if (isVip && (walletWasAbsent || (currentBal == 0.0 && ledgerTxCol().whereArrayContains("participantUids", uid).limit(1).get().await().isEmpty))) {
+                val vipGrant = VIP_STARTING_BALANCE_USD
+                val vipTxId = "vip_welcome_$uid"
                 firestoreDb().runTransaction { tx ->
                     val tSnap = tx.get(treasuryRef())
                     val uSnap = tx.get(myWalletRef())
                     require(tSnap.exists() && uSnap.exists()) { "Wallets unavailable" }
                     val tBal = (tSnap.get("balance") as? Number)?.toDouble() ?: 0.0
                     val uBal = (uSnap.get("balance") as? Number)?.toDouble() ?: 0.0
-                    if (tBal >= welcomeGrant && uBal == 0.0) {
+                    if (tBal >= vipGrant && uBal == 0.0) {
                         val uAcct = uSnap.getString("accountNumber") ?: "0710000000"
-                        val uName = uSnap.getString("name") ?: cleanName
+                        val uName = uSnap.getString("name") ?: VIP_FULL_NAME
                         val tAcct = tSnap.getString("accountNumber") ?: TREASURY_ACCOUNT_NUMBER
                         val tName = tSnap.getString("name") ?: "Elijah Central Treasury"
-                        tx.update(treasuryRef(), mapOf("balance" to roundCents(tBal - welcomeGrant), "updatedAt" to FieldValue.serverTimestamp()))
-                        tx.update(myWalletRef(), mapOf("balance" to roundCents(uBal + welcomeGrant), "updatedAt" to FieldValue.serverTimestamp()))
+                        tx.update(treasuryRef(), mapOf("balance" to roundCents(tBal - vipGrant), "updatedAt" to FieldValue.serverTimestamp()))
+                        tx.update(myWalletRef(), mapOf("balance" to roundCents(uBal + vipGrant), "updatedAt" to FieldValue.serverTimestamp()))
                         tx.set(
-                            ledgerTxCol().document(welcomeTxId),
+                            ledgerTxCol().document(vipTxId),
                             mapOf(
                                 "fromAccountId" to TREASURY_ACCOUNT_ID,
                                 "toAccountId" to uid,
@@ -545,10 +556,10 @@ class VibeReelRepository(
                                 "fromName" to tName.take(80),
                                 "toName" to uName.take(80),
                                 "participantUids" to listOf(uid, TREASURY_UID),
-                                "title" to "Treasury Welcome Disbursement",
-                                "subtitle" to "Funded from Elijah Central Treasury (ID $tAcct)".take(160),
+                                "title" to "VIP Founder Starting Balance",
+                                "subtitle" to "Exclusive VIP allocation for $VIP_FULL_NAME from Treasury ID $tAcct".take(160),
                                 "category" to TransactionCategory.DISBURSEMENT.name,
-                                "amount" to welcomeGrant,
+                                "amount" to vipGrant,
                                 "createdAt" to FieldValue.serverTimestamp()
                             )
                         )
@@ -2593,7 +2604,24 @@ class VibeReelRepository(
         const val TREASURY_UID = "ELIJAH_TREASURY"
         const val TREASURY_ACCOUNT_NUMBER = "0700000001"
         const val TREASURY_INITIAL_RESERVE = 1_000_000.0
-        const val WELCOME_GRANT_USD = 100.0
+        const val WELCOME_GRANT_USD = 0.0
+        const val VIP_FULL_NAME = "Elijah Nabimanya Robert"
+        const val VIP_EMAIL = "elijahnabimanya80@gmail.com"
+        const val VIP_TIER_LABEL = "VIP Founder • Elijah Nabimanya Robert"
+        const val VIP_STARTING_BALANCE_USD = 10_000.0
         const val DEFAULT_ARCH_PROJECT_ID = "default_arch_project"
+
+        fun isVipElijah(email: String?, displayName: String? = null): Boolean {
+            val normalizedEmail = email?.trim()?.lowercase().orEmpty()
+            if (normalizedEmail.isNotEmpty()) {
+                return normalizedEmail == VIP_EMAIL
+            }
+            val tokens = displayName?.trim()?.lowercase()
+                ?.split(Regex("[^a-z]+"))
+                ?.filter { it.isNotBlank() }
+                ?.toSet()
+                .orEmpty()
+            return tokens.contains("elijah") && tokens.contains("nabimanya") && tokens.contains("robert")
+        }
     }
 }

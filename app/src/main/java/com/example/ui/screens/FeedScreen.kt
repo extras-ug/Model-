@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
@@ -98,10 +99,12 @@ import com.example.data.model.AdCampaign
 import com.example.data.model.FeedMode
 import com.example.data.model.Reel
 import com.example.data.model.UiState
+import com.example.ui.components.AdAudioEqualizerBars
 import com.example.ui.components.ReelVideoPlayer
 import com.example.ui.components.SpinningSoundDisc
 import com.example.ui.components.formatCompactCount
 import com.example.ui.components.parseHexColor
+import com.example.ui.components.rememberAdAudioController
 import com.example.ui.theme.MistGray
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.ObsidianBlack
@@ -112,20 +115,6 @@ import com.example.ui.theme.SuccessMint
 import com.example.ui.theme.WarningAmber
 import com.example.ui.viewmodel.creatorFollowKey
 import kotlin.math.roundToInt
-
-private sealed interface FeedSlot {
-    data class ReelEntry(
-        val reel: Reel,
-        val reelNumber: Int
-    ) : FeedSlot
-
-    data class AdBreak(
-        val slotId: String,
-        val campaign: AdCampaign,
-        val linkedReel: Reel?,
-        val afterReelNumber: Int
-    ) : FeedSlot
-}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -208,46 +197,17 @@ fun FeedScreen(
                     }
                     val reelsById = remember(allReels) { allReels.associateBy { it.id } }
 
-                    // Insert a sponsored AdBreak automatically after every 10 reels
-                    val feedSlots = remember(displayedReels, activeCampaigns, reelsById, isOverlayViewer) {
-                        buildList {
-                            var adCycle = 0
-                            displayedReels.forEachIndexed { index, reel ->
-                                val reelNum = index + 1
-                                add(FeedSlot.ReelEntry(reel = reel, reelNumber = reelNum))
-                                if (!isOverlayViewer && reelNum % 10 == 0 && activeCampaigns.isNotEmpty()) {
-                                    val campaign = activeCampaigns[adCycle % activeCampaigns.size]
-                                    val linkedReel = reelsById[campaign.reelId] ?: displayedReels.firstOrNull()
-                                    add(
-                                        FeedSlot.AdBreak(
-                                            slotId = "ad_slot_${reelNum}_${campaign.id}",
-                                            campaign = campaign,
-                                            linkedReel = linkedReel,
-                                            afterReelNumber = reelNum
-                                        )
-                                    )
-                                    adCycle++
-                                }
-                            }
-                        }
+                    val isInfinite = !isOverlayViewer
+                    val virtualCount = if (isInfinite) Int.MAX_VALUE else displayedReels.size
+                    val initialReelIndex = remember(initialReelId, displayedReels) {
+                        if (initialReelId == null) 0
+                        else displayedReels.indexOfFirst { it.id == initialReelId }.coerceAtLeast(0)
                     }
-
-                    val totalSlots = feedSlots.size
-                    val isInfinite = !isOverlayViewer && totalSlots > 1
-                    val virtualCount = if (isInfinite) Int.MAX_VALUE else totalSlots
-                    val startIndex = remember(initialReelId, totalSlots, isInfinite) {
-                        val targetOffset = if (initialReelId == null) {
-                            0
-                        } else {
-                            feedSlots.indexOfFirst { slot ->
-                                slot is FeedSlot.ReelEntry && slot.reel.id == initialReelId
-                            }.coerceAtLeast(0)
-                        }
+                    val startIndex = remember(initialReelId, isInfinite) {
                         if (isInfinite) {
-                            val mid = Int.MAX_VALUE / 2
-                            mid - (mid % totalSlots) + targetOffset
+                            resolveInfiniteStartPage(displayedReels.size, initialReelIndex)
                         } else {
-                            targetOffset
+                            initialReelIndex
                         }
                     }
                     val pagerState = rememberPagerState(
@@ -263,7 +223,17 @@ fun FeedScreen(
                         beyondViewportPageCount = 1
                     ) { page ->
                         val isCurrentPage = pagerState.settledPage == page
-                        val slot = feedSlots[page % totalSlots]
+                        val slot = if (isInfinite) {
+                            resolveFeedSlot(
+                                page = page,
+                                displayedReels = displayedReels,
+                                allReelsById = reelsById,
+                                activeCampaigns = activeCampaigns
+                            )
+                        } else {
+                            val idx = page.coerceIn(0, displayedReels.lastIndex)
+                            FeedSlot.ReelEntry(reel = displayedReels[idx], reelNumber = idx + 1)
+                        }
                         when (slot) {
                             is FeedSlot.ReelEntry -> {
                                 val reel = slot.reel
@@ -288,7 +258,7 @@ fun FeedScreen(
 
                             is FeedSlot.AdBreak -> {
                                 LaunchedEffect(isCurrentPage, slot.slotId) {
-                                    if (isCurrentPage) {
+                                    if (isCurrentPage && !slot.campaign.id.startsWith("featured_")) {
                                         onRecordAdImpression(slot.campaign.id)
                                     }
                                 }
@@ -296,14 +266,12 @@ fun FeedScreen(
                                     adBreak = slot,
                                     isActive = isCurrentPage,
                                     isMuted = isMuted,
+                                    onToggleMute = onToggleMute,
                                     onCtaClick = {
-                                        onRecordAdClick(slot.campaign.id)
-                                        val target = slot.linkedReel
-                                        if (target != null) {
-                                            onOpenAdReel(target)
-                                        } else {
-                                            onOpenAdsManager()
+                                        if (!slot.campaign.id.startsWith("featured_")) {
+                                            onRecordAdClick(slot.campaign.id)
                                         }
+                                        onOpenAdReel(slot.linkedReel)
                                     },
                                     onOpenAdsManager = onOpenAdsManager
                                 )
@@ -438,17 +406,32 @@ private fun AdBreakPageItem(
     adBreak: FeedSlot.AdBreak,
     isActive: Boolean,
     isMuted: Boolean,
+    onToggleMute: () -> Unit,
     onCtaClick: () -> Unit,
     onOpenAdsManager: () -> Unit
 ) {
     val campaign = adBreak.campaign
-    val videoUrl = adBreak.linkedReel?.videoUrl
-        ?: com.example.data.model.VibeReelCatalog.DEFAULT_FALLBACK_VIDEO_URL
-    val accent = parseHexColor(adBreak.linkedReel?.accentColorHex ?: "#FF2D55")
+    val linkedReel = adBreak.linkedReel
+    val videoUrl = linkedReel.videoUrl.ifBlank {
+        com.example.data.model.VibeReelCatalog.DEFAULT_FALLBACK_VIDEO_URL
+    }
+    val accent = parseHexColor(linkedReel.accentColorHex.ifBlank { "#FF2D55" })
     var isPausedByUser by remember(adBreak.slotId) { mutableStateOf(false) }
     var progress by remember(adBreak.slotId) { mutableFloatStateOf(0f) }
 
+    val narrationScript = remember(campaign, linkedReel) {
+        buildAdNarrationScript(campaign, linkedReel)
+    }
+    val adAudio = rememberAdAudioController(
+        slotId = adBreak.slotId,
+        narrationScript = narrationScript,
+        isActive = isActive,
+        isPausedByUser = isPausedByUser,
+        isMuted = isMuted
+    )
+
     Box(modifier = Modifier.fillMaxSize()) {
+        // Ad Video layer (plays video + any embedded video audio alongside ad jingle & voiceover)
         ReelVideoPlayer(
             videoUrl = videoUrl,
             isActive = isActive,
@@ -466,141 +449,254 @@ private fun AdBreakPageItem(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to ObsidianBlack.copy(alpha = 0.6f),
+                        0.0f to ObsidianBlack.copy(alpha = 0.62f),
                         0.22f to Color.Transparent,
-                        0.55f to Color.Transparent,
-                        1.0f to ObsidianBlack.copy(alpha = 0.92f)
+                        0.50f to Color.Transparent,
+                        1.0f to ObsidianBlack.copy(alpha = 0.94f)
                     )
                 )
         )
 
-        // Sponsored Ad Card at bottom
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = ObsidianSurface.copy(alpha = 0.94f),
+        // Center pause/play feedback
+        AnimatedVisibility(
+            visible = isPausedByUser,
+            enter = fadeIn() + scaleIn(initialScale = 0.8f),
+            exit = fadeOut() + scaleOut(targetScale = 0.8f),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(CircleShape)
+                    .background(ObsidianBlack.copy(alpha = 0.58f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = "Ad Paused",
+                    tint = Color.White.copy(alpha = 0.92f),
+                    modifier = Modifier.size(42.dp)
+                )
+            }
+        }
+
+        // Bottom Text + Audio Controls + CTA Card
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 22.dp)
-                .border(1.5.dp, PulseCoral, RoundedCornerShape(22.dp))
-                .testTag("feed_ad_break_card_${campaign.id}")
+                .padding(horizontal = 16.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = ObsidianBlack.copy(alpha = 0.6f)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Text(
+                    text = "Swipe up for next 10 videos",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.88f),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = ObsidianSurface.copy(alpha = 0.94f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.5.dp, PulseCoral, RoundedCornerShape(22.dp))
+                    .testTag("feed_ad_break_card_${campaign.id}")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = PulseCoral
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = PulseCoral
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Campaign,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "SPONSORED AD",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Campaign,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "SPONSORED AD",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
-                    }
-                    Text(
-                        text = "After ${adBreak.afterReelNumber} reels • ${campaign.goal}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = NeonCyan
-                    )
-                }
-
-                Text(
-                    text = campaign.campaignTitle,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                val creatorText = adBreak.linkedReel?.let {
-                    "${it.creatorHandle} • ${it.caption}"
-                } ?: "Target ${campaign.targetAudience} • Featured on Elijah Ads"
-                Text(
-                    text = creatorText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MistGray,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "${formatCompactCount(campaign.impressions)} views",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = SuccessMint
-                    )
-                    Text(
-                        text = "${formatCompactCount(campaign.clicks)} clicks",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = WarningAmber
-                    )
-                    Text(
-                        text = campaign.targetAudience,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = NeonCyan
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = onCtaClick,
-                        colors = ButtonDefaults.buttonColors(containerColor = PulseCoral),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("ad_cta_button_${campaign.id}")
-                    ) {
-                        Text("Explore Offer", fontWeight = FontWeight.Bold)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                        Text(
+                            text = "After ${adBreak.afterReelNumber} videos • ${campaign.goal}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NeonCyan,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+
+                    // Live Ad Audio Bar (Voiceover + Music Bed + Controls)
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = ObsidianElevated,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(onClick = onOpenAdsManager)
-                            .padding(horizontal = 12.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = "Promote",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = NeonCyan,
-                                fontWeight = FontWeight.SemiBold
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 10.dp, end = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clickable(onClick = onToggleMute)
+                            ) {
+                                AdAudioEqualizerBars(
+                                    isPlaying = !isMuted && !isPausedByUser && (adAudio.isMusicPlaying || adAudio.isVoiceSpeaking),
+                                    color = if (adAudio.isVoiceSpeaking) WarningAmber else NeonCyan
+                                )
+                                Text(
+                                    text = when {
+                                        isMuted -> "Ad audio muted • Tap to unmute"
+                                        isPausedByUser -> "Ad paused • Tap video to resume"
+                                        adAudio.isVoiceSpeaking -> "Voiceover & soundtrack playing"
+                                        else -> "Audio & text ad active"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isMuted) MistGray else Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = adAudio.replayVoiceover,
+                                    enabled = !isMuted && !isPausedByUser,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("ad_replay_audio_${campaign.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Replay,
+                                        contentDescription = "Replay ad voiceover",
+                                        tint = if (!isMuted && !isPausedByUser) NeonCyan else MistGray,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = onToggleMute,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("ad_mute_toggle_${campaign.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                                        contentDescription = if (isMuted) "Unmute ad audio" else "Mute ad audio",
+                                        tint = if (isMuted) MistGray else SuccessMint,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = campaign.campaignTitle,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    val creatorText = "${linkedReel.creatorHandle} • ${linkedReel.caption.ifBlank { "Featured on Elijah Ads" }}"
+                    Text(
+                        text = creatorText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MistGray,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "${formatCompactCount(campaign.impressions)} views",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SuccessMint
+                        )
+                        Text(
+                            text = "${formatCompactCount(campaign.clicks)} clicks",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = WarningAmber
+                        )
+                        Text(
+                            text = campaign.targetAudience,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NeonCyan
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onCtaClick,
+                            colors = ButtonDefaults.buttonColors(containerColor = PulseCoral),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("ad_cta_button_${campaign.id}")
+                        ) {
+                            Text("Explore Offer", fontWeight = FontWeight.Bold, maxLines = 1)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
                             )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = ObsidianElevated,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(onClick = onOpenAdsManager)
+                                .padding(horizontal = 14.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "Promote",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = NeonCyan,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }

@@ -66,7 +66,8 @@ class VibeReelViewModel(
     private val repository: VibeReelRepository,
     private val currentUserId: String,
     initialDisplayName: String? = null,
-    initialPhotoUrl: String? = null
+    initialPhotoUrl: String? = null,
+    initialEmail: String? = null
 ) : ViewModel() {
 
     private val _selectedTab = MutableStateFlow(MainTab.FEED)
@@ -357,7 +358,7 @@ class VibeReelViewModel(
 
     init {
         viewModelScope.launch {
-            repository.ensureInitialData(initialDisplayName, initialPhotoUrl).onFailure { err ->
+            repository.ensureInitialData(initialDisplayName, initialPhotoUrl, initialEmail).onFailure { err ->
                 Log.w(TAG, "Initial seed warning", err)
             }
         }
