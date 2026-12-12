@@ -370,12 +370,15 @@ fun AuditionWorkspaceCard(
     var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
 
     fun stopPlayback() {
-        runCatching {
-            mediaPlayer?.stop()
-            mediaPlayer?.release()
-        }
+        val player = mediaPlayer
         mediaPlayer = null
         isPlaying = false
+        if (player != null) {
+            runCatching {
+                if (player.isPlaying) player.stop()
+            }
+            runCatching { player.release() }
+        }
     }
 
     fun startRecordingInternal() {
@@ -518,6 +521,10 @@ fun AuditionWorkspaceCard(
                                 runCatching {
                                     stopPlayback()
                                     val player = MediaPlayer().apply {
+                                        setOnErrorListener { _, _, _ ->
+                                            stopPlayback()
+                                            true
+                                        }
                                         setDataSource(latestAudioPath)
                                         setOnCompletionListener {
                                             isPlaying = false

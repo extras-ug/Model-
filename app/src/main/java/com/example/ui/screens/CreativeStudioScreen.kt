@@ -127,12 +127,15 @@ fun CreativeStudioScreen(
     var activeAudioPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
 
     fun stopAudioPreview() {
-        runCatching {
-            activeAudioPlayer?.stop()
-            activeAudioPlayer?.release()
-        }
+        val player = activeAudioPlayer
         activeAudioPlayer = null
         playingAudioId = null
+        if (player != null) {
+            runCatching {
+                if (player.isPlaying) player.stop()
+            }
+            runCatching { player.release() }
+        }
     }
 
     DisposableEffect(Unit) {
@@ -616,6 +619,10 @@ fun CreativeStudioScreen(
                                             runCatching {
                                                 stopAudioPreview()
                                                 val player = MediaPlayer().apply {
+                                                    setOnErrorListener { _, _, _ ->
+                                                        stopAudioPreview()
+                                                        true
+                                                    }
                                                     setDataSource(rec.filePath)
                                                     setOnCompletionListener { playingAudioId = null }
                                                     prepare()

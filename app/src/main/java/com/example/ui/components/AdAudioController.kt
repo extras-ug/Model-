@@ -120,10 +120,15 @@ fun rememberAdAudioController(
         instance
     }
 
+    var playerHasStarted by remember(jingleFile, slotId) { mutableStateOf(false) }
+    var playerHasError by remember(jingleFile, slotId) { mutableStateOf(false) }
+
     // Prepare looping MediaPlayer for the jingle audio bed
     DisposableEffect(jingleFile, slotId) {
         val file = jingleFile
         var player: MediaPlayer? = null
+        playerHasStarted = false
+        playerHasError = false
         if (file != null && file.exists()) {
             try {
                 player = MediaPlayer().apply {
@@ -133,6 +138,11 @@ fun rememberAdAudioController(
                             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                             .build()
                     )
+                    setOnErrorListener { _, _, _ ->
+                        playerHasError = true
+                        isMusicPlaying = false
+                        true
+                    }
                     setDataSource(file.absolutePath)
                     isLooping = true
                     setVolume(0.38f, 0.38f)
@@ -140,42 +150,55 @@ fun rememberAdAudioController(
                 }
                 mediaPlayer = player
             } catch (_: Exception) {
-                player?.release()
+                runCatching { player?.release() }
                 player = null
                 mediaPlayer = null
+                playerHasError = true
             }
         }
         onDispose {
-            try {
-                player?.stop()
-            } catch (_: Exception) {
+            if (player != null) {
+                if (playerHasStarted && !playerHasError) {
+                    runCatching {
+                        if (player.isPlaying) {
+                            player.stop()
+                        }
+                    }
+                }
+                runCatching { player.release() }
             }
-            player?.release()
             if (mediaPlayer === player) {
                 mediaPlayer = null
             }
+            playerHasStarted = false
             isMusicPlaying = false
         }
     }
 
     // Sync MediaPlayer playback & duck volume while voiceover speaks
-    LaunchedEffect(mediaPlayer, shouldPlay, isVoiceSpeaking) {
+    LaunchedEffect(mediaPlayer, shouldPlay, isVoiceSpeaking, playerHasError) {
         val player = mediaPlayer ?: return@LaunchedEffect
+        if (playerHasError) {
+            isMusicPlaying = false
+            return@LaunchedEffect
+        }
         try {
             val targetVol = if (isVoiceSpeaking) 0.16f else 0.42f
             player.setVolume(targetVol, targetVol)
             if (shouldPlay) {
                 if (!player.isPlaying) {
                     player.start()
+                    playerHasStarted = true
                 }
                 isMusicPlaying = true
             } else {
-                if (player.isPlaying) {
+                if (playerHasStarted && player.isPlaying) {
                     player.pause()
                 }
                 isMusicPlaying = false
             }
         } catch (_: Exception) {
+            playerHasError = true
             isMusicPlaying = false
         }
     }
@@ -210,23 +233,30 @@ fun rememberAdAudioController(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
-                    try {
-                        mediaPlayer?.pause()
-                        isMusicPlaying = false
-                    } catch (_: Exception) {
+                    val player = mediaPlayer
+                    if (player != null && playerHasStarted && !playerHasError) {
+                        runCatching {
+                            if (player.isPlaying) {
+                                player.pause()
+                            }
+                        }
                     }
-                    try {
-                        tts.stop()
-                        isVoiceSpeaking = false
-                    } catch (_: Exception) {
-                    }
+                    isMusicPlaying = false
+                    runCatching { tts.stop() }
+                    isVoiceSpeaking = false
                 }
                 Lifecycle.Event.ON_RESUME -> {
-                    if (shouldPlay) {
-                        try {
-                            mediaPlayer?.start()
+                    val player = mediaPlayer
+                    if (shouldPlay && player != null && !playerHasError) {
+                        runCatching {
+                            if (!player.isPlaying) {
+                                player.start()
+                                playerHasStarted = true
+                            }
                             isMusicPlaying = true
-                        } catch (_: Exception) {
+                        }.onFailure {
+                            playerHasError = true
+                            isMusicPlaying = false
                         }
                     }
                 }
