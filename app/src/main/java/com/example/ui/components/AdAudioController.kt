@@ -197,7 +197,7 @@ fun rememberAdAudioController(
                     narrationScript,
                     TextToSpeech.QUEUE_FLUSH,
                     null,
-                    "elijah_ad_$slotId"
+                    "vibereel_ad_$slotId"
                 )
             } catch (_: Exception) {
                 isVoiceSpeaking = false
@@ -315,7 +315,7 @@ fun AdAudioEqualizerBars(
  */
 private fun ensureAdJingleWav(context: Context): File? {
     return try {
-        val outFile = File(context.cacheDir, "elijah_ad_jingle_v1.wav")
+        val outFile = File(context.cacheDir, "vibereel_ad_jingle_v1.wav")
         if (outFile.exists() && outFile.length() > 44L) return outFile
 
         val sampleRate = 22_050

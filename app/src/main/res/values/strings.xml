@@ -1,15 +1,15 @@
 <resources>
-    <string name="app_name">Elijah</string>
+    <string name="app_name">VibeReel</string>
 
     <string name="tab_feed">Home</string>
-    <string name="tab_elijah">Elijah</string>
+    <string name="tab_elijah">Lab</string>
     <string name="tab_discover">Discover</string>
     <string name="tab_create">Create</string>
     <string name="tab_services">Services</string>
     <string name="tab_inbox">Activity</string>
     <string name="tab_profile">Profile</string>
 
-    <string name="services_hub_title">Elijah Services</string>
+    <string name="services_hub_title">Services</string>
     <string name="services_hub_subtitle">Banking, Transfers, Savings, Loans, Ads &amp; Studio</string>
 
     <string name="feed_following">Following</string>
@@ -38,7 +38,7 @@
 
     <string name="create_title">New Reel</string>
     <string name="create_pick_video">Pick Video from Device</string>
-    <string name="create_use_library">Or Choose from Elijah Media Library</string>
+    <string name="create_use_library">Or Choose from Media Library</string>
     <string name="create_caption_label">Caption</string>
     <string name="create_caption_hint">Write a punchy caption…</string>
     <string name="create_sound_label">Sound Track</string>
@@ -55,7 +55,7 @@
     <string name="profile_tab_videos">Videos</string>
     <string name="profile_tab_liked">Liked</string>
     <string name="profile_tab_saved">Saved</string>
-    <string name="profile_empty_videos">Share your first short clip on Elijah.</string>
+    <string name="profile_empty_videos">Share your first short clip on VibeReel.</string>
     <string name="profile_empty_liked">Double-tap any reel you love to save it here.</string>
     <string name="profile_empty_saved">Bookmark reels to rewatch them anytime.</string>
     <string name="edit_profile_title">Edit Creator Profile</string>

@@ -48,6 +48,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MusicNote
@@ -146,7 +147,9 @@ fun FeedScreen(
     onOpenAdReel: (Reel) -> Unit = {},
     onOpenAdsManager: () -> Unit = {},
     unreadInboxCount: Int = 0,
-    onOpenInbox: () -> Unit = {}
+    onOpenInbox: () -> Unit = {},
+    unreadMessagesCount: Int = 0,
+    onOpenMessages: () -> Unit = onOpenInbox
 ) {
     Box(
         modifier = Modifier
@@ -283,118 +286,172 @@ fun FeedScreen(
         }
 
         // Top Floating Navigation Overlay
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 10.dp)
                 .align(Alignment.TopCenter),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            if (isOverlayViewer && onBackOverlay != null) {
-                IconButton(
-                    onClick = onBackOverlay,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(ObsidianBlack.copy(alpha = 0.45f))
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        tint = Color.White
-                    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                if (isOverlayViewer && onBackOverlay != null) {
+                    IconButton(
+                        onClick = onBackOverlay,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(ObsidianBlack.copy(alpha = 0.45f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = Color.White
+                        )
+                    }
+                } else {
+                    IconButton(
+                        onClick = onToggleMute,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(ObsidianBlack.copy(alpha = 0.35f))
+                            .testTag("mute_toggle_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = stringResource(if (isMuted) R.string.action_unmute else R.string.action_mute),
+                            tint = Color.White
+                        )
+                    }
                 }
-            } else {
-                IconButton(
-                    onClick = onToggleMute,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(ObsidianBlack.copy(alpha = 0.35f))
-                        .testTag("mute_toggle_button")
+
+                if (!isOverlayViewer) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FeedModeTab(
+                            label = stringResource(R.string.feed_following),
+                            selected = feedMode == FeedMode.FOLLOWING,
+                            onClick = { onSelectFeedMode(FeedMode.FOLLOWING) },
+                            modifier = Modifier.testTag("feed_tab_following")
+                        )
+                        FeedModeTab(
+                            label = stringResource(R.string.feed_for_you),
+                            selected = feedMode == FeedMode.FOR_YOU,
+                            onClick = { onSelectFeedMode(FeedMode.FOR_YOU) },
+                            modifier = Modifier.testTag("feed_tab_for_you")
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(
-                        imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                        contentDescription = stringResource(if (isMuted) R.string.action_unmute else R.string.action_mute),
-                        tint = Color.White
-                    )
+                    if (!isOverlayViewer) {
+                        Box {
+                            IconButton(
+                                onClick = onOpenInbox,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(ObsidianBlack.copy(alpha = 0.35f))
+                                    .testTag("feed_inbox_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Notifications,
+                                    contentDescription = "Notifications",
+                                    tint = Color.White
+                                )
+                            }
+                            if (unreadInboxCount > 0) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = PulseCoral,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 4.dp, end = 4.dp)
+                                ) {
+                                    Text(
+                                        text = if (unreadInboxCount > 99) "99+" else unreadInboxCount.toString(),
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    IconButton(
+                        onClick = onOpenDiscover,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(ObsidianBlack.copy(alpha = 0.35f))
+                            .testTag("feed_search_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = stringResource(R.string.tab_discover),
+                            tint = Color.White
+                        )
+                    }
                 }
             }
 
             if (!isOverlayViewer) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(20.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = ObsidianBlack.copy(alpha = 0.58f),
+                    modifier = Modifier
+                        .border(1.dp, SuccessMint.copy(alpha = 0.6f), RoundedCornerShape(22.dp))
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable(onClick = onOpenMessages)
+                        .minimumInteractiveComponentSize()
+                        .testTag("feed_messages_button")
                 ) {
-                    FeedModeTab(
-                        label = stringResource(R.string.feed_following),
-                        selected = feedMode == FeedMode.FOLLOWING,
-                        onClick = { onSelectFeedMode(FeedMode.FOLLOWING) },
-                        modifier = Modifier.testTag("feed_tab_following")
-                    )
-                    FeedModeTab(
-                        label = stringResource(R.string.feed_for_you),
-                        selected = feedMode == FeedMode.FOR_YOU,
-                        onClick = { onSelectFeedMode(FeedMode.FOR_YOU) },
-                        modifier = Modifier.testTag("feed_tab_for_you")
-                    )
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (!isOverlayViewer) {
-                    Box {
-                        IconButton(
-                            onClick = onOpenInbox,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(ObsidianBlack.copy(alpha = 0.35f))
-                                .testTag("feed_inbox_button")
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ChatBubble,
+                            contentDescription = "Messaging",
+                            tint = SuccessMint,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Messages",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                        val badgeCountText = if (unreadMessagesCount > 99) "99+" else unreadMessagesCount.toString()
+                        val hasUnread = unreadMessagesCount > 0
+                        Surface(
+                            shape = CircleShape,
+                            color = if (hasUnread) SuccessMint else Color.White.copy(alpha = 0.14f),
+                            modifier = Modifier.testTag("feed_messages_count_badge")
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Notifications,
-                                contentDescription = "Chats and Notifications",
-                                tint = Color.White
+                            Text(
+                                text = badgeCountText,
+                                color = if (hasUnread) Color.Black else Color.White.copy(alpha = 0.9f),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
-                        if (unreadInboxCount > 0) {
-                            Surface(
-                                shape = CircleShape,
-                                color = PulseCoral,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = 4.dp, end = 4.dp)
-                            ) {
-                                Text(
-                                    text = if (unreadInboxCount > 99) "99+" else unreadInboxCount.toString(),
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                )
-                            }
-                        }
                     }
-                }
-                IconButton(
-                    onClick = onOpenDiscover,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(ObsidianBlack.copy(alpha = 0.35f))
-                        .testTag("feed_search_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = stringResource(R.string.tab_discover),
-                        tint = Color.White
-                    )
                 }
             }
         }
@@ -629,7 +686,7 @@ private fun AdBreakPageItem(
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    val creatorText = "${linkedReel.creatorHandle} • ${linkedReel.caption.ifBlank { "Featured on Elijah Ads" }}"
+                    val creatorText = "${linkedReel.creatorHandle} • ${linkedReel.caption.ifBlank { "Featured on VibeReel Ads" }}"
                     Text(
                         text = creatorText,
                         style = MaterialTheme.typography.bodySmall,
@@ -885,7 +942,7 @@ private fun ReelPageItem(
                         .border(2.dp, Color.White, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    val initial = reel.creatorName.firstOrNull()?.uppercaseChar() ?: 'E'
+                    val initial = reel.creatorName.firstOrNull()?.uppercaseChar() ?: 'V'
                     Text(
                         text = initial.toString(),
                         style = MaterialTheme.typography.titleMedium,
@@ -958,7 +1015,7 @@ private fun ReelPageItem(
                         type = "text/plain"
                         putExtra(
                             Intent.EXTRA_TEXT,
-                            "Watch ${reel.creatorHandle}'s reel on Elijah: ${reel.caption}"
+                            "Watch ${reel.creatorHandle}'s reel on VibeReel: ${reel.caption}"
                         )
                     }
                     context.startActivity(Intent.createChooser(shareIntent, "Share Reel"))

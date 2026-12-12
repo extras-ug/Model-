@@ -1,6 +1,13 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,9 +36,11 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -42,8 +51,10 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,12 +63,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.example.data.model.ChatConversation
 import com.example.data.model.ChatMessage
+import com.example.data.model.ChatUploadState
+import com.example.data.repository.ChatMediaHelper
+import com.example.ui.components.AudioMessageContent
+import com.example.ui.components.ChatAttachmentSheet
+import com.example.ui.components.ChatUploadProgressBanner
+import com.example.ui.components.ChatVoiceRecorder
+import com.example.ui.components.ChatVoiceRecordingBar
+import com.example.ui.components.FileMessageContent
+import com.example.ui.components.FullscreenImageDialog
+import com.example.ui.components.FullscreenVideoDialog
+import com.example.ui.components.ImageMessageContent
+import com.example.ui.components.VideoLinkDialog
+import com.example.ui.components.VideoMessageContent
 import com.example.ui.theme.MistGray
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.ObsidianBlack
@@ -66,26 +92,117 @@ import com.example.ui.theme.ObsidianOutline
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.PulseCoral
 import com.example.ui.theme.SuccessMint
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 @Composable
 fun ChatThreadScreen(
     conversation: ChatConversation,
     messages: List<ChatMessage>,
     currentUserId: String,
+    uploadState: ChatUploadState = ChatUploadState(),
+    resolvedMediaPaths: Map<String, String> = emptyMap(),
+    loadingMediaIds: Set<String> = emptySet(),
     onBack: () -> Unit,
     onSendMessage: (text: String, replyToText: String) -> Unit,
+    onSendMediaUri: (uri: Uri, caption: String, replyToText: String) -> Unit = { _, _, _ -> },
+    onSendVoiceNote: (file: File, durationMs: Long, replyToText: String) -> Unit = { _, _, _ -> },
+    onSendVideoLink: (url: String, caption: String, replyToText: String) -> Unit = { _, _, _ -> },
+    onLoadMedia: (message: ChatMessage, onReady: (File) -> Unit) -> Unit = { _, _ -> },
     onMarkRead: () -> Unit,
     onDeleteMessage: (String) -> Unit
 ) {
     BackHandler(onBack = onBack)
 
+    val context = LocalContext.current
     var draftText by remember { mutableStateOf("") }
     var replyQuote by remember { mutableStateOf("") }
-    val listState = rememberLazyListState()
+    var showAttachmentSheet by remember { mutableStateOf(false) }
+    var showVideoLinkDialog by remember { mutableStateOf(false) }
+    var fullscreenImage by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var fullscreenVideo by remember { mutableStateOf<Pair<String, String>?>(null) }
 
+    val voiceRecorder = remember { ChatVoiceRecorder() }
+    var isRecordingVoice by remember { mutableStateOf(false) }
+    var recordingElapsedMs by remember { mutableLongStateOf(0L) }
+
+    DisposableEffect(Unit) {
+        onDispose { voiceRecorder.cancel() }
+    }
+
+    LaunchedEffect(isRecordingVoice) {
+        while (isRecordingVoice) {
+            recordingElapsedMs = voiceRecorder.elapsedMs()
+            delay(200L)
+        }
+    }
+
+    // Zero-permission system pickers (Google Play compliant)
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onSendMediaUri(uri, draftText.trim(), replyQuote)
+            draftText = ""
+            replyQuote = ""
+        }
+    }
+
+    val videoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onSendMediaUri(uri, draftText.trim(), replyQuote)
+            draftText = ""
+            replyQuote = ""
+        }
+    }
+
+    val audioPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onSendMediaUri(uri, draftText.trim(), replyQuote)
+            draftText = ""
+            replyQuote = ""
+        }
+    }
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onSendMediaUri(uri, draftText.trim(), replyQuote)
+            draftText = ""
+            replyQuote = ""
+        }
+    }
+
+    val startRecording = {
+        voiceRecorder.start(context)
+            .onSuccess {
+                recordingElapsedMs = 0L
+                isRecordingVoice = true
+            }
+            .onFailure { err ->
+                Toast.makeText(context, err.localizedMessage ?: "Unable to record audio", Toast.LENGTH_SHORT).show()
+            }
+    }
+
+    val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startRecording()
+        } else {
+            Toast.makeText(context, "Microphone permission is needed for voice notes", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val listState = rememberLazyListState()
     val otherUid = remember(conversation, currentUserId) { conversation.otherUid(currentUserId) }
     val otherName = remember(conversation, currentUserId) { conversation.otherName(currentUserId) }
     val otherHandle = remember(conversation, currentUserId) { conversation.otherHandle(currentUserId) }
@@ -137,7 +254,7 @@ fun ChatThreadScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = otherName.firstOrNull()?.uppercaseChar()?.toString() ?: "E",
+                        text = otherName.firstOrNull()?.uppercaseChar()?.toString() ?: "M",
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.Black,
                         fontWeight = FontWeight.Bold
@@ -154,7 +271,7 @@ fun ChatThreadScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = otherHandle,
+                        text = "$otherHandle • Text, Audio, Video & Files",
                         style = MaterialTheme.typography.labelSmall,
                         color = SuccessMint,
                         maxLines = 1,
@@ -179,7 +296,7 @@ fun ChatThreadScreen(
                     modifier = Modifier.border(1.dp, ObsidianOutline, RoundedCornerShape(16.dp))
                 ) {
                     Text(
-                        text = "Start a conversation with $otherName. Messages sync in real time.",
+                        text = "Start a conversation with $otherName. Send texts, voice notes, videos, photos, and files in real time.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MistGray,
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)
@@ -198,16 +315,50 @@ fun ChatThreadScreen(
                 items(messages, key = { it.id }) { msg ->
                     val isMine = msg.senderId == currentUserId
                     val isReadByOther = msg.readBy.contains(otherUid)
+                    val resolvedPath = resolvedMediaPaths[msg.id]
+                    val isCached = !resolvedPath.isNullOrBlank() && File(resolvedPath).exists() ||
+                        ChatMediaHelper.getCachedMediaFile(context, msg.id, msg.mediaName) != null ||
+                        msg.mediaUrl.startsWith("file://")
                     ChatBubbleItem(
                         message = msg,
                         isMine = isMine,
                         isReadByOther = isReadByOther,
+                        resolvedPath = resolvedPath ?: ChatMediaHelper.getCachedMediaFile(context, msg.id, msg.mediaName)?.absolutePath,
+                        isLoadingMedia = loadingMediaIds.contains(msg.id),
+                        isCached = isCached,
+                        onRequestLoadMedia = { onLoadMedia(msg) {} },
+                        onOpenImage = { src -> fullscreenImage = src to msg.mediaName },
+                        onPlayVideo = {
+                            val local = resolvedPath ?: ChatMediaHelper.getCachedMediaFile(context, msg.id, msg.mediaName)?.absolutePath
+                            when {
+                                !local.isNullOrBlank() && File(local).exists() -> fullscreenVideo = local to msg.mediaName
+                                msg.mediaUrl.startsWith("http") || msg.mediaUrl.startsWith("file://") -> fullscreenVideo = msg.mediaUrl to msg.mediaName
+                                else -> onLoadMedia(msg) { file -> fullscreenVideo = file.absolutePath to msg.mediaName }
+                            }
+                        },
+                        onTapFile = {
+                            val openLocal: (File) -> Unit = { file ->
+                                ChatMediaHelper.openFileExternally(context, file, msg.mediaMimeType)
+                                    .onFailure {
+                                        Toast.makeText(context, "Could not open file", Toast.LENGTH_SHORT).show()
+                                    }
+                            }
+                            val local = resolvedPath ?: ChatMediaHelper.getCachedMediaFile(context, msg.id, msg.mediaName)?.absolutePath
+                            when {
+                                !local.isNullOrBlank() && File(local).exists() -> openLocal(File(local))
+                                msg.mediaUrl.startsWith("file://") -> openLocal(File(Uri.parse(msg.mediaUrl).path.orEmpty()))
+                                else -> onLoadMedia(msg, openLocal)
+                            }
+                        },
                         onReply = { replyQuote = msg.text.take(120) },
                         onDelete = { onDeleteMessage(msg.id) }
                     )
                 }
             }
         }
+
+        // Upload progress strip
+        ChatUploadProgressBanner(uploadState = uploadState)
 
         // Reply quote strip
         if (replyQuote.isNotBlank()) {
@@ -254,59 +405,147 @@ fun ChatThreadScreen(
             }
         }
 
-        // Message Composer Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(ObsidianSurface)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedTextField(
-                value = draftText,
-                onValueChange = { if (it.length <= 1000) draftText = it },
-                placeholder = { Text("Message", color = MistGray) },
-                maxLines = 4,
-                shape = RoundedCornerShape(24.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = ObsidianElevated,
-                    unfocusedContainerColor = ObsidianElevated,
-                    focusedBorderColor = SuccessMint,
-                    unfocusedBorderColor = ObsidianOutline,
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("chat_message_input")
+        // Composer Bar (swaps to live Voice Recording Bar when recording)
+        if (isRecordingVoice) {
+            ChatVoiceRecordingBar(
+                elapsedMs = recordingElapsedMs,
+                onCancel = {
+                    voiceRecorder.cancel()
+                    isRecordingVoice = false
+                    recordingElapsedMs = 0L
+                },
+                onSend = {
+                    val recorded = voiceRecorder.stopAndFinalize()
+                    isRecordingVoice = false
+                    recordingElapsedMs = 0L
+                    if (recorded != null) {
+                        onSendVoiceNote(recorded.first, recorded.second, replyQuote)
+                        replyQuote = ""
+                    } else {
+                        Toast.makeText(context, "Recording was too short", Toast.LENGTH_SHORT).show()
+                    }
+                }
             )
-            Surface(
-                shape = CircleShape,
-                color = if (draftText.isNotBlank()) SuccessMint else ObsidianElevated,
-                modifier = Modifier.size(48.dp)
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(ObsidianSurface)
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 IconButton(
-                    onClick = {
-                        val toSend = draftText.trim()
-                        if (toSend.isNotEmpty()) {
-                            onSendMessage(toSend, replyQuote)
-                            draftText = ""
-                            replyQuote = ""
-                        }
-                    },
-                    enabled = draftText.isNotBlank(),
-                    modifier = Modifier.testTag("chat_send_button")
+                    onClick = { showAttachmentSheet = true },
+                    enabled = !uploadState.isUploading,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("chat_attach_button")
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Send,
-                        contentDescription = "Send",
-                        tint = if (draftText.isNotBlank()) Color.Black else MistGray,
-                        modifier = Modifier.size(20.dp)
+                        imageVector = Icons.Rounded.AttachFile,
+                        contentDescription = "Attach file, video, photo, or audio",
+                        tint = if (uploadState.isUploading) MistGray else NeonCyan
                     )
+                }
+
+                OutlinedTextField(
+                    value = draftText,
+                    onValueChange = { if (it.length <= 1000) draftText = it },
+                    placeholder = { Text("Message", color = MistGray) },
+                    maxLines = 4,
+                    shape = RoundedCornerShape(24.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = ObsidianElevated,
+                        unfocusedContainerColor = ObsidianElevated,
+                        focusedBorderColor = SuccessMint,
+                        unfocusedBorderColor = ObsidianOutline,
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("chat_message_input")
+                )
+
+                val hasText = draftText.isNotBlank()
+                Surface(
+                    shape = CircleShape,
+                    color = SuccessMint,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    IconButton(
+                        onClick = {
+                            if (hasText) {
+                                val toSend = draftText.trim()
+                                onSendMessage(toSend, replyQuote)
+                                draftText = ""
+                                replyQuote = ""
+                            } else if (!uploadState.isUploading) {
+                                val granted = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.RECORD_AUDIO
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (granted) startRecording()
+                                else recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
+                        modifier = Modifier.testTag(if (hasText) "chat_send_button" else "chat_voice_button")
+                    ) {
+                        Icon(
+                            imageVector = if (hasText) Icons.AutoMirrored.Rounded.Send else Icons.Rounded.Mic,
+                            contentDescription = if (hasText) "Send" else "Record voice note",
+                            tint = Color.Black,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
                 }
             }
         }
+    }
+
+    if (showAttachmentSheet) {
+        ChatAttachmentSheet(
+            onDismiss = { showAttachmentSheet = false },
+            onPickImage = {
+                imagePickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onPickVideo = {
+                videoPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                )
+            },
+            onPickAudio = {
+                audioPickerLauncher.launch(arrayOf("audio/*"))
+            },
+            onPickFile = {
+                filePickerLauncher.launch(arrayOf("*/*"))
+            },
+            onPasteVideoLink = {
+                showVideoLinkDialog = true
+            }
+        )
+    }
+
+    if (showVideoLinkDialog) {
+        VideoLinkDialog(
+            onDismiss = { showVideoLinkDialog = false },
+            onSend = { url, caption ->
+                showVideoLinkDialog = false
+                onSendVideoLink(url, caption, replyQuote)
+                replyQuote = ""
+            }
+        )
+    }
+
+    fullscreenImage?.let { (src, title) ->
+        FullscreenImageDialog(source = src, title = title, onDismiss = { fullscreenImage = null })
+    }
+
+    fullscreenVideo?.let { (src, title) ->
+        FullscreenVideoDialog(source = src, title = title, onDismiss = { fullscreenVideo = null })
     }
 }
 
@@ -315,6 +554,13 @@ private fun ChatBubbleItem(
     message: ChatMessage,
     isMine: Boolean,
     isReadByOther: Boolean,
+    resolvedPath: String?,
+    isLoadingMedia: Boolean,
+    isCached: Boolean,
+    onRequestLoadMedia: () -> Unit,
+    onOpenImage: (String) -> Unit,
+    onPlayVideo: () -> Unit,
+    onTapFile: () -> Unit,
     onReply: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -329,6 +575,7 @@ private fun ChatBubbleItem(
         RoundedCornerShape(topStart = 4.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
     }
     val bubbleColor = if (isMine) Color(0xFF0A4D43) else ObsidianSurface
+    val isRichMedia = message.messageType != "TEXT"
 
     Box(
         modifier = Modifier.fillMaxWidth(),
@@ -339,7 +586,7 @@ private fun ChatBubbleItem(
                 shape = bubbleShape,
                 color = bubbleColor,
                 modifier = Modifier
-                    .widthIn(max = 290.dp)
+                    .widthIn(min = if (isRichMedia) 230.dp else 0.dp, max = 296.dp)
                     .border(
                         width = 0.5.dp,
                         color = if (isMine) SuccessMint.copy(alpha = 0.35f) else ObsidianOutline,
@@ -347,7 +594,7 @@ private fun ChatBubbleItem(
                     )
                     .clickable { menuExpanded = true }
             ) {
-                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                     if (message.replyToText.isNotBlank()) {
                         Surface(
                             color = Color.Black.copy(alpha = 0.25f),
@@ -377,11 +624,40 @@ private fun ChatBubbleItem(
                             }
                         }
                     }
-                    Text(
-                        text = message.text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White
-                    )
+
+                    when (message.messageType) {
+                        "IMAGE" -> ImageMessageContent(
+                            message = message,
+                            resolvedPath = resolvedPath,
+                            isLoading = isLoadingMedia,
+                            onRequestLoad = onRequestLoadMedia,
+                            onOpenFullscreen = onOpenImage
+                        )
+                        "VIDEO" -> VideoMessageContent(
+                            message = message,
+                            resolvedPath = resolvedPath,
+                            isLoading = isLoadingMedia,
+                            onRequestPlay = onPlayVideo
+                        )
+                        "AUDIO" -> AudioMessageContent(
+                            message = message,
+                            resolvedPath = resolvedPath,
+                            isLoading = isLoadingMedia,
+                            onRequestLoad = onRequestLoadMedia
+                        )
+                        "FILE" -> FileMessageContent(
+                            message = message,
+                            isLoading = isLoadingMedia,
+                            isCached = isCached,
+                            onTapFile = onTapFile
+                        )
+                        else -> Text(
+                            text = message.text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(3.dp))
                     Row(
                         modifier = Modifier.align(Alignment.End),

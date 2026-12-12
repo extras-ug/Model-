@@ -54,14 +54,54 @@ internal object FirestoreMapper {
         return (get(field) as? Number)?.toInt() ?: default
     }
 
+    private fun sanitizeBrand(raw: String): String {
+        if (!raw.contains("elijah", ignoreCase = true) &&
+            !raw.contains("nabimanya", ignoreCase = true) &&
+            !raw.contains("robert", ignoreCase = true) &&
+            !raw.contains("treasury", ignoreCase = true) &&
+            !raw.contains("0700000001")
+        ) return raw
+        return raw
+            .replace(Regex("VIP Founder\\s*•\\s*Elijah\\s+Nabimanya\\s+Robert", RegexOption.IGNORE_CASE), "VIP Founder")
+            .replace(Regex("Elijah\\s+Nabimanya\\s+Robert", RegexOption.IGNORE_CASE), "VIP Member")
+            .replace(Regex("Exclusive VIP allocation from (?:Elijah\\s+)?Central Treasury(?:\\s+ID\\s*0700000001)?", RegexOption.IGNORE_CASE), "Exclusive VIP starting balance")
+            .replace(Regex("Elijah\\s+Central\\s+Treasury", RegexOption.IGNORE_CASE), "Platform Settlement")
+            .replace(Regex("Central\\s+Treasury", RegexOption.IGNORE_CASE), "Platform Settlement")
+            .replace(Regex("Platform\\s+Treasury", RegexOption.IGNORE_CASE), "Platform Settlement")
+            .replace(Regex("Treasury\\s+Welcome\\s+Disbursement", RegexOption.IGNORE_CASE), "Welcome Credit")
+            .replace(Regex("Treasury\\s+Disbursement", RegexOption.IGNORE_CASE), "Account Credit")
+            .replace(Regex("\\s*\\(Treasury\\)", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("Disbursed from Treasury[^\\n]*", RegexOption.IGNORE_CASE), "Account credit settled")
+            .replace(Regex("Funded (?:by|from) (?:Elijah\\s+)?(?:Central\\s+)?Treasury[^\\n]*", RegexOption.IGNORE_CASE), "Platform funded")
+            .replace(Regex("Settled to Treasury", RegexOption.IGNORE_CASE), "Service settlement")
+            .replace(Regex("Treasury", RegexOption.IGNORE_CASE), "Settlement")
+            .replace(Regex("0700000001"), "SYSTEM")
+            .replace(Regex("Elijah\\s+Studio\\s+Pro\\s+Suite", RegexOption.IGNORE_CASE), "Studio Pro Suite")
+            .replace(Regex("Elijah\\s+Studio\\s+Loft", RegexOption.IGNORE_CASE), "Studio Loft")
+            .replace(Regex("Elijah\\s+Films", RegexOption.IGNORE_CASE), "Studio Films")
+            .replace(Regex("Elijah\\s+Creator\\s+Fund", RegexOption.IGNORE_CASE), "Creator Fund")
+            .replace(Regex("Elijah\\s+Creator", RegexOption.IGNORE_CASE), "Creator")
+            .replace(Regex("Elijah\\s+Checking", RegexOption.IGNORE_CASE), "Checking")
+            .replace(Regex("Elijah\\s+Credit", RegexOption.IGNORE_CASE), "VibeReel Credit")
+            .replace(Regex("Elijah\\s+Ads", RegexOption.IGNORE_CASE), "VibeReel Ads")
+            .replace(Regex("Elijah\\s+ID", RegexOption.IGNORE_CASE), "Account ID")
+            .replace(Regex("Elijah\\s+Account\\s+ID", RegexOption.IGNORE_CASE), "Account ID")
+            .replace(Regex("@elijah_treasury", RegexOption.IGNORE_CASE), "@platform")
+            .replace(Regex("@elijah_studio", RegexOption.IGNORE_CASE), "@studio_films")
+            .replace(Regex("@elijah_creator", RegexOption.IGNORE_CASE), "@vibereel_creator")
+            .replace(Regex("@elijah", RegexOption.IGNORE_CASE), "@vibereel")
+            .replace(Regex("#elijah", RegexOption.IGNORE_CASE), "#vibereel")
+            .replace(Regex("Elijah", RegexOption.IGNORE_CASE), "VibeReel")
+    }
+
     fun toUserProfile(doc: DocumentSnapshot): UserProfile? {
         if (!doc.exists()) return null
         return UserProfile(
             id = doc.id,
             userId = doc.getString("userId") ?: doc.id,
-            handle = doc.getString("handle") ?: "@elijah_creator",
-            displayName = doc.getString("displayName") ?: "Elijah Creator",
-            bio = doc.getString("bio") ?: "",
+            handle = sanitizeBrand(doc.getString("handle") ?: "@vibereel_creator"),
+            displayName = sanitizeBrand(doc.getString("displayName") ?: "Creator"),
+            bio = sanitizeBrand(doc.getString("bio") ?: ""),
             avatarUrl = doc.getString("avatarUrl"),
             followersCount = doc.longVal("followersCount", 0L),
             followingCount = doc.longVal("followingCount", 0L),
@@ -75,16 +115,17 @@ internal object FirestoreMapper {
         if (!doc.exists()) return null
         val tags = (doc.get("hashtags") as? List<*>)
             ?.mapNotNull { it as? String }
+            ?.map { sanitizeBrand(it) }
             ?: emptyList()
         return Reel(
             id = doc.id,
             userId = doc.getString("userId") ?: "",
-            creatorHandle = doc.getString("creatorHandle") ?: "@creator",
-            creatorName = doc.getString("creatorName") ?: "Creator",
+            creatorHandle = sanitizeBrand(doc.getString("creatorHandle") ?: "@creator"),
+            creatorName = sanitizeBrand(doc.getString("creatorName") ?: "Creator"),
             creatorAvatarUrl = doc.getString("creatorAvatarUrl"),
             videoUrl = VibeReelCatalog.resolvePlayableVideoUrl(doc.getString("videoUrl").orEmpty()),
-            caption = doc.getString("caption") ?: "",
-            soundTitle = doc.getString("soundTitle") ?: "Original Sound",
+            caption = sanitizeBrand(doc.getString("caption") ?: ""),
+            soundTitle = sanitizeBrand(doc.getString("soundTitle") ?: "Original Sound"),
             hashtags = tags,
             accentColorHex = doc.getString("accentColorHex") ?: "#FF2D55",
             visibility = doc.getString("visibility") ?: "public",
@@ -115,8 +156,8 @@ internal object FirestoreMapper {
         return BankAccount(
             accountId = doc.id,
             accountNumber = doc.getString("accountNumber") ?: "",
-            accountHolder = doc.getString("name") ?: "Elijah Creator",
-            tierLabel = doc.getString("tierLabel") ?: "Elijah Checking • Zero Fee",
+            accountHolder = sanitizeBrand(doc.getString("name") ?: "Creator"),
+            tierLabel = sanitizeBrand(doc.getString("tierLabel") ?: "Checking • Zero Fee"),
             balance = doc.doubleVal("balance", 0.0),
             currency = doc.getString("currency") ?: "USD",
             isTreasury = doc.getBoolean("isTreasury") ?: false,
@@ -134,8 +175,8 @@ internal object FirestoreMapper {
         return PersonAccount(
             id = doc.id,
             ownerUid = ownerUid,
-            name = doc.getString("name") ?: "Elijah Wallet",
-            handle = doc.getString("handle") ?: "@user",
+            name = sanitizeBrand(doc.getString("name") ?: "VibeReel Wallet"),
+            handle = sanitizeBrand(doc.getString("handle") ?: "@user"),
             accountNumber = doc.getString("accountNumber") ?: "",
             balance = doc.doubleVal("balance", 0.0),
             accentColorHex = doc.getString("accentColorHex") ?: if (isTreasury) "#F59E0B" else "#00F0FF",
@@ -155,8 +196,8 @@ internal object FirestoreMapper {
         val toId = doc.getString("toAccountId") ?: ""
         val fromNum = doc.getString("fromAccountNumber") ?: ""
         val toNum = doc.getString("toAccountNumber") ?: ""
-        val fromName = doc.getString("fromName") ?: ""
-        val toName = doc.getString("toName") ?: ""
+        val fromName = sanitizeBrand(doc.getString("fromName") ?: "")
+        val toName = sanitizeBrand(doc.getString("toName") ?: "")
         val isCredit = toId == viewedWalletId
         val catStr = doc.getString("category") ?: TransactionCategory.TRANSFER.name
         val cat = runCatching { TransactionCategory.valueOf(catStr) }.getOrDefault(TransactionCategory.TRANSFER)
@@ -174,8 +215,8 @@ internal object FirestoreMapper {
             fromName = fromName,
             toName = toName,
             participantUids = participants,
-            title = doc.getString("title") ?: "",
-            subtitle = doc.getString("subtitle") ?: "",
+            title = sanitizeBrand(doc.getString("title") ?: ""),
+            subtitle = sanitizeBrand(doc.getString("subtitle") ?: ""),
             category = cat,
             amount = doc.doubleVal("amount", 0.0),
             isCredit = isCredit,
@@ -217,9 +258,9 @@ internal object FirestoreMapper {
         return AdCampaign(
             id = doc.id,
             reelId = doc.getString("reelId") ?: "",
-            campaignTitle = doc.getString("campaignTitle") ?: "",
+            campaignTitle = sanitizeBrand(doc.getString("campaignTitle") ?: ""),
             goal = doc.getString("goal") ?: "Views",
-            targetAudience = doc.getString("targetAudience") ?: "#elijah",
+            targetAudience = sanitizeBrand(doc.getString("targetAudience") ?: "#vibereel"),
             dailyBudget = doc.doubleVal("dailyBudget", 25.0),
             totalBudget = doc.doubleVal("totalBudget", 100.0),
             impressions = doc.longVal("impressions", 0L),
@@ -250,7 +291,7 @@ internal object FirestoreMapper {
         val rawRooms = (doc.get("rooms") as? List<*>) ?: emptyList<Any>()
         val rooms = parseArchitectureRooms(rawRooms)
         return Triple(
-            doc.getString("projectName") ?: "Elijah Studio Loft",
+            doc.getString("projectName") ?: "Studio Loft",
             doc.doubleVal("ceilingHeightMeters", 3.2).toFloat(),
             doc.doubleVal("costPerSqMeterUsd", 850.0).toFloat() to rooms
         )
@@ -419,11 +460,11 @@ internal object FirestoreMapper {
             id = doc.id,
             userId = doc.getString("userId") ?: "",
             senderId = doc.getString("senderId") ?: "",
-            senderName = doc.getString("senderName") ?: "Elijah",
-            senderHandle = doc.getString("senderHandle") ?: "@elijah",
+            senderName = sanitizeBrand(doc.getString("senderName") ?: "VibeReel"),
+            senderHandle = sanitizeBrand(doc.getString("senderHandle") ?: "@vibereel"),
             type = type,
-            title = doc.getString("title") ?: "Notification",
-            body = doc.getString("body") ?: "",
+            title = sanitizeBrand(doc.getString("title") ?: "Notification"),
+            body = sanitizeBrand(doc.getString("body") ?: ""),
             targetId = doc.getString("targetId") ?: "",
             isRead = doc.getBoolean("isRead") ?: false,
             createdAt = doc.millis("createdAt")
@@ -438,13 +479,13 @@ internal object FirestoreMapper {
         val names = namesRaw?.entries?.mapNotNull { (k, v) ->
             val ks = k as? String ?: return@mapNotNull null
             val vs = v as? String ?: return@mapNotNull null
-            ks to vs
+            ks to sanitizeBrand(vs)
         }?.toMap() ?: emptyMap()
         val handlesRaw = doc.get("participantHandles") as? Map<*, *>
         val handles = handlesRaw?.entries?.mapNotNull { (k, v) ->
             val ks = k as? String ?: return@mapNotNull null
             val vs = v as? String ?: return@mapNotNull null
-            ks to vs
+            ks to sanitizeBrand(vs)
         }?.toMap() ?: emptyMap()
         val unreadRaw = doc.get("unreadCounts") as? Map<*, *>
         val unread = unreadRaw?.entries?.mapNotNull { (k, v) ->
@@ -457,7 +498,7 @@ internal object FirestoreMapper {
             participantUids = participants,
             participantNames = names,
             participantHandles = handles,
-            lastMessage = doc.getString("lastMessage") ?: "",
+            lastMessage = sanitizeBrand(doc.getString("lastMessage") ?: ""),
             lastMessageSenderId = doc.getString("lastMessageSenderId") ?: "",
             lastMessageAt = doc.millis("lastMessageAt"),
             unreadCounts = unread,
@@ -475,9 +516,15 @@ internal object FirestoreMapper {
             conversationId = doc.getString("conversationId") ?: "",
             participantUids = participants,
             senderId = doc.getString("senderId") ?: "",
-            senderName = doc.getString("senderName") ?: "Elijah User",
+            senderName = sanitizeBrand(doc.getString("senderName") ?: "Member"),
             text = doc.getString("text") ?: "",
             messageType = doc.getString("messageType") ?: "TEXT",
+            mediaName = doc.getString("mediaName") ?: "",
+            mediaMimeType = doc.getString("mediaMimeType") ?: "",
+            mediaSizeBytes = (doc.get("mediaSizeBytes") as? Number)?.toLong() ?: 0L,
+            mediaDurationMs = (doc.get("mediaDurationMs") as? Number)?.toLong() ?: 0L,
+            mediaUrl = doc.getString("mediaUrl") ?: "",
+            mediaChunkCount = (doc.get("mediaChunkCount") as? Number)?.toInt() ?: 0,
             replyToText = doc.getString("replyToText") ?: "",
             readBy = readBy,
             createdAt = doc.millis("createdAt")

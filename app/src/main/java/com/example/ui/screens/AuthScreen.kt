@@ -94,7 +94,7 @@ fun AuthScreen(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = "Elijah Logo",
+                    contentDescription = "App Logo",
                     tint = Color.White,
                     modifier = Modifier.size(54.dp)
                 )

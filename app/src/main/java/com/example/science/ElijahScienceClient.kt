@@ -16,7 +16,7 @@ import kotlin.math.max
 import kotlin.math.sin
 
 /**
- * Logic & Server Connector for the Elijah AI & Chemistry Lab.
+ * Logic & Server Connector for the AI & Chemistry Lab.
  * Keeps `ElijahScienceAiScreen.kt` 100% pure UI.
  * Calls `server/elijahScienceAiLogic.js` over HTTP when Server Mode is reachable,
  * and falls back cleanly to local solver execution so every editing & AI action works immediately.
@@ -715,8 +715,8 @@ object ElijahScienceClient {
     private fun buildMolV2000Local(molecule: MoleculeGraph): String {
         val indexMap = molecule.atoms.mapIndexed { idx, a -> a.id to (idx + 1) }.toMap()
         return buildString {
-            appendLine(molecule.name.ifBlank { "Elijah_Molecule" })
-            appendLine("  ElijahChemistry2D")
+            appendLine(molecule.name.ifBlank { "Molecule_Export" })
+            appendLine("  Chemistry2D")
             appendLine("  V2000 Connection Table")
             appendLine("${molecule.atoms.size.toString().padStart(3)}${molecule.bonds.size.toString().padStart(3)}  0  0  0  0  0  0  0  0999 V2000")
             for (a in molecule.atoms) {
@@ -870,8 +870,8 @@ object ElijahScienceClient {
             LogicGateType.NOR -> "~($x | $y)"
         }
         val rtl = buildString {
-            appendLine("// Synthesizable Elijah Logic Pipeline")
-            appendLine("module elijah_logic_core(input logic a, input logic b, input logic c, output logic y);")
+            appendLine("// Synthesizable Logic Pipeline")
+            appendLine("module logic_pipeline_core(input logic a, input logic b, input logic c, output logic y);")
             appendLine("  logic stage1;")
             appendLine("  assign stage1 = ${verilogOp(state.gate1, "a", "b")}; // ${state.gate1.symbol}")
             appendLine("  assign y      = ${verilogOp(state.gate2, "stage1", "c")}; // ${state.gate2.symbol}")
@@ -881,7 +881,7 @@ object ElijahScienceClient {
         val cleanPin = state.iotPin.replace(Regex("[^A-Za-z0-9_]"), "_").ifBlank { "GPIO_14" }
         val safeInterval = state.iotIntervalMs.coerceIn(100, 60000)
         val fw = buildString {
-            appendLine("// Elijah IoT Target: ${state.iotBoard} | Sensor: ${state.iotSensor}")
+            appendLine("// IoT Target: ${state.iotBoard} | Sensor: ${state.iotSensor}")
             appendLine("#include <Arduino.h>")
             appendLine("#define SENSOR_PIN $cleanPin")
             appendLine("const unsigned long TELEMETRY_MS = $safeInterval;")
@@ -889,7 +889,7 @@ object ElijahScienceClient {
             appendLine("void setup() {")
             appendLine("  Serial.begin(115200);")
             appendLine("  pinMode(SENSOR_PIN, INPUT);")
-            appendLine("  Serial.println(\"Elijah ${state.iotBoard} initialized (${state.iotSensor})\");")
+            appendLine("  Serial.println(\"Device ${state.iotBoard} initialized (${state.iotSensor})\");")
             appendLine("}")
             appendLine()
             appendLine("void loop() {")

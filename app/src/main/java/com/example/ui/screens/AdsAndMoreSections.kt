@@ -124,7 +124,7 @@ fun AdsSectionContent(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Elijah Ads Manager",
+                                text = "Ads Manager",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold
@@ -291,9 +291,9 @@ fun AdsSectionContent(
 
     if (showCreateAdDialog) {
         var selectedReelId by remember { mutableStateOf(availableReels.firstOrNull()?.id.orEmpty()) }
-        var titleInput by remember { mutableStateOf("Elijah Spotlight Boost") }
+        var titleInput by remember { mutableStateOf("Spotlight Boost") }
         var selectedGoal by remember { mutableStateOf("Views") }
-        var audienceTag by remember { mutableStateOf("#elijah") }
+        var audienceTag by remember { mutableStateOf("#vibereel") }
         var dailyBudgetInput by remember { mutableStateOf("20") }
         var durationDays by remember { mutableIntStateOf(5) }
 
@@ -464,7 +464,7 @@ fun MoreServicesSectionContent(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Rounded.CreditCard, contentDescription = null, tint = NeonCyan)
                             Text(
-                                text = "ElijahCard Virtual •••• ${bankAccount?.virtualCardLast4 ?: "8419"}",
+                                text = "VibeReel Virtual Card •••• ${bankAccount?.virtualCardLast4 ?: "8419"}",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold
@@ -656,7 +656,7 @@ fun MoreServicesSectionContent(
 
         item {
             ServiceActionRowCard(
-                title = "Promote Reels with Elijah Ads",
+                title = "Promote Reels with VibeReel Ads",
                 subtitle = "Launch targeted ad campaigns for the 10-reel feed break",
                 icon = Icons.Rounded.Campaign,
                 accent = PulseCoral,

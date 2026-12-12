@@ -88,9 +88,9 @@ object StudioEngine {
         bodyText: String
     ): Result<StudioExportRecord> = withContext(Dispatchers.IO) {
         runCatching {
-            val cleanTitle = title.trim().ifBlank { "Elijah Document" }
+            val cleanTitle = title.trim().ifBlank { "VibeReel Document" }
             val cleanSubtitle = subtitle.trim().ifBlank { "Studio Export" }
-            val cleanBody = bodyText.trim().ifBlank { "Generated inside Elijah .PDF Studio." }
+            val cleanBody = bodyText.trim().ifBlank { "Generated inside PDF Studio." }
 
             // Word-wrap into lines preserving paragraphs
             val wrappedLines = mutableListOf<String>()
@@ -178,7 +178,7 @@ object StudioEngine {
                 }
 
                 canvas.drawText(
-                    "Elijah .PDF Engine • Page ${pageIdx + 1} of ${chunks.size}",
+                    "PDF Engine • Page ${pageIdx + 1} of ${chunks.size}",
                     36f,
                     812f,
                     footerPaint
@@ -186,7 +186,7 @@ object StudioEngine {
                 document.finishPage(page)
             }
 
-            val safeName = cleanTitle.lowercase().replace(Regex("[^a-z0-9]+"), "_").take(30).ifBlank { "elijah_doc" }
+            val safeName = cleanTitle.lowercase().replace(Regex("[^a-z0-9]+"), "_").take(30).ifBlank { "vibereel_doc" }
             val file = File(exportDir(context), "${safeName}_${System.currentTimeMillis()}.pdf")
             file.outputStream().use { out -> document.writeTo(out) }
             document.close()
@@ -336,7 +336,7 @@ object StudioEngine {
                 textAlign = Paint.Align.CENTER
                 isAntiAlias = true
             }
-            canvas.drawText("Elijah PS Studio", 360f, 418f, txtPaint)
+            canvas.drawText("Photo Studio", 360f, 418f, txtPaint)
             bmp
         }
 
@@ -519,8 +519,8 @@ object StudioEngine {
         lutPreset: String
     ): Result<StudioExportRecord> = withContext(Dispatchers.IO) {
         runCatching {
-            val cleanTitle = sequenceTitle.trim().ifBlank { "Elijah_Cut" }
-            val safeTitle = cleanTitle.lowercase().replace(Regex("[^a-z0-9]+"), "_").take(24).ifBlank { "elijah_cut" }
+            val cleanTitle = sequenceTitle.trim().ifBlank { "Studio_Cut" }
+            val safeTitle = cleanTitle.lowercase().replace(Regex("[^a-z0-9]+"), "_").take(24).ifBlank { "studio_cut" }
             val outFile = File(exportDir(context), "premiere_${safeTitle}_${System.currentTimeMillis()}.mp4")
 
             val sourceFileOrUri = prepareLocalVideoSource(context, sourceUriOrUrl)
@@ -684,7 +684,7 @@ object StudioEngine {
         eqPreset: String
     ): Result<StudioExportRecord> = withContext(Dispatchers.IO) {
         runCatching {
-            val cleanTitle = mixTitle.trim().ifBlank { "Elijah Audio Master" }
+            val cleanTitle = mixTitle.trim().ifBlank { "Audio Master" }
             val safeName = cleanTitle.lowercase().replace(Regex("[^a-z0-9]+"), "_").take(24).ifBlank { "audition_mix" }
             val wavFile = File(exportDir(context), "audition_${safeName}_${System.currentTimeMillis()}.wav")
 
@@ -783,12 +783,12 @@ object StudioEngine {
         costPerSqMeterUsd: Float
     ): Result<StudioExportRecord> = withContext(Dispatchers.IO) {
         runCatching {
-            val cleanName = projectName.trim().ifBlank { "Elijah CAD Project" }
+            val cleanName = projectName.trim().ifBlank { "CAD Project" }
             val est = computeArchitectureEstimate(rooms, ceilingHeightMeters, costPerSqMeterUsd)
             val sb = StringBuilder()
             sb.appendLine("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 620" width="800" height="620">""")
             sb.appendLine("""  <rect width="800" height="620" fill="#0B1020"/>""")
-            sb.appendLine("""  <text x="32" y="42" fill="#FFFFFF" font-family="sans-serif" font-size="22" font-weight="bold">ELIJAH ARCH CAD: ${escapeXml(cleanName)}</text>""")
+            sb.appendLine("""  <text x="32" y="42" fill="#FFFFFF" font-family="sans-serif" font-size="22" font-weight="bold">STUDIO ARCH CAD: ${escapeXml(cleanName)}</text>""")
             sb.appendLine("""  <text x="32" y="68" fill="#00F0FF" font-family="sans-serif" font-size="13">${"%.1f".format(est.totalAreaSqM)} m² • Doors: ${est.totalDoors} • Windows: ${est.totalWindows} • Est: $${"%,.0f".format(est.estimatedBuildCostUsd)}</text>""")
 
             var curX = 36f
@@ -834,7 +834,7 @@ object StudioEngine {
         costPerSqMeterUsd: Float = 950f
     ): Result<StudioExportRecord> = withContext(Dispatchers.IO) {
         runCatching {
-            val cleanName = projectName.trim().ifBlank { "Elijah Studio Blueprint" }
+            val cleanName = projectName.trim().ifBlank { "Studio Blueprint" }
             val est = computeArchitectureEstimate(rooms, ceilingHeightMeters, costPerSqMeterUsd)
 
             val doc = PdfDocument()
@@ -865,7 +865,7 @@ object StudioEngine {
             var gy = 30f
             while (gy < 810f) { c1.drawLine(30f, gy, 565f, gy, gridPaint); gy += 25f }
 
-            c1.drawText("ELIJAH ARCH CAD: $cleanName", 36f, 68f, titlePaint)
+            c1.drawText("STUDIO ARCH CAD: $cleanName", 36f, 68f, titlePaint)
             c1.drawText(
                 "Area: ${"%.1f".format(est.totalAreaSqM)} m² (${"%.0f".format(est.totalAreaSqFt)} sq ft) • Ceiling: ${"%.1f".format(ceilingHeightMeters)}m • Est: $${"%,.0f".format(est.estimatedBuildCostUsd)}",
                 36f,

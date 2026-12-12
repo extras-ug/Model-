@@ -96,17 +96,15 @@ fun BankingSectionContent(
     onTransferByAccountId: (fromId: String, recipientAccountId: String, amount: Double, note: String) -> Unit,
     onQuickJumpSection: (ServiceSection) -> Unit
 ) {
-    var showDisburseDialog by remember { mutableStateOf(false) }
     var showTransferDialog by remember { mutableStateOf(false) }
     var showClaimIdDialog by remember { mutableStateOf(false) }
     var transferPresetFromId by remember { mutableStateOf<String?>(null) }
     var transferPresetToId by remember { mutableStateOf<String?>(null) }
-    var disburseTargetPersonId by remember { mutableStateOf<String?>(null) }
 
-    val ownerWallet = remember(people) { people.firstOrNull { it.isOwner } }
-    val treasuryWallet = remember(people) { people.firstOrNull { it.isTreasury } }
-    val selectedPerson = remember(people, selectedPersonId, ownerWallet) {
-        people.firstOrNull { it.id == selectedPersonId } ?: ownerWallet ?: people.firstOrNull()
+    val visiblePeople = remember(people) { people.filter { !it.isTreasury } }
+    val ownerWallet = remember(visiblePeople) { visiblePeople.firstOrNull { it.isOwner } }
+    val selectedPerson = remember(visiblePeople, selectedPersonId, ownerWallet) {
+        visiblePeople.firstOrNull { it.id == selectedPersonId } ?: ownerWallet ?: visiblePeople.firstOrNull()
     }
     val displayedTransactions = if (selectedPerson != null) {
         selectedPersonTransactions
@@ -128,27 +126,12 @@ fun BankingSectionContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 QuickActionTile(
-                    label = "Treasury",
-                    icon = Icons.Rounded.AccountBalance,
-                    accent = WarningAmber,
-                    onClick = {
-                        val defaultTarget = selectedPerson?.takeIf { !it.isTreasury }?.id
-                            ?: ownerWallet?.id
-                        disburseTargetPersonId = defaultTarget
-                        showDisburseDialog = true
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("bank_add_money_button")
-                )
-                QuickActionTile(
                     label = "P2P Send",
                     icon = Icons.AutoMirrored.Rounded.Send,
                     accent = NeonCyan,
                     onClick = {
-                        val defaultFrom = ownerWallet?.id ?: selectedPerson?.takeIf { !it.isTreasury }?.id ?: people.firstOrNull()?.id
-                        val defaultTo = people.firstOrNull { it.id != defaultFrom && !it.isTreasury }?.id
-                            ?: people.firstOrNull { it.id != defaultFrom }?.id
+                        val defaultFrom = ownerWallet?.id ?: selectedPerson?.id ?: visiblePeople.firstOrNull()?.id
+                        val defaultTo = visiblePeople.firstOrNull { it.id != defaultFrom }?.id
                         transferPresetFromId = defaultFrom
                         transferPresetToId = defaultTo
                         showTransferDialog = true
@@ -187,7 +170,7 @@ fun BankingSectionContent(
             }
         }
 
-        // Treasury & Wallets Directory Header
+        // Wallets Directory Header
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -196,13 +179,13 @@ fun BankingSectionContent(
             ) {
                 Column {
                     Text(
-                        text = "Treasury & User Wallets (${people.size})",
+                        text = "Wallets (${visiblePeople.size})",
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Single Central Treasury funds real cross-user P2P wallets",
+                        text = "Send and receive peer-to-peer funds by Account ID",
                         style = MaterialTheme.typography.bodySmall,
                         color = MistGray
                     )
@@ -213,7 +196,7 @@ fun BankingSectionContent(
         // Wallet Cards
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(people, key = { it.id }) { person ->
+                items(visiblePeople, key = { it.id }) { person ->
                     val isSelected = selectedPerson?.id == person.id
                     val accent = parseHexColor(person.accentColorHex)
                     Surface(
@@ -246,7 +229,7 @@ fun BankingSectionContent(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = if (person.isTreasury) "T" else (person.name.firstOrNull()?.uppercaseChar()?.toString() ?: "U"),
+                                        text = person.name.firstOrNull()?.uppercaseChar()?.toString() ?: "U",
                                         style = MaterialTheme.typography.titleSmall,
                                         color = Color.White,
                                         fontWeight = FontWeight.Bold
@@ -261,13 +244,9 @@ fun BankingSectionContent(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = when {
-                                            person.isTreasury -> "PLATFORM TREASURY"
-                                            person.isOwner -> "MY WALLET"
-                                            else -> person.handle
-                                        },
+                                        text = if (person.isOwner) "MY WALLET" else person.handle,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (person.isTreasury) WarningAmber else MistGray,
+                                        color = MistGray,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -312,17 +291,13 @@ fun BankingSectionContent(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (selectedPerson.isTreasury) {
-                                        "Elijah Central Treasury Reserve"
-                                    } else {
-                                        "${selectedPerson.name}'s Real Ledger"
-                                    },
+                                    text = "${selectedPerson.name}'s Real Ledger",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "${selectedPerson.handle} • Elijah ID: ${selectedPerson.accountNumber}",
+                                    text = "${selectedPerson.handle} • Account ID: ${selectedPerson.accountNumber}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MistGray
                                 )
@@ -360,53 +335,32 @@ fun BankingSectionContent(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            if (selectedPerson.isTreasury) {
-                                Button(
-                                    onClick = {
-                                        disburseTargetPersonId = ownerWallet?.id
-                                        showDisburseDialog = true
-                                    },
-                                    enabled = ownerWallet != null,
-                                    colors = ButtonDefaults.buttonColors(containerColor = WarningAmber),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(Icons.Rounded.AccountBalance, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Disburse Funds", color = Color.Black, fontWeight = FontWeight.Bold)
-                                }
-                            } else {
-                                Button(
-                                    onClick = {
-                                        transferPresetFromId = ownerWallet?.id ?: selectedPerson.id
-                                        transferPresetToId = if (selectedPerson.id != ownerWallet?.id) selectedPerson.id else null
-                                        showTransferDialog = true
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = NeonCyan),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(if (selectedPerson.isOwner) "Send P2P" else "Pay User", color = Color.Black, fontWeight = FontWeight.Bold)
-                                }
+                            Button(
+                                onClick = {
+                                    transferPresetFromId = ownerWallet?.id ?: selectedPerson.id
+                                    transferPresetToId = if (selectedPerson.id != ownerWallet?.id) selectedPerson.id else null
+                                    showTransferDialog = true
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = NeonCyan),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(if (selectedPerson.isOwner) "Send P2P" else "Pay User", color = Color.Black, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                            if (selectedPerson.isOwner) {
                                 OutlinedButton(
-                                    onClick = {
-                                        if (selectedPerson.isOwner) {
-                                            showClaimIdDialog = true
-                                        } else {
-                                            disburseTargetPersonId = selectedPerson.id
-                                            showDisburseDialog = true
-                                        }
-                                    },
+                                    onClick = { showClaimIdDialog = true },
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(
-                                        imageVector = if (selectedPerson.isOwner) Icons.Rounded.Badge else Icons.Rounded.AccountBalance,
+                                        imageVector = Icons.Rounded.Badge,
                                         contentDescription = null,
                                         tint = SuccessMint,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text(if (selectedPerson.isOwner) "Edit My ID" else "Fund via Treasury", color = Color.White)
+                                    Text("Edit My ID", color = Color.White, maxLines = 1)
                                 }
                             }
                         }
@@ -445,7 +399,7 @@ fun BankingSectionContent(
             item {
                 EmptyFinanceCard(
                     title = "No transactions for ${selectedPerson?.name ?: "this wallet"}",
-                    subtitle = "Disburse funds from the Elijah Treasury or transfer to a registered user's Elijah ID."
+                    subtitle = "Transfer funds to or receive funds from a registered user's Account ID."
                 )
             }
         } else {
@@ -455,101 +409,8 @@ fun BankingSectionContent(
         }
     }
 
-    if (showDisburseDialog) {
-        val eligibleTargets = people.filter { !it.isTreasury }
-        var targetId by remember {
-            mutableStateOf(
-                disburseTargetPersonId?.takeIf { id -> eligibleTargets.any { it.id == id } }
-                    ?: ownerWallet?.id
-                    ?: eligibleTargets.firstOrNull()?.id.orEmpty()
-            )
-        }
-        val targetPerson = eligibleTargets.firstOrNull { it.id == targetId }
-        val reserveBalance = treasuryWallet?.balance ?: 0.0
-        var amountInput by remember { mutableStateOf("100") }
-        var reasonInput by remember { mutableStateOf("Creator Studio Grant") }
-
-        AlertDialog(
-            onDismissRequest = { showDisburseDialog = false },
-            containerColor = ObsidianSurface,
-            titleContentColor = Color.White,
-            textContentColor = Color.White,
-            title = { Text("Elijah Treasury Disbursement") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Treasury Reserve (${treasuryWallet?.accountNumber ?: "0700000001"}): $${"%,.2f".format(reserveBalance)}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = WarningAmber
-                    )
-                    if (eligibleTargets.size > 1) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(eligibleTargets, key = { "disb_${it.id}" }) { person ->
-                                FilterChip(
-                                    selected = targetId == person.id,
-                                    onClick = { targetId = person.id },
-                                    label = { Text("${person.name} (${person.accountNumber})") }
-                                )
-                            }
-                        }
-                    } else if (targetPerson != null) {
-                        Text(
-                            text = "Recipient: ${targetPerson.name} • ID ${targetPerson.accountNumber}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = NeonCyan
-                        )
-                    }
-                    OutlinedTextField(
-                        value = amountInput,
-                        onValueChange = { amountInput = it },
-                        label = { Text("Disbursement Amount ($1 - $10,000)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = reasonInput,
-                        onValueChange = { reasonInput = it },
-                        label = { Text("Disbursement Purpose") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("50", "100", "250").forEach { preset ->
-                            FilterChip(
-                                selected = amountInput == preset,
-                                onClick = { amountInput = preset },
-                                label = { Text("$$preset") }
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                val parsed = amountInput.toDoubleOrNull() ?: 0.0
-                Button(
-                    onClick = {
-                        if (targetId.isNotBlank()) {
-                            onRequestTreasuryDisbursement(targetId, parsed, reasonInput)
-                        }
-                        showDisburseDialog = false
-                    },
-                    enabled = targetId.isNotBlank() && parsed in 1.0..reserveBalance.coerceAtMost(10000.0),
-                    colors = ButtonDefaults.buttonColors(containerColor = WarningAmber)
-                ) {
-                    Text("Disburse", color = Color.Black, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDisburseDialog = false }) {
-                    Text("Cancel", color = MistGray)
-                }
-            }
-        )
-    }
-
-    if (showTransferDialog && people.isNotEmpty()) {
-        val senderId = ownerWallet?.id ?: people.firstOrNull { !it.isTreasury }?.id ?: people.firstOrNull()?.id.orEmpty()
+    if (showTransferDialog && visiblePeople.isNotEmpty()) {
+        val senderId = ownerWallet?.id ?: visiblePeople.firstOrNull()?.id.orEmpty()
         var fromId by remember {
             mutableStateOf(
                 transferPresetFromId?.takeIf { it == senderId } ?: senderId
@@ -574,7 +435,7 @@ fun BankingSectionContent(
             containerColor = ObsidianSurface,
             titleContentColor = Color.White,
             textContentColor = Color.White,
-            title = { Text("Send Real P2P Funds by Elijah ID") },
+            title = { Text("Send Real P2P Funds by Account ID") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
@@ -594,7 +455,7 @@ fun BankingSectionContent(
                                     isSendingToSelf -> "Enter a recipient ID different from your own wallet ID"
                                     matchedPerson != null -> "Verified Wallet: ${matchedPerson.name} (${matchedPerson.handle})"
                                     cleanRecipientId.isNotEmpty() -> "Transfers only settle to a real registered user wallet"
-                                    else -> "Enter the recipient's registered Elijah Account ID"
+                                    else -> "Enter the recipient's registered Account ID"
                                 },
                                 color = if (isSendingToSelf) PulseCoral else if (matchedPerson != null) SuccessMint else MistGray
                             )
@@ -606,7 +467,7 @@ fun BankingSectionContent(
                             .testTag("transfer_recipient_id_input")
                     )
 
-                    val otherAccounts = people.filter { it.id != fromId }
+                    val otherAccounts = visiblePeople.filter { it.id != fromId }
                     if (otherAccounts.isNotEmpty()) {
                         Text("Registered Wallets", style = MaterialTheme.typography.labelSmall, color = MistGray)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -677,7 +538,7 @@ fun BankingSectionContent(
             containerColor = ObsidianSurface,
             titleContentColor = Color.White,
             textContentColor = Color.White,
-            title = { Text("Claim Your Elijah Account ID") },
+            title = { Text("Claim Your Account ID") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
@@ -688,7 +549,7 @@ fun BankingSectionContent(
                     OutlinedTextField(
                         value = newIdInput,
                         onValueChange = { newIdInput = it.filter { ch -> ch.isLetterOrDigit() || ch == '-' || ch == '_' }.take(24) },
-                        label = { Text("Elijah Account ID (e.g. 0732884216)") },
+                        label = { Text("Account ID (e.g. 0732884216)") },
                         placeholder = { Text("0732884216") },
                         singleLine = true,
                         modifier = Modifier
@@ -750,7 +611,7 @@ fun SavingsSectionContent(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Earn up to 7.5% APY on locked Elijah goals",
+                        text = "Earn up to 7.5% APY on locked savings goals",
                         style = MaterialTheme.typography.bodySmall,
                         color = MistGray
                     )
@@ -987,7 +848,7 @@ fun LoansSectionContent(
                     ) {
                         Column {
                             Text(
-                                text = "Pre-Approved Elijah Credit",
+                                text = "Pre-Approved VibeReel Credit",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = WarningAmber
                             )
@@ -1008,7 +869,7 @@ fun LoansSectionContent(
                         }
                     }
                     Text(
-                        text = "Instant disbursement to Elijah Checking • Flexible 3, 6, or 12 month terms",
+                        text = "Instant disbursement to Checking Account • Flexible 3, 6, or 12 month terms",
                         style = MaterialTheme.typography.bodySmall,
                         color = MistGray
                     )

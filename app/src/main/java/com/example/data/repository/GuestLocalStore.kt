@@ -47,9 +47,9 @@ class GuestLocalStore {
     private val _userProfile = MutableStateFlow<UserProfile?>(
         UserProfile(
             userId = GUEST_USER_ID,
-            handle = "@elijah_guest",
+            handle = "@vibereel_guest",
             displayName = "Guest Creator",
-            bio = "Using Elijah locally without login • Sign in with Google anytime to sync",
+            bio = "Using VibeReel locally without login • Sign in with Google anytime to sync",
             avatarUrl = null,
             followersCount = 0L,
             followingCount = 0L,
@@ -70,11 +70,11 @@ class GuestLocalStore {
                 id = "guest_notif_welcome",
                 userId = GUEST_USER_ID,
                 senderId = VibeReelRepository.TREASURY_UID,
-                senderName = "Elijah",
-                senderHandle = "@elijah",
+                senderName = "VibeReel",
+                senderHandle = "@vibereel",
                 type = NotificationType.DISBURSEMENT,
-                title = "Welcome to Elijah",
-                body = "Your wallet starts at $0.00. Only VIP Elijah Nabimanya Robert starts with a funded balance. Sign in with Google to receive funds or chat with real users.",
+                title = "Welcome to VibeReel",
+                body = "Your wallet starts at $0.00. Only verified VIP accounts start with a funded balance. Sign in with Google to receive funds or chat with real users.",
                 isRead = false,
                 createdAt = now
             )
@@ -89,8 +89,8 @@ class GuestLocalStore {
             PersonAccount(
                 id = VibeReelRepository.TREASURY_ACCOUNT_ID,
                 ownerUid = VibeReelRepository.TREASURY_UID,
-                name = "Elijah Central Treasury",
-                handle = "@elijah_treasury",
+                name = "Central Treasury",
+                handle = "@central_treasury",
                 accountNumber = VibeReelRepository.TREASURY_ACCOUNT_NUMBER,
                 balance = VibeReelRepository.TREASURY_INITIAL_RESERVE,
                 accentColorHex = "#F59E0B",
@@ -106,7 +106,7 @@ class GuestLocalStore {
                 id = GUEST_USER_ID,
                 ownerUid = GUEST_USER_ID,
                 name = "Guest Creator",
-                handle = "@elijah_guest",
+                handle = "@vibereel_guest",
                 accountNumber = "0710884216",
                 balance = 0.0,
                 accentColorHex = "#FF2D55",
@@ -163,7 +163,7 @@ class GuestLocalStore {
                 accountId = w.id,
                 accountNumber = w.accountNumber,
                 accountHolder = w.name,
-                tierLabel = "Elijah Checking • Guest Mode",
+                tierLabel = "Checking • Guest Mode",
                 balance = w.balance,
                 currency = "USD",
                 isTreasury = false,
@@ -176,11 +176,11 @@ class GuestLocalStore {
     }
 
     fun observePeople(): Flow<List<PersonAccount>> = _wallets.map { list ->
-        list.sortedWith(
-            compareByDescending<PersonAccount> { it.isTreasury }
-                .thenByDescending { it.isOwner }
-                .thenBy { it.createdAt }
-        )
+        list.filterNot { it.isTreasury }
+            .sortedWith(
+                compareByDescending<PersonAccount> { it.isOwner }
+                    .thenBy { it.createdAt }
+            )
     }
 
     fun observeTransactions(): Flow<List<BankTransaction>> = _transactions.map { list ->
@@ -284,7 +284,7 @@ class GuestLocalStore {
         val reel = Reel(
             id = reelId,
             userId = GUEST_USER_ID,
-            creatorHandle = profile?.handle?.takeIf { it.length in 2..32 } ?: "@elijah_guest",
+            creatorHandle = profile?.handle?.takeIf { it.length in 2..32 } ?: "@vibereel_guest",
             creatorName = profile?.displayName?.takeIf { it.isNotBlank() }?.take(50) ?: "Guest Creator",
             creatorAvatarUrl = profile?.avatarUrl,
             videoUrl = cleanUrl,
@@ -345,7 +345,7 @@ class GuestLocalStore {
         val comment = ReelComment(
             id = "comment_${UUID.randomUUID()}",
             userId = GUEST_USER_ID,
-            authorHandle = profile?.handle?.takeIf { it.length in 2..32 } ?: "@elijah_guest",
+            authorHandle = profile?.handle?.takeIf { it.length in 2..32 } ?: "@vibereel_guest",
             authorAvatarUrl = profile?.avatarUrl,
             reelVisibility = reel.visibility,
             text = cleanText,
@@ -389,7 +389,7 @@ class GuestLocalStore {
         val cleanId = newAccountId.trim().replace(Regex("[^a-zA-Z0-9_-]"), "").take(24)
         if (cleanId.length < 4) return Result.failure(IllegalArgumentException("Account ID must be at least 4 characters"))
         if (cleanId == VibeReelRepository.TREASURY_ACCOUNT_NUMBER) {
-            return Result.failure(IllegalArgumentException("Reserved for Elijah Central Treasury"))
+            return Result.failure(IllegalArgumentException("Reserved for Central Treasury"))
         }
         val ts = System.currentTimeMillis()
         _wallets.update { list ->
@@ -466,7 +466,7 @@ class GuestLocalStore {
             from = from,
             to = to,
             title = "${from.name} -> ${to.name} (ID ${to.accountNumber})".take(120),
-            subtitle = note.trim().ifBlank { "Elijah P2P Transfer" }.take(140),
+            subtitle = note.trim().ifBlank { "Peer-to-Peer Transfer" }.take(140),
             category = TransactionCategory.TRANSFER,
             amount = rounded
         )
@@ -480,10 +480,10 @@ class GuestLocalStore {
         note: String
     ): Result<PersonAccount> {
         val cleanId = recipientAccountId.trim().replace(Regex("[^a-zA-Z0-9_-]"), "").take(24)
-        if (cleanId.isEmpty()) return Result.failure(IllegalArgumentException("Enter an Elijah Account ID"))
+        if (cleanId.isEmpty()) return Result.failure(IllegalArgumentException("Enter an Account ID"))
         val to = _wallets.value.firstOrNull { it.accountNumber == cleanId }
             ?: return Result.failure(
-                IllegalStateException("Guest Mode only holds your local wallet & Treasury. Sign in with Google to send money to real users on Firestore.")
+                IllegalStateException("Guest Mode only holds your local wallet. Sign in with Google to send money to real users.")
             )
         transferBetweenPeople(fromAccountId, to.id, roundCents(amount), note)
             .onFailure { return Result.failure(it) }
@@ -497,7 +497,7 @@ class GuestLocalStore {
         if (cleanService.isEmpty() || cleanRef.isEmpty()) return Result.failure(IllegalArgumentException("Enter service details"))
         if (amount <= 0.0) return Result.failure(IllegalArgumentException("Amount must be greater than zero"))
         val guest = myWallet() ?: return Result.failure(IllegalStateException("Wallet unavailable"))
-        val treasury = treasuryWallet() ?: return Result.failure(IllegalStateException("Treasury unavailable"))
+        val treasury = treasuryWallet() ?: return Result.failure(IllegalStateException("Payment processor unavailable"))
         if (guest.cardFrozen) return Result.failure(IllegalStateException("Your card & payments are frozen."))
         val rounded = roundCents(amount)
         if (guest.balance < rounded) return Result.failure(IllegalArgumentException("Insufficient wallet balance"))
@@ -506,7 +506,7 @@ class GuestLocalStore {
             from = guest,
             to = treasury.copy(name = cleanService),
             title = cleanService,
-            subtitle = "Ref: $cleanRef • Settled to Treasury",
+            subtitle = "Ref: $cleanRef • Service settlement",
             category = TransactionCategory.UTILITY,
             amount = rounded
         )
@@ -516,14 +516,14 @@ class GuestLocalStore {
     fun claimCreatorEarnings(totalLikes: Long): Result<Double> {
         val bonus = roundCents((totalLikes.coerceAtLeast(10L) * 0.35).coerceIn(12.0, 250.0))
         val guest = myWallet() ?: return Result.failure(IllegalStateException("Wallet unavailable"))
-        val treasury = treasuryWallet() ?: return Result.failure(IllegalStateException("Treasury unavailable"))
-        if (treasury.balance < bonus) return Result.failure(IllegalStateException("Treasury reserve insufficient"))
+        val treasury = treasuryWallet() ?: return Result.failure(IllegalStateException("Payout service unavailable"))
+        if (treasury.balance < bonus) return Result.failure(IllegalStateException("Payout service temporarily unavailable"))
         moveFunds(treasury.id, guest.id, bonus)
         appendLedger(
-            from = treasury.copy(name = "Elijah Creator Fund (Treasury)"),
+            from = treasury.copy(name = "Creator Fund"),
             to = guest,
             title = "Creator Rewards Disbursed",
-            subtitle = "Engagement royalty paid from Central Treasury",
+            subtitle = "Engagement royalty payout",
             category = TransactionCategory.REWARD,
             amount = bonus
         )
@@ -632,7 +632,7 @@ class GuestLocalStore {
             fromName = vault.name,
             toName = guest.name,
             title = "Withdrew from ${vault.name}".take(120),
-            subtitle = "Transferred back to Elijah Wallet",
+            subtitle = "Transferred back to VibeReel Wallet",
             category = TransactionCategory.SAVINGS,
             amount = rounded
         )
@@ -642,10 +642,10 @@ class GuestLocalStore {
     fun claimVaultInterest(vault: SavingsVault): Result<Double> {
         val current = _vaults.value.firstOrNull { it.id == vault.id }
             ?: return Result.failure(IllegalStateException("Vault not found"))
-        val treasury = treasuryWallet() ?: return Result.failure(IllegalStateException("Treasury unavailable"))
+        val treasury = treasuryWallet() ?: return Result.failure(IllegalStateException("Yield service unavailable"))
         val guest = myWallet() ?: return Result.failure(IllegalStateException("Wallet unavailable"))
         val interest = roundCents((current.savedAmount * (current.apyPercent / 100.0) / 12.0).coerceAtLeast(1.25))
-        if (treasury.balance < interest) return Result.failure(IllegalStateException("Treasury reserve insufficient"))
+        if (treasury.balance < interest) return Result.failure(IllegalStateException("Yield payout temporarily unavailable"))
         val ts = System.currentTimeMillis()
         adjustWalletBalance(VibeReelRepository.TREASURY_ACCOUNT_ID, -interest)
         _vaults.update { list ->
@@ -656,10 +656,10 @@ class GuestLocalStore {
             toId = GUEST_USER_ID,
             fromNum = treasury.accountNumber,
             toNum = guest.accountNumber,
-            fromName = treasury.name,
+            fromName = "VibeReel Savings",
             toName = "${vault.name} Vault",
             title = "Interest Earned: ${vault.name}".take(120),
-            subtitle = "${vault.apyPercent}% APY yield funded by Treasury",
+            subtitle = "${vault.apyPercent}% APY yield credited",
             category = TransactionCategory.REWARD,
             amount = interest
         )
@@ -671,9 +671,9 @@ class GuestLocalStore {
         if (amount !in 50.0..5000.0) return Result.failure(IllegalArgumentException("Loan amount must be between $50 and $5,000"))
         if (termMonths !in listOf(3, 6, 12)) return Result.failure(IllegalArgumentException("Choose 3, 6, or 12 months"))
         val guest = myWallet() ?: return Result.failure(IllegalStateException("Wallet unavailable"))
-        val treasury = treasuryWallet() ?: return Result.failure(IllegalStateException("Treasury unavailable"))
+        val treasury = treasuryWallet() ?: return Result.failure(IllegalStateException("Credit service unavailable"))
         val roundedPrincipal = roundCents(amount)
-        if (treasury.balance < roundedPrincipal) return Result.failure(IllegalStateException("Treasury reserve insufficient"))
+        if (treasury.balance < roundedPrincipal) return Result.failure(IllegalStateException("Credit service temporarily unavailable"))
         val apr = when (termMonths) {
             3 -> 6.9
             6 -> 8.5
@@ -697,10 +697,10 @@ class GuestLocalStore {
         moveFunds(treasury.id, guest.id, roundedPrincipal)
         _loans.update { listOf(loan) + it }
         appendLedger(
-            from = treasury.copy(name = "Elijah Credit (Treasury)"),
+            from = treasury.copy(name = "VibeReel Credit"),
             to = guest,
             title = "Loan Disbursed: $cleanPurpose".take(120),
-            subtitle = "$termMonths mo @ $apr% APR • Funded by Treasury",
+            subtitle = "$termMonths mo @ $apr% APR • VibeReel Credit",
             category = TransactionCategory.LOAN,
             amount = roundedPrincipal
         )
@@ -713,7 +713,7 @@ class GuestLocalStore {
         }
         if (amount <= 0.0) return Result.failure(IllegalArgumentException("Repayment amount must be positive"))
         val guest = myWallet() ?: return Result.failure(IllegalStateException("Wallet unavailable"))
-        val treasury = treasuryWallet() ?: return Result.failure(IllegalStateException("Treasury unavailable"))
+        val treasury = treasuryWallet() ?: return Result.failure(IllegalStateException("Credit service unavailable"))
         val current = _loans.value.firstOrNull { it.id == loan.id }
             ?: return Result.failure(IllegalStateException("Loan unavailable"))
         val payment = roundCents(amount.coerceAtMost(current.remainingAmount))
@@ -730,7 +730,7 @@ class GuestLocalStore {
         }
         appendLedger(
             from = guest,
-            to = treasury.copy(name = "Elijah Credit (Treasury)"),
+            to = treasury.copy(name = "VibeReel Credit"),
             title = "Loan Repayment: ${loan.purpose}".take(120),
             subtitle = if (newStatus == "PAID") "Paid in full" else "Remaining: $${"%.2f".format(finalRemaining)}",
             category = TransactionCategory.LOAN,
@@ -752,10 +752,10 @@ class GuestLocalStore {
         if (durationDays !in 1..30) return Result.failure(IllegalArgumentException("Duration must be between 1 and 30 days"))
         val totalBudget = roundCents(dailyBudget * durationDays)
         val guest = myWallet() ?: return Result.failure(IllegalStateException("Wallet unavailable"))
-        val treasury = treasuryWallet() ?: return Result.failure(IllegalStateException("Treasury unavailable"))
+        val treasury = treasuryWallet() ?: return Result.failure(IllegalStateException("Ad service unavailable"))
         if (guest.balance < totalBudget) return Result.failure(IllegalArgumentException("Insufficient wallet balance (needs $${"%.2f".format(totalBudget)})"))
         val cleanTitle = campaignTitle.trim().take(60).ifBlank { "Reel Boost Campaign" }
-        val cleanAudience = targetAudience.trim().ifBlank { "#elijah" }.take(64)
+        val cleanAudience = targetAudience.trim().ifBlank { "#vibereel" }.take(64)
         val ts = System.currentTimeMillis()
         val campaign = AdCampaign(
             id = "ad_${UUID.randomUUID()}",
@@ -775,7 +775,7 @@ class GuestLocalStore {
         _adCampaigns.update { listOf(campaign) + it }
         appendLedger(
             from = guest,
-            to = treasury.copy(name = "Elijah Ads (Treasury)"),
+            to = treasury.copy(name = "VibeReel Ads"),
             title = "Ad Boost: $cleanTitle".take(120),
             subtitle = "$durationDays days • $goal • $cleanAudience".take(160),
             category = TransactionCategory.AD_SPEND,
@@ -827,7 +827,7 @@ class GuestLocalStore {
         rooms: List<ArchitectureRoom>
     ): Result<Unit> {
         _archProject.value = Triple(
-            projectName.trim().ifBlank { "Elijah Studio Loft" }.take(80),
+            projectName.trim().ifBlank { "Studio Loft" }.take(80),
             ceilingHeightMeters.coerceIn(1.5f, 20f),
             costPerSqMeterUsd.coerceIn(0f, 50000f) to rooms.take(30)
         )
@@ -1056,6 +1056,110 @@ class GuestLocalStore {
         return Result.success(Unit)
     }
 
+    fun sendMediaMessage(
+        context: android.content.Context,
+        conversationId: String,
+        media: PickedChatMedia,
+        caption: String,
+        senderName: String,
+        replyToText: String = "",
+        onProgress: (Float, String) -> Unit = { _, _ -> }
+    ): Result<Unit> {
+        val conv = _conversations.value.firstOrNull { it.id == conversationId }
+            ?: return Result.failure(IllegalStateException("Conversation not found"))
+        val msgId = "msg_${UUID.randomUUID()}"
+        val ts = System.currentTimeMillis()
+        onProgress(0.4f, "Saving ${media.fileName}…")
+        val cachedFile = runCatching {
+            ChatMediaHelper.cacheMediaBytes(context, msgId, media.fileName, media.bytes)
+        }.getOrElse { return Result.failure(it) }
+        val cleanText = ChatMediaHelper.previewLabelFor(
+            messageType = media.messageType,
+            mediaName = media.fileName,
+            durationMs = media.durationMs,
+            caption = caption
+        )
+        val msg = ChatMessage(
+            id = msgId,
+            conversationId = conversationId,
+            participantUids = conv.participantUids,
+            senderId = GUEST_USER_ID,
+            senderName = senderName.ifBlank { "Guest Creator" },
+            text = cleanText,
+            messageType = media.messageType,
+            mediaName = media.fileName,
+            mediaMimeType = media.mimeType,
+            mediaSizeBytes = media.sizeBytes,
+            mediaDurationMs = media.durationMs,
+            mediaUrl = android.net.Uri.fromFile(cachedFile).toString(),
+            mediaChunkCount = 0,
+            replyToText = replyToText.trim().take(200),
+            readBy = listOf(GUEST_USER_ID),
+            createdAt = ts
+        )
+        _messagesByConv.update { map ->
+            map + (conversationId to ((map[conversationId] ?: emptyList()) + msg))
+        }
+        _conversations.update { list ->
+            list.map {
+                if (it.id == conversationId) it.copy(
+                    lastMessage = cleanText,
+                    lastMessageSenderId = GUEST_USER_ID,
+                    lastMessageAt = ts,
+                    updatedAt = ts
+                ) else it
+            }
+        }
+        onProgress(1f, "Sent")
+        return Result.success(Unit)
+    }
+
+    fun sendVideoLinkMessage(
+        conversationId: String,
+        videoUrl: String,
+        mediaName: String,
+        caption: String,
+        senderName: String,
+        replyToText: String = ""
+    ): Result<Unit> {
+        val conv = _conversations.value.firstOrNull { it.id == conversationId }
+            ?: return Result.failure(IllegalStateException("Conversation not found"))
+        val ts = System.currentTimeMillis()
+        val cleanText = ChatMediaHelper.previewLabelFor("VIDEO", mediaName, 0L, caption)
+        val msg = ChatMessage(
+            id = "msg_${UUID.randomUUID()}",
+            conversationId = conversationId,
+            participantUids = conv.participantUids,
+            senderId = GUEST_USER_ID,
+            senderName = senderName.ifBlank { "Guest Creator" },
+            text = cleanText,
+            messageType = "VIDEO",
+            mediaName = mediaName,
+            mediaMimeType = "video/mp4",
+            mediaSizeBytes = 0L,
+            mediaDurationMs = 0L,
+            mediaUrl = videoUrl,
+            mediaChunkCount = 0,
+            replyToText = replyToText.trim().take(200),
+            readBy = listOf(GUEST_USER_ID),
+            createdAt = ts
+        )
+        _messagesByConv.update { map ->
+            map + (conversationId to ((map[conversationId] ?: emptyList()) + msg))
+        }
+        _conversations.update { list ->
+            list.map {
+                if (it.id == conversationId) it.copy(
+                    lastMessage = cleanText,
+                    lastMessageSenderId = GUEST_USER_ID,
+                    lastMessageAt = ts,
+                    updatedAt = ts
+                ) else it
+            }
+        }
+        return Result.success(Unit)
+    }
+
     fun markConversationRead(conversationId: String): Result<Unit> {
         _conversations.update { list ->
             list.map {
@@ -1099,21 +1203,21 @@ class GuestLocalStore {
                 Triple("@samira_beats", "Samira Patel", "#10B981"),
                 Triple("@atlas_film", "Atlas Cinema", "#8B5CF6"),
                 Triple("@soren_color", "Soren Grade", "#F59E0B"),
-                Triple("@elijah_studio", "Elijah Films", "#FF2D55")
+                Triple("@studio_films", "Studio Films", "#FF2D55")
             )
             val starterVideos = listOf(
-                Triple("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4", "Chasing botanical golden hour motion. Shot handheld at 60fps #cinematography #elijah", VibeReelCatalog.sounds[0].title),
+                Triple("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4", "Chasing botanical golden hour motion. Shot handheld at 60fps #cinematography #vibereel", VibeReelCatalog.sounds[0].title),
                 Triple("https://flutter.github.io/assets-for-api-docs/assets/videos/butterfly.mp4", "Monarch wing speed ramp & emerald color grade breakdown #travel #edit", VibeReelCatalog.sounds[1].title),
-                Triple("https://test-videos.co.uk/vids/jellyfish/mp4/h264/360/Jellyfish_360_10s_1MB.mp4", "Bioluminescent pulse synced cleanly to the snare drop #music #elijah", VibeReelCatalog.sounds[3].title),
+                Triple("https://test-videos.co.uk/vids/jellyfish/mp4/h264/360/Jellyfish_360_10s_1MB.mp4", "Bioluminescent pulse synced cleanly to the snare drop #music #vibereel", VibeReelCatalog.sounds[3].title),
                 Triple("https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4", "Sunday studio ritual: sunlit macro lens, lo-fi chords, zero rush #lifestyle #music", VibeReelCatalog.sounds[2].title),
                 Triple("https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4", "Testing focus pulls & keyframe pacing on our mobile cinema rig #tech #cinematography", VibeReelCatalog.sounds[0].title),
                 Triple("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/friday.mp4", "Afternoon studio sprint straight into twilight grading #travel #edit", VibeReelCatalog.sounds[1].title),
-                Triple("https://media.w3.org/2010/05/bunny/trailer.mp4", "3D character animation pass & keyframe lighting breakdown #edit #elijah", VibeReelCatalog.sounds[4].title),
+                Triple("https://media.w3.org/2010/05/bunny/trailer.mp4", "3D character animation pass & keyframe lighting breakdown #edit #vibereel", VibeReelCatalog.sounds[4].title),
                 Triple("https://media.w3.org/2010/05/video/movie_300.mp4", "Architectural light study & spatial room acoustic pass #architecture #tech", VibeReelCatalog.sounds[2].title),
                 Triple("https://media.w3.org/2010/05/sintel/trailer.mp4", "Epic fantasy color grading before & after LUT compare #cinematography #edit", VibeReelCatalog.sounds[0].title),
                 Triple("https://test-videos.co.uk/vids/sintel/mp4/h264/360/Sintel_360_10s_1MB.mp4", "Wide anamorphic crop & film grain texture test #travel #lifestyle", VibeReelCatalog.sounds[3].title),
                 Triple("https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4", "VFX compositing layers and futuristic skyline tracking #tech #cinematography", VibeReelCatalog.sounds[1].title),
-                Triple("https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4", "Behind the scenes: mastering 4:3/16:9 adaptive reel exports on Elijah #lifestyle #elijah", VibeReelCatalog.sounds[4].title)
+                Triple("https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4", "Behind the scenes: mastering 4:3/16:9 adaptive reel exports on VibeReel #lifestyle #vibereel", VibeReelCatalog.sounds[4].title)
             )
             return starterVideos.mapIndexed { idx, videoTriple ->
                 val creator = starterCreators[idx]
@@ -1158,7 +1262,7 @@ class GuestLocalStore {
             AdCampaign(
                 id = "ad_starter_2",
                 reelId = "starter_reel_11",
-                campaignTitle = "Elijah Studio Pro Suite",
+                campaignTitle = "Studio Pro Suite",
                 goal = "Clicks",
                 targetAudience = "#architecture",
                 dailyBudget = 25.0,

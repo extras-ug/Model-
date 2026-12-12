@@ -47,8 +47,8 @@ data class ReelComment(
 data class BankAccount(
     val accountId: String = "",
     val accountNumber: String = "",
-    val accountHolder: String = "Elijah Creator",
-    val tierLabel: String = "Elijah Checking • Zero Fee",
+    val accountHolder: String = "Creator",
+    val tierLabel: String = "Checking • Zero Fee",
     val balance: Double = 0.0,
     val currency: String = "USD",
     val isTreasury: Boolean = false,
@@ -142,7 +142,7 @@ data class AdCampaign(
     val reelId: String = "",
     val campaignTitle: String = "",
     val goal: String = "Views",
-    val targetAudience: String = "#elijah",
+    val targetAudience: String = "#vibereel",
     val dailyBudget: Double = 25.0,
     val totalBudget: Double = 100.0,
     val impressions: Long = 0L,
@@ -222,10 +222,10 @@ data class ChatConversation(
         participantUids.firstOrNull { it != myUid } ?: myUid
 
     fun otherName(myUid: String): String =
-        participantNames[otherUid(myUid)].orEmpty().ifBlank { "Elijah User" }
+        participantNames[otherUid(myUid)].orEmpty().ifBlank { "Member" }
 
     fun otherHandle(myUid: String): String =
-        participantHandles[otherUid(myUid)].orEmpty().ifBlank { "@elijah" }
+        participantHandles[otherUid(myUid)].orEmpty().ifBlank { "@vibereel" }
 
     fun unreadCountFor(myUid: String): Long =
         unreadCounts[myUid] ?: 0L
@@ -239,9 +239,22 @@ data class ChatMessage(
     val senderName: String = "",
     val text: String = "",
     val messageType: String = "TEXT",
+    val mediaName: String = "",
+    val mediaMimeType: String = "",
+    val mediaSizeBytes: Long = 0L,
+    val mediaDurationMs: Long = 0L,
+    val mediaUrl: String = "",
+    val mediaChunkCount: Int = 0,
     val replyToText: String = "",
     val readBy: List<String> = emptyList(),
     val createdAt: Long = 0L
+)
+
+data class ChatUploadState(
+    val isUploading: Boolean = false,
+    val fileName: String = "",
+    val progress: Float = 0f,
+    val statusLabel: String = ""
 )
 
 sealed interface UiState<out T> {
@@ -331,7 +344,7 @@ object VibeReelCatalog {
             videoUrl = "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
             defaultSound = "Midnight Synthwave",
             defaultCaption = "Golden hour macro blossoms moving in slow breeze.",
-            defaultHashtags = listOf("#cinematography", "#elijah", "#nightshift"),
+            defaultHashtags = listOf("#cinematography", "#vibereel", "#nightshift"),
             accentHex = "#FF2D55"
         ),
         LibraryVideoClip(
@@ -374,7 +387,7 @@ object VibeReelCatalog {
 
     val trendingHashtags = listOf(
         "All",
-        "#elijah",
+        "#vibereel",
         "#cinematography",
         "#music",
         "#travel",

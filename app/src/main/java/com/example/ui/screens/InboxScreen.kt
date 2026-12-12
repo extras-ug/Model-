@@ -114,9 +114,10 @@ fun InboxScreen(
     onMarkAllNotificationsRead: () -> Unit = {},
     onDeleteNotification: (String) -> Unit = {},
     onOpenConversationById: (String) -> Unit = {},
-    onOpenServices: () -> Unit = {}
+    onOpenServices: () -> Unit = {},
+    initialTab: Int = 0
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     var searchQuery by remember { mutableStateOf("") }
     var showNewChatPicker by remember { mutableStateOf(false) }
 
@@ -316,7 +317,7 @@ fun InboxScreen(
                             icon = Icons.Rounded.ChatBubble,
                             tint = SuccessMint,
                             title = "No messages yet",
-                            subtitle = "Tap the + button to start a real-time chat with any registered Elijah user."
+                            subtitle = "Tap the + button to start a real-time chat with any registered user."
                         )
                     } else {
                         LazyColumn(

@@ -107,7 +107,7 @@ fun ReelVideoPlayer(
 
     val exoPlayer = remember(resolvedPrimaryUrl, retryToken) {
         val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("ElijahApp/1.0 (Android; Media3 ExoPlayer)")
+            .setUserAgent("VibeReelApp/1.0 (Android; Media3 ExoPlayer)")
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(8_000)
             .setReadTimeoutMs(12_000)

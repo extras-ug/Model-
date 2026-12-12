@@ -111,9 +111,9 @@ fun ProfileScreen(
         else -> savedReels
     }
 
-    val displayName = userProfile?.displayName?.ifBlank { "Elijah Creator" } ?: "Elijah Creator"
-    val handle = userProfile?.handle?.ifBlank { "@elijah_creator" } ?: "@elijah_creator"
-    val bio = userProfile?.bio?.ifBlank { "Creating reels, mixes & designs on Elijah" } ?: "Creating reels, mixes & designs on Elijah"
+    val displayName = userProfile?.displayName?.ifBlank { "Creator" } ?: "Creator"
+    val handle = userProfile?.handle?.ifBlank { "@vibereel_creator" } ?: "@vibereel_creator"
+    val bio = userProfile?.bio?.ifBlank { "Creating reels, mixes & designs on VibeReel" } ?: "Creating reels, mixes & designs on VibeReel"
 
     Column(
         modifier = Modifier

@@ -318,3 +318,102 @@ test("Firestore reference catalogs (sounds, clips, hashtags, chemistry, studio) 
   await assertSucceeds(bobDb.collection("science_elements").get());
   await assertFails(bobDb.collection("app_sounds").doc("sound_0").delete());
 });
+
+test("Realtime chat media messages and media_chunks enforce participant isolation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext("charlie_789").firestore();
+  const convId = `${ALICE_UID}_${BOB_UID}`;
+  const participants = [ALICE_UID, BOB_UID];
+  const ts = pastDate();
+
+  await assertSucceeds(
+    aliceDb.collection("conversations").doc(convId).set({
+      participantUids: participants,
+      participantNames: { [ALICE_UID]: "Alice", [BOB_UID]: "Bob" },
+      participantHandles: { [ALICE_UID]: "@alice", [BOB_UID]: "@bob" },
+      lastMessage: "Voice note",
+      lastMessageSenderId: ALICE_UID,
+      lastMessageAt: ts,
+      unreadCounts: { [ALICE_UID]: 0, [BOB_UID]: 1 },
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Alice uploads a media chunk and audio message
+  await assertSucceeds(
+    aliceDb.collection("conversations").doc(convId).collection("media_chunks").doc("msg_1_0").set({
+      messageId: "msg_1",
+      chunkIndex: 0,
+      participantUids: participants,
+      senderId: ALICE_UID,
+      data: "AAAAIGZ0eXBNNEEg",
+      createdAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("conversations").doc(convId).collection("messages").doc("msg_1").set({
+      conversationId: convId,
+      participantUids: participants,
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      text: "🎤 Voice note (0:06)",
+      messageType: "AUDIO",
+      mediaName: "voice_note.m4a",
+      mediaMimeType: "audio/mp4",
+      mediaSizeBytes: 12000,
+      mediaDurationMs: 6000,
+      mediaUrl: "",
+      mediaChunkCount: 1,
+      replyToText: "",
+      readBy: [ALICE_UID],
+      createdAt: ts,
+    })
+  );
+
+  // Invalid messageType denied
+  await assertFails(
+    aliceDb.collection("conversations").doc(convId).collection("messages").doc("msg_bad").set({
+      conversationId: convId,
+      participantUids: participants,
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      text: "Bad type",
+      messageType: "EXEC",
+      readBy: [ALICE_UID],
+      createdAt: ts,
+    })
+  );
+
+  // Bob (participant) can read chunk and message
+  await assertSucceeds(
+    bobDb.collection("conversations").doc(convId).collection("media_chunks")
+      .where("participantUids", "array-contains", BOB_UID)
+      .where("messageId", "==", "msg_1")
+      .get()
+  );
+
+  // Outsider Charlie cannot read or write chunks
+  await assertFails(
+    charlieDb.collection("conversations").doc(convId).collection("media_chunks").doc("msg_1_0").get()
+  );
+  await assertFails(
+    charlieDb.collection("conversations").doc(convId).collection("media_chunks").doc("msg_x_0").set({
+      messageId: "msg_x",
+      chunkIndex: 0,
+      participantUids: [ALICE_UID, "charlie_789"],
+      senderId: "charlie_789",
+      data: "AAAA",
+      createdAt: ts,
+    })
+  );
+
+  // Bob cannot delete Alice's chunk, Alice can
+  await assertFails(
+    bobDb.collection("conversations").doc(convId).collection("media_chunks").doc("msg_1_0").delete()
+  );
+  await assertSucceeds(
+    aliceDb.collection("conversations").doc(convId).collection("media_chunks").doc("msg_1_0").delete()
+  );
+});

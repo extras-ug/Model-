@@ -236,6 +236,9 @@ fun ElijahMainShell(
     val unreadMessagesCount by viewModel.unreadMessagesCount.collectAsStateWithLifecycle()
     val activeConversation by viewModel.activeConversation.collectAsStateWithLifecycle()
     val activeMessages by viewModel.activeMessages.collectAsStateWithLifecycle()
+    val chatUploadState by viewModel.chatUploadState.collectAsStateWithLifecycle()
+    val resolvedChatMediaPaths by viewModel.resolvedChatMediaPaths.collectAsStateWithLifecycle()
+    val loadingChatMediaIds by viewModel.loadingChatMediaIds.collectAsStateWithLifecycle()
     val totalUnreadInboxCount = unreadNotificationsCount + unreadMessagesCount
     val activeCommentReelId by viewModel.activeCommentReelId.collectAsStateWithLifecycle()
     val activeCommentsState by viewModel.activeCommentsState.collectAsStateWithLifecycle()
@@ -247,6 +250,7 @@ fun ElijahMainShell(
 
     var overlayReelId by remember { mutableStateOf<String?>(null) }
     var showActivityOverlay by remember { mutableStateOf(false) }
+    var inboxInitialTab by remember { mutableStateOf(0) }
     var activeStudioTool by remember { mutableStateOf<StudioToolId?>(null) }
     var activeSoundTitle by remember { mutableStateOf<String?>(null) }
     var activeCreatorReel by remember { mutableStateOf<Reel?>(null) }
@@ -371,8 +375,23 @@ fun ElijahMainShell(
                             conversation = openConv,
                             messages = activeMessages,
                             currentUserId = currentUserId,
+                            uploadState = chatUploadState,
+                            resolvedMediaPaths = resolvedChatMediaPaths,
+                            loadingMediaIds = loadingChatMediaIds,
                             onBack = viewModel::closeConversation,
                             onSendMessage = { text, reply -> viewModel.sendChatMessage(text, reply) },
+                            onSendMediaUri = { uri, caption, reply ->
+                                viewModel.sendChatMediaFromUri(context, uri, caption, reply)
+                            },
+                            onSendVoiceNote = { file, durationMs, reply ->
+                                viewModel.sendChatVoiceNote(context, file, durationMs, reply)
+                            },
+                            onSendVideoLink = { url, caption, reply ->
+                                viewModel.sendChatVideoLink(url, caption, reply)
+                            },
+                            onLoadMedia = { msg, onReady ->
+                                viewModel.loadChatMedia(context, msg, onReady)
+                            },
                             onMarkRead = viewModel::markActiveConversationRead,
                             onDeleteMessage = viewModel::deleteChatMessage
                         )
@@ -454,7 +473,8 @@ fun ElijahMainShell(
                                 onOpenServices = {
                                     showActivityOverlay = false
                                     viewModel.openServicesSection(ServiceSection.BANKING)
-                                }
+                                },
+                                initialTab = inboxInitialTab
                             )
                             IconButton(
                                 onClick = { showActivityOverlay = false },
@@ -530,7 +550,15 @@ fun ElijahMainShell(
                                 onOpenAdReel = { reel -> overlayReelId = reel.id },
                                 onOpenAdsManager = { viewModel.openServicesSection(ServiceSection.ADS) },
                                 unreadInboxCount = totalUnreadInboxCount,
-                                onOpenInbox = { showActivityOverlay = true }
+                                onOpenInbox = {
+                                    inboxInitialTab = 1
+                                    showActivityOverlay = true
+                                },
+                                unreadMessagesCount = unreadMessagesCount,
+                                onOpenMessages = {
+                                    inboxInitialTab = 0
+                                    showActivityOverlay = true
+                                }
                             )
 
                             MainTab.ELIJAH -> ElijahScienceAiScreen(
@@ -549,6 +577,7 @@ fun ElijahMainShell(
                                 onApplyBulkReplace = viewModel::applyBulkReplaceFunction,
                                 onRemoveAllElement = viewModel::applyRemoveElementFunction,
                                 onApplyFunctionalGroup = viewModel::applyFunctionalGroupFunction,
+                                onApplyBiochemTransform = viewModel::applyBiochemTransform,
                                 onRenameMolecule = viewModel::renameCurrentMolecule,
                                 onUndo = viewModel::undoMoleculeEdit,
                                 onClearCanvas = viewModel::clearMoleculeCanvas,

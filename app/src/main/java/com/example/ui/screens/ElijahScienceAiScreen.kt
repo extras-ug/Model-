@@ -123,6 +123,7 @@ fun ElijahScienceAiScreen(
     onApplyBulkReplace: () -> Unit,
     onRemoveAllElement: (String) -> Unit,
     onApplyFunctionalGroup: (String) -> Unit,
+    onApplyBiochemTransform: (String) -> Unit = {},
     onRenameMolecule: (String) -> Unit,
     onUndo: () -> Unit,
     onClearCanvas: () -> Unit,
@@ -176,14 +177,14 @@ fun ElijahScienceAiScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Science,
-                        contentDescription = "Elijah Science & AI",
+                        contentDescription = "Science & AI",
                         tint = Color.White,
                         modifier = Modifier.size(22.dp)
                     )
                 }
                 Column {
                     Text(
-                        text = "Elijah AI & Chemistry",
+                        text = "AI & Chemistry",
                         style = MaterialTheme.typography.titleLarge,
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
@@ -338,6 +339,14 @@ fun ElijahScienceAiScreen(
                     }
 
                     item {
+                        BiochemistryLabCard(
+                            state = state,
+                            onLoadBiochemPreset = onLoadPreset,
+                            onApplyBiochemTransform = onApplyBiochemTransform
+                        )
+                    }
+
+                    item {
                         MolecularMetricsCard(state = state)
                     }
 
@@ -405,11 +414,11 @@ fun ElijahScienceAiScreen(
             containerColor = ObsidianSurface,
             titleContentColor = Color.White,
             textContentColor = Color.White,
-            title = { Text("Elijah Science Server") },
+            title = { Text("Science Server") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Logic runs in server/elijahScienceAiLogic.js when connected (`node server/server.js`), with automatic local fallback if unreachable.",
+                        text = "Logic runs on the configured backend server when connected, with automatic local fallback if unreachable.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MistGray
                     )
@@ -946,7 +955,7 @@ private fun AiSciencePromptCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = ElectricViolet, modifier = Modifier.size(18.dp))
                 Text(
-                    text = "Elijah AI Chemistry & Science Assistant",
+                    text = "AI Chemistry & Science Assistant",
                     style = MaterialTheme.typography.titleSmall,
                     color = Color.White,
                     fontWeight = FontWeight.Bold

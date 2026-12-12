@@ -119,7 +119,7 @@ fun PremiereWorkspaceCard(
     val activeRatios = aspectRatios.ifEmpty { CreativeStudioCatalog.premiereAspectRatios }
     val activeLuts = luts.ifEmpty { CreativeStudioCatalog.premiereLuts }
 
-    var sequenceTitle by remember { mutableStateOf("Elijah Neon Cut") }
+    var sequenceTitle by remember { mutableStateOf("Neon Cut") }
     var selectedSourceUrl by remember { mutableStateOf(activeClips.firstOrNull()?.videoUrl ?: VibeReelCatalog.DEFAULT_FALLBACK_VIDEO_URL) }
     var selectedClipLabel by remember { mutableStateOf(activeClips.firstOrNull()?.label ?: "Default Clip") }
     var trimStart by remember { mutableIntStateOf(5) }
@@ -356,7 +356,7 @@ fun AuditionWorkspaceCard(
 ) {
     val activeEqs = eqPresets.ifEmpty { CreativeStudioCatalog.auditionEqPresets }
     val context = LocalContext.current
-    var mixTitle by remember { mutableStateOf("Elijah Podcast & Synth Mix") }
+    var mixTitle by remember { mutableStateOf("Podcast & Synth Mix") }
     var vocalGain by remember { mutableFloatStateOf(0.85f) }
     var beatGain by remember { mutableFloatStateOf(0.62f) }
     var sfxGain by remember { mutableFloatStateOf(0.42f) }
@@ -633,7 +633,7 @@ fun ArchitectureWorkspaceCard(
 ) {
     val initialRooms = defaultRooms.ifEmpty { CreativeStudioCatalog.defaultArchitectureRooms }
     var initializedFromDb by remember { mutableStateOf(false) }
-    var projectName by remember { mutableStateOf("Elijah Studio Loft") }
+    var projectName by remember { mutableStateOf("Studio Loft") }
     var ceilingHeight by remember { mutableFloatStateOf(3.2f) }
     var costPerSqM by remember { mutableFloatStateOf(950f) }
     val rooms = remember {

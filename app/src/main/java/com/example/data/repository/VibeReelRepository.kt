@@ -206,9 +206,9 @@ class VibeReelRepository(
                 val uid = Firebase.auth.currentUser?.uid ?: userId
                 snap.documents
                     .mapNotNull { FirestoreMapper.toWalletPersonAccount(it, uid) }
+                    .filterNot { it.isTreasury }
                     .sortedWith(
-                        compareByDescending<PersonAccount> { it.isTreasury }
-                            .thenByDescending { it.isOwner }
+                        compareByDescending<PersonAccount> { it.isOwner }
                             .thenBy { it.createdAt }
                     )
             }
@@ -448,9 +448,9 @@ class VibeReelRepository(
         return try {
             val uid = requireUid()
             val resolvedEmail = emailHint ?: Firebase.auth.currentUser?.email
-            val cleanName = displayNameHint?.trim()?.takeIf { it.isNotEmpty() }?.take(50) ?: "Elijah Creator"
+            val cleanName = displayNameHint?.trim()?.takeIf { it.isNotEmpty() }?.take(50) ?: "Creator"
             val isVip = isVipElijah(email = resolvedEmail, displayName = cleanName)
-            val handleSlug = cleanName.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "elijah_creator" }
+            val handleSlug = cleanName.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "vibereel_creator" }
             val defaultHandle = "@$handleSlug".take(32)
 
             // 1. Ensure user profile
@@ -460,7 +460,7 @@ class VibeReelRepository(
                     "userId" to uid,
                     "handle" to defaultHandle,
                     "displayName" to cleanName,
-                    "bio" to "Creating reels, studio mixes & lab prototypes on Elijah",
+                    "bio" to "Creating reels, studio mixes & lab prototypes on VibeReel",
                     "avatarUrl" to avatarUrlHint?.take(500),
                     "followersCount" to 0L,
                     "followingCount" to 0L,
@@ -478,8 +478,8 @@ class VibeReelRepository(
                     mapOf(
                         "ownerUid" to TREASURY_UID,
                         "accountNumber" to TREASURY_ACCOUNT_NUMBER,
-                        "name" to "Elijah Central Treasury",
-                        "handle" to "@elijah_treasury",
+                        "name" to "Central Treasury",
+                        "handle" to "@central_treasury",
                         "tierLabel" to "Platform Disburser Reserve",
                         "balance" to TREASURY_INITIAL_RESERVE,
                         "currency" to "USD",
@@ -494,10 +494,10 @@ class VibeReelRepository(
                 ).await()
             }
 
-            // 3. Ensure every wallet starts strictly at $0.00; only VIP Elijah Nabimanya Robert receives the VIP starting disbursement from Treasury
+            // 3. Ensure every wallet starts strictly at $0.00; only VIP VIP Member receives the VIP starting disbursement from Treasury
             val myWalletSnap = myWalletRef().get().await()
             val walletWasAbsent = !myWalletSnap.exists()
-            val expectedTierLabel = if (isVip) VIP_TIER_LABEL else "Elijah Checking • Real Wallet"
+            val expectedTierLabel = if (isVip) VIP_TIER_LABEL else "Checking • Real Wallet"
             if (walletWasAbsent) {
                 val acctNum = "0710${abs(uid.hashCode()) % 900000 + 100000}".take(24)
                 val last4 = acctNum.takeLast(4).padStart(4, '0')
@@ -528,7 +528,7 @@ class VibeReelRepository(
                 ).await()
             }
 
-            // Disburse starting balance strictly to VIP Elijah Nabimanya Robert once (all other users stay at $0.00)
+            // Disburse starting balance strictly to VIP VIP Member once (all other users stay at $0.00)
             val currentBal = (myWalletSnap.get("balance") as? Number)?.toDouble() ?: 0.0
             if (isVip && (walletWasAbsent || (currentBal == 0.0 && ledgerTxCol().whereArrayContains("participantUids", uid).limit(1).get().await().isEmpty))) {
                 val vipGrant = VIP_STARTING_BALANCE_USD
@@ -543,7 +543,7 @@ class VibeReelRepository(
                         val uAcct = uSnap.getString("accountNumber") ?: "0710000000"
                         val uName = uSnap.getString("name") ?: VIP_FULL_NAME
                         val tAcct = tSnap.getString("accountNumber") ?: TREASURY_ACCOUNT_NUMBER
-                        val tName = tSnap.getString("name") ?: "Elijah Central Treasury"
+                        val tName = tSnap.getString("name") ?: "Central Treasury"
                         tx.update(treasuryRef(), mapOf("balance" to roundCents(tBal - vipGrant), "updatedAt" to FieldValue.serverTimestamp()))
                         tx.update(myWalletRef(), mapOf("balance" to roundCents(uBal + vipGrant), "updatedAt" to FieldValue.serverTimestamp()))
                         tx.set(
@@ -557,7 +557,7 @@ class VibeReelRepository(
                                 "toName" to uName.take(80),
                                 "participantUids" to listOf(uid, TREASURY_UID),
                                 "title" to "VIP Founder Starting Balance",
-                                "subtitle" to "Exclusive VIP allocation for $VIP_FULL_NAME from Treasury ID $tAcct".take(160),
+                                "subtitle" to "Exclusive VIP starting balance".take(160),
                                 "category" to TransactionCategory.DISBURSEMENT.name,
                                 "amount" to vipGrant,
                                 "createdAt" to FieldValue.serverTimestamp()
@@ -601,7 +601,7 @@ class VibeReelRepository(
                     mapOf(
                         "userId" to uid,
                         "reelId" to "starter_reel_11",
-                        "campaignTitle" to "Elijah Studio Pro Suite",
+                        "campaignTitle" to "Studio Pro Suite",
                         "goal" to "Clicks",
                         "targetAudience" to "#architecture",
                         "dailyBudget" to 25.0,
@@ -755,21 +755,21 @@ class VibeReelRepository(
             Triple("@samira_beats", "Samira Patel", "#10B981"),
             Triple("@atlas_film", "Atlas Cinema", "#8B5CF6"),
             Triple("@soren_color", "Soren Grade", "#F59E0B"),
-            Triple("@elijah_studio", "Elijah Films", "#FF2D55")
+            Triple("@studio_films", "Studio Films", "#FF2D55")
         )
         val starterVideos = listOf(
-            Triple("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4", "Chasing botanical golden hour motion. Shot handheld at 60fps #cinematography #elijah", VibeReelCatalog.sounds[0].title),
+            Triple("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4", "Chasing botanical golden hour motion. Shot handheld at 60fps #cinematography #vibereel", VibeReelCatalog.sounds[0].title),
             Triple("https://flutter.github.io/assets-for-api-docs/assets/videos/butterfly.mp4", "Monarch wing speed ramp & emerald color grade breakdown #travel #edit", VibeReelCatalog.sounds[1].title),
-            Triple("https://test-videos.co.uk/vids/jellyfish/mp4/h264/360/Jellyfish_360_10s_1MB.mp4", "Bioluminescent pulse synced cleanly to the snare drop #music #elijah", VibeReelCatalog.sounds[3].title),
+            Triple("https://test-videos.co.uk/vids/jellyfish/mp4/h264/360/Jellyfish_360_10s_1MB.mp4", "Bioluminescent pulse synced cleanly to the snare drop #music #vibereel", VibeReelCatalog.sounds[3].title),
             Triple("https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4", "Sunday studio ritual: sunlit macro lens, lo-fi chords, zero rush #lifestyle #music", VibeReelCatalog.sounds[2].title),
             Triple("https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4", "Testing focus pulls & keyframe pacing on our mobile cinema rig #tech #cinematography", VibeReelCatalog.sounds[0].title),
             Triple("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/friday.mp4", "Afternoon studio sprint straight into twilight grading #travel #edit", VibeReelCatalog.sounds[1].title),
-            Triple("https://media.w3.org/2010/05/bunny/trailer.mp4", "3D character animation pass & keyframe lighting breakdown #edit #elijah", VibeReelCatalog.sounds[4].title),
+            Triple("https://media.w3.org/2010/05/bunny/trailer.mp4", "3D character animation pass & keyframe lighting breakdown #edit #vibereel", VibeReelCatalog.sounds[4].title),
             Triple("https://media.w3.org/2010/05/video/movie_300.mp4", "Architectural light study & spatial room acoustic pass #architecture #tech", VibeReelCatalog.sounds[2].title),
             Triple("https://media.w3.org/2010/05/sintel/trailer.mp4", "Epic fantasy color grading before & after LUT compare #cinematography #edit", VibeReelCatalog.sounds[0].title),
             Triple("https://test-videos.co.uk/vids/sintel/mp4/h264/360/Sintel_360_10s_1MB.mp4", "Wide anamorphic crop & film grain texture test #travel #lifestyle", VibeReelCatalog.sounds[3].title),
             Triple("https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4", "VFX compositing layers and futuristic skyline tracking #tech #cinematography", VibeReelCatalog.sounds[1].title),
-            Triple("https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4", "Behind the scenes: mastering 4:3/16:9 adaptive reel exports on Elijah #lifestyle #elijah", VibeReelCatalog.sounds[4].title)
+            Triple("https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4", "Behind the scenes: mastering 4:3/16:9 adaptive reel exports on VibeReel #lifestyle #vibereel", VibeReelCatalog.sounds[4].title)
         )
         val batch = firestoreDb().batch()
         starterVideos.forEachIndexed { idx, videoTriple ->
@@ -876,8 +876,8 @@ class VibeReelRepository(
                 .distinct()
                 .take(8)
             val safeVisibility = if (visibility == "private") "private" else "public"
-            val handle = profile?.handle?.takeIf { it.length in 2..32 } ?: "@elijah_creator"
-            val name = profile?.displayName?.takeIf { it.isNotBlank() }?.take(50) ?: "Elijah Creator"
+            val handle = profile?.handle?.takeIf { it.length in 2..32 } ?: "@vibereel_creator"
+            val name = profile?.displayName?.takeIf { it.isNotBlank() }?.take(50) ?: "Creator"
             val reelId = "reel_${UUID.randomUUID()}"
 
             val payload = mapOf(
@@ -1075,7 +1075,7 @@ class VibeReelRepository(
             require(isValidDocId(reel.id)) { "Invalid reel ID" }
             val cleanText = text.trim().take(280)
             require(cleanText.isNotEmpty()) { "Comment cannot be empty" }
-            val handle = profile?.handle?.takeIf { it.length in 2..32 } ?: "@elijah_creator"
+            val handle = profile?.handle?.takeIf { it.length in 2..32 } ?: "@vibereel_creator"
             val commentId = "comment_${UUID.randomUUID()}"
             val reelRef = reelsCol().document(reel.id)
             val commentRef = reelRef.collection("comments").document(commentId)
@@ -1197,11 +1197,11 @@ class VibeReelRepository(
             val uid = requireUid()
             val cleanId = newAccountId.trim().replace(Regex("[^a-zA-Z0-9_-]"), "").take(24)
             require(cleanId.length >= 4) { "Account ID must be at least 4 characters (e.g. 0732884216)" }
-            require(cleanId != TREASURY_ACCOUNT_NUMBER) { "Reserved for Elijah Central Treasury" }
+            require(cleanId != TREASURY_ACCOUNT_NUMBER) { "That Account ID is reserved" }
 
             val existing = walletAccountsCol().whereEqualTo("accountNumber", cleanId).limit(1).get().await()
             if (!existing.isEmpty && existing.documents.first().id != uid) {
-                return Result.failure(IllegalArgumentException("Elijah ID $cleanId is already claimed by another user"))
+                return Result.failure(IllegalArgumentException("Account ID $cleanId is already claimed by another user"))
             }
             myWalletRef().update(
                 mapOf(
@@ -1225,11 +1225,11 @@ class VibeReelRepository(
         guestStore?.let { return it.requestTreasuryDisbursement(targetAccountId, amount, reason) }
         return try {
             val uid = requireUid()
-            require(targetAccountId != TREASURY_ACCOUNT_ID) { "Treasury cannot disburse to itself" }
+            require(targetAccountId != TREASURY_ACCOUNT_ID) { "Invalid recipient" }
             require(isValidDocId(targetAccountId)) { "Invalid wallet ID" }
             require(amount in 1.0..10000.0) { "Disbursement must be between $1 and $10,000" }
             val rounded = roundCents(amount)
-            val cleanReason = reason.trim().ifBlank { "Treasury Disbursement" }.take(120)
+            val cleanReason = reason.trim().ifBlank { "Account Credit" }.take(120)
 
             val targetRef = walletAccountsCol().document(targetAccountId)
             val txRef = ledgerTxCol().document("tx_${UUID.randomUUID()}")
@@ -1237,17 +1237,17 @@ class VibeReelRepository(
             firestoreDb().runTransaction { tx ->
                 val tSnap = tx.get(treasuryRef())
                 val uSnap = tx.get(targetRef)
-                require(tSnap.exists() && uSnap.exists()) { "Treasury or recipient wallet not found" }
+                require(tSnap.exists() && uSnap.exists()) { "Recipient wallet not found" }
                 val targetOwnerUid = uSnap.getString("ownerUid") ?: targetAccountId
                 require(targetOwnerUid == uid || uSnap.getBoolean("isTreasury") == false) { "Invalid recipient" }
                 val tBal = (tSnap.get("balance") as? Number)?.toDouble() ?: 0.0
                 val uBal = (uSnap.get("balance") as? Number)?.toDouble() ?: 0.0
-                require(tBal >= rounded) { "Treasury reserve insufficient ($${"%,.2f".format(tBal)})" }
+                require(tBal >= rounded) { "Service temporarily unavailable" }
 
                 val tAcct = tSnap.getString("accountNumber") ?: TREASURY_ACCOUNT_NUMBER
-                val tName = tSnap.getString("name") ?: "Elijah Central Treasury"
+                val tName = "Platform Settlement"
                 val uAcct = uSnap.getString("accountNumber") ?: ""
-                val uName = uSnap.getString("name") ?: "Elijah User"
+                val uName = uSnap.getString("name") ?: "Member"
 
                 val participants = listOf(uid, targetOwnerUid).distinct().take(2)
                 tx.update(treasuryRef(), mapOf("balance" to roundCents(tBal - rounded), "updatedAt" to FieldValue.serverTimestamp()))
@@ -1263,7 +1263,7 @@ class VibeReelRepository(
                         "toName" to uName.take(80),
                         "participantUids" to participants,
                         "title" to cleanReason,
-                        "subtitle" to "Disbursed from Treasury ID $tAcct -> ID $uAcct".take(160),
+                        "subtitle" to "Credited to ID $uAcct".take(160),
                         "category" to TransactionCategory.DISBURSEMENT.name,
                         "amount" to rounded,
                         "createdAt" to FieldValue.serverTimestamp()
@@ -1295,14 +1295,14 @@ class VibeReelRepository(
                 return requestTreasuryDisbursement(
                     targetAccountId = toAccountId,
                     amount = amount,
-                    reason = note.ifBlank { "Treasury Disbursement" }
+                    reason = note.ifBlank { "Account Credit" }
                 )
             }
 
-            require(fromAccountId == uid) { "You can only transfer funds from your own wallet or request Treasury disbursement" }
+            require(fromAccountId == uid) { "You can only transfer funds from your own wallet" }
 
             val rounded = roundCents(amount)
-            val cleanNote = note.trim().ifBlank { "Elijah P2P Transfer" }.take(140)
+            val cleanNote = note.trim().ifBlank { "Peer-to-Peer Transfer" }.take(140)
             val fromRef = walletAccountsCol().document(fromAccountId)
             val toRef = walletAccountsCol().document(toAccountId)
             val txRef = ledgerTxCol().document("tx_${UUID.randomUUID()}")
@@ -1371,13 +1371,13 @@ class VibeReelRepository(
         return try {
             val uid = requireUid()
             val cleanAccountId = recipientAccountId.trim().replace(Regex("[^a-zA-Z0-9_-]"), "").take(24)
-            require(cleanAccountId.isNotEmpty()) { "Enter a registered Elijah Account ID (e.g. 0732884216)" }
+            require(cleanAccountId.isNotEmpty()) { "Enter a registered Account ID (e.g. 0732884216)" }
             require(amount > 0.0) { "Amount must be greater than zero" }
 
             val matchingSnap = walletAccountsCol().whereEqualTo("accountNumber", cleanAccountId).limit(1).get().await()
             if (matchingSnap.isEmpty) {
                 return Result.failure(
-                    IllegalStateException("No registered user holds Elijah ID $cleanAccountId. Have the recipient sign in and set their ID.")
+                    IllegalStateException("No registered user holds Account ID $cleanAccountId. Have the recipient sign in and set their ID.")
                 )
             }
             val recipientDoc = matchingSnap.documents.first()
@@ -1397,7 +1397,7 @@ class VibeReelRepository(
                     recipientUid = recipient.ownerUid,
                     type = NotificationType.PAYMENT,
                     title = "Money received: $${"%,.2f".format(roundCents(amount))}",
-                    body = note.ifBlank { "Transfer to Elijah ID $cleanAccountId" },
+                    body = note.ifBlank { "Transfer to Account ID $cleanAccountId" },
                     targetId = recipient.id
                 )
             }
@@ -1424,7 +1424,7 @@ class VibeReelRepository(
             firestoreDb().runTransaction { tx ->
                 val tSnap = tx.get(treasuryRef())
                 val uSnap = tx.get(myWalletRef())
-                require(tSnap.exists() && uSnap.exists()) { "Wallet or Treasury unavailable" }
+                require(tSnap.exists() && uSnap.exists()) { "Payment service unavailable" }
                 val frozen = uSnap.getBoolean("cardFrozen") ?: false
                 require(!frozen) { "Your card & payments are frozen. Unfreeze card first." }
                 val uBal = (uSnap.get("balance") as? Number)?.toDouble() ?: 0.0
@@ -1432,7 +1432,7 @@ class VibeReelRepository(
                 require(uBal >= rounded) { "Insufficient wallet balance" }
 
                 val uAcct = uSnap.getString("accountNumber") ?: ""
-                val uName = uSnap.getString("name") ?: "Elijah User"
+                val uName = uSnap.getString("name") ?: "Member"
                 val tAcct = tSnap.getString("accountNumber") ?: TREASURY_ACCOUNT_NUMBER
 
                 tx.update(myWalletRef(), mapOf("balance" to roundCents(uBal - rounded), "updatedAt" to FieldValue.serverTimestamp()))
@@ -1448,7 +1448,7 @@ class VibeReelRepository(
                         "toName" to cleanService,
                         "participantUids" to listOf(uid, TREASURY_UID),
                         "title" to cleanService,
-                        "subtitle" to "Ref: $cleanRef • Settled to Treasury",
+                        "subtitle" to "Ref: $cleanRef • Service settlement",
                         "category" to TransactionCategory.UTILITY.name,
                         "amount" to rounded,
                         "createdAt" to FieldValue.serverTimestamp()
@@ -1473,14 +1473,14 @@ class VibeReelRepository(
             firestoreDb().runTransaction { tx ->
                 val tSnap = tx.get(treasuryRef())
                 val uSnap = tx.get(myWalletRef())
-                require(tSnap.exists() && uSnap.exists()) { "Wallet or Treasury unavailable" }
+                require(tSnap.exists() && uSnap.exists()) { "Payout service unavailable" }
                 val tBal = (tSnap.get("balance") as? Number)?.toDouble() ?: 0.0
                 val uBal = (uSnap.get("balance") as? Number)?.toDouble() ?: 0.0
-                require(tBal >= bonus) { "Treasury reserve insufficient for payout" }
+                require(tBal >= bonus) { "Payout service temporarily unavailable" }
 
                 val tAcct = tSnap.getString("accountNumber") ?: TREASURY_ACCOUNT_NUMBER
                 val uAcct = uSnap.getString("accountNumber") ?: ""
-                val uName = uSnap.getString("name") ?: "Elijah Creator"
+                val uName = uSnap.getString("name") ?: "Creator"
 
                 tx.update(treasuryRef(), mapOf("balance" to roundCents(tBal - bonus), "updatedAt" to FieldValue.serverTimestamp()))
                 tx.update(myWalletRef(), mapOf("balance" to roundCents(uBal + bonus), "updatedAt" to FieldValue.serverTimestamp()))
@@ -1491,11 +1491,11 @@ class VibeReelRepository(
                         "toAccountId" to uid,
                         "fromAccountNumber" to tAcct,
                         "toAccountNumber" to uAcct.ifBlank { uid.take(12) },
-                        "fromName" to "Elijah Creator Fund (Treasury)",
+                        "fromName" to "Creator Fund",
                         "toName" to uName.take(80),
                         "participantUids" to listOf(uid, TREASURY_UID),
                         "title" to "Creator Rewards Disbursed",
-                        "subtitle" to "Engagement royalty paid from Central Treasury",
+                        "subtitle" to "Engagement royalty payout",
                         "category" to TransactionCategory.REWARD.name,
                         "amount" to bonus,
                         "createdAt" to FieldValue.serverTimestamp()
@@ -1574,7 +1574,7 @@ class VibeReelRepository(
                 val bal = (uSnap.get("balance") as? Number)?.toDouble() ?: 0.0
                 require(bal >= roundedDeposit) { "Insufficient wallet balance for initial deposit" }
                 val uAcct = uSnap.getString("accountNumber") ?: ""
-                val uName = uSnap.getString("name") ?: "Elijah User"
+                val uName = uSnap.getString("name") ?: "Member"
 
                 tx.set(
                     vaultRef,
@@ -1635,7 +1635,7 @@ class VibeReelRepository(
                 require(bal >= rounded) { "Insufficient wallet balance" }
                 val curSaved = (vaultSnap.get("savedAmount") as? Number)?.toDouble() ?: 0.0
                 val uAcct = uSnap.getString("accountNumber") ?: ""
-                val uName = uSnap.getString("name") ?: "Elijah User"
+                val uName = uSnap.getString("name") ?: "Member"
 
                 tx.update(myWalletRef(), mapOf("balance" to roundCents(bal - rounded), "updatedAt" to FieldValue.serverTimestamp()))
                 tx.update(vaultRef, mapOf("savedAmount" to roundCents(curSaved + rounded), "updatedAt" to FieldValue.serverTimestamp()))
@@ -1682,7 +1682,7 @@ class VibeReelRepository(
                 require(curSaved >= rounded) { "Insufficient balance in ${vault.name}" }
                 val bal = (uSnap.get("balance") as? Number)?.toDouble() ?: 0.0
                 val uAcct = uSnap.getString("accountNumber") ?: ""
-                val uName = uSnap.getString("name") ?: "Elijah User"
+                val uName = uSnap.getString("name") ?: "Member"
 
                 tx.update(myWalletRef(), mapOf("balance" to roundCents(bal + rounded), "updatedAt" to FieldValue.serverTimestamp()))
                 tx.update(vaultRef, mapOf("savedAmount" to roundCents(curSaved - rounded), "updatedAt" to FieldValue.serverTimestamp()))
@@ -1697,7 +1697,7 @@ class VibeReelRepository(
                         "toName" to uName.take(80),
                         "participantUids" to listOf(uid),
                         "title" to "Withdrew from ${vault.name}".take(120),
-                        "subtitle" to "Transferred back to Elijah Wallet",
+                        "subtitle" to "Transferred back to VibeReel Wallet",
                         "category" to TransactionCategory.SAVINGS.name,
                         "amount" to rounded,
                         "createdAt" to FieldValue.serverTimestamp()
@@ -1723,9 +1723,9 @@ class VibeReelRepository(
                 val tSnap = tx.get(treasuryRef())
                 val uSnap = tx.get(myWalletRef())
                 val vSnap = tx.get(vaultRef)
-                require(tSnap.exists() && vSnap.exists()) { "Vault or Treasury not found" }
+                require(tSnap.exists() && vSnap.exists()) { "Vault unavailable" }
                 val tBal = (tSnap.get("balance") as? Number)?.toDouble() ?: 0.0
-                require(tBal >= interest) { "Treasury reserve insufficient for yield" }
+                require(tBal >= interest) { "Yield payout temporarily unavailable" }
                 val cur = (vSnap.get("savedAmount") as? Number)?.toDouble() ?: 0.0
                 val tAcct = tSnap.getString("accountNumber") ?: TREASURY_ACCOUNT_NUMBER
                 val uAcct = uSnap.getString("accountNumber") ?: "VAULT"
@@ -1739,11 +1739,11 @@ class VibeReelRepository(
                         "toAccountId" to uid,
                         "fromAccountNumber" to tAcct,
                         "toAccountNumber" to uAcct,
-                        "fromName" to "Elijah Central Treasury",
+                        "fromName" to "VibeReel Savings",
                         "toName" to "${vault.name} Vault".take(80),
                         "participantUids" to listOf(uid, TREASURY_UID),
                         "title" to "Interest Earned: ${vault.name}".take(120),
-                        "subtitle" to "${vault.apyPercent}% APY yield funded by Treasury",
+                        "subtitle" to "${vault.apyPercent}% APY yield credited",
                         "category" to TransactionCategory.REWARD.name,
                         "amount" to interest,
                         "createdAt" to FieldValue.serverTimestamp()
@@ -1784,14 +1784,14 @@ class VibeReelRepository(
             firestoreDb().runTransaction { tx ->
                 val tSnap = tx.get(treasuryRef())
                 val uSnap = tx.get(myWalletRef())
-                require(tSnap.exists() && uSnap.exists()) { "Wallet or Treasury unavailable" }
+                require(tSnap.exists() && uSnap.exists()) { "Credit service unavailable" }
                 val tBal = (tSnap.get("balance") as? Number)?.toDouble() ?: 0.0
                 val uBal = (uSnap.get("balance") as? Number)?.toDouble() ?: 0.0
-                require(tBal >= roundedPrincipal) { "Treasury reserve insufficient for loan disbursement" }
+                require(tBal >= roundedPrincipal) { "Credit service temporarily unavailable" }
 
                 val tAcct = tSnap.getString("accountNumber") ?: TREASURY_ACCOUNT_NUMBER
                 val uAcct = uSnap.getString("accountNumber") ?: ""
-                val uName = uSnap.getString("name") ?: "Elijah User"
+                val uName = uSnap.getString("name") ?: "Member"
 
                 tx.update(treasuryRef(), mapOf("balance" to roundCents(tBal - roundedPrincipal), "updatedAt" to FieldValue.serverTimestamp()))
                 tx.update(myWalletRef(), mapOf("balance" to roundCents(uBal + roundedPrincipal), "updatedAt" to FieldValue.serverTimestamp()))
@@ -1817,11 +1817,11 @@ class VibeReelRepository(
                         "toAccountId" to uid,
                         "fromAccountNumber" to tAcct,
                         "toAccountNumber" to uAcct.ifBlank { uid.take(12) },
-                        "fromName" to "Elijah Credit (Treasury)",
+                        "fromName" to "VibeReel Credit",
                         "toName" to uName.take(80),
                         "participantUids" to listOf(uid, TREASURY_UID),
                         "title" to "Loan Disbursed: $cleanPurpose".take(120),
-                        "subtitle" to "$termMonths mo @ $apr% APR • Funded by Treasury",
+                        "subtitle" to "$termMonths mo @ $apr% APR • VibeReel Credit",
                         "category" to TransactionCategory.LOAN.name,
                         "amount" to roundedPrincipal,
                         "createdAt" to FieldValue.serverTimestamp()
@@ -1862,7 +1862,7 @@ class VibeReelRepository(
                 val finalRemaining = if (newStatus == "PAID") 0.0 else newRemaining
 
                 val uAcct = uSnap.getString("accountNumber") ?: ""
-                val uName = uSnap.getString("name") ?: "Elijah User"
+                val uName = uSnap.getString("name") ?: "Member"
                 val tAcct = tSnap.getString("accountNumber") ?: TREASURY_ACCOUNT_NUMBER
 
                 tx.update(myWalletRef(), mapOf("balance" to roundCents(uBal - clampedPay), "updatedAt" to FieldValue.serverTimestamp()))
@@ -1883,7 +1883,7 @@ class VibeReelRepository(
                         "fromAccountNumber" to uAcct.ifBlank { uid.take(12) },
                         "toAccountNumber" to tAcct,
                         "fromName" to uName.take(80),
-                        "toName" to "Elijah Credit (Treasury)",
+                        "toName" to "VibeReel Credit",
                         "participantUids" to listOf(uid, TREASURY_UID),
                         "title" to "Loan Repayment: ${loan.purpose}".take(120),
                         "subtitle" to if (newStatus == "PAID") "Paid in full" else "Remaining: $${"%.2f".format(finalRemaining)}",
@@ -1919,7 +1919,7 @@ class VibeReelRepository(
             require(dailyBudget in 5.0..500.0) { "Daily budget must be between $5 and $500" }
             require(durationDays in 1..30) { "Duration must be between 1 and 30 days" }
             val totalBudget = roundCents(dailyBudget * durationDays)
-            val cleanAudience = targetAudience.trim().ifBlank { "#elijah" }.take(64)
+            val cleanAudience = targetAudience.trim().ifBlank { "#vibereel" }.take(64)
 
             val adRef = adsCol().document("ad_${UUID.randomUUID()}")
             val txRef = ledgerTxCol().document("tx_${UUID.randomUUID()}")
@@ -1933,7 +1933,7 @@ class VibeReelRepository(
                 require(uBal >= totalBudget) { "Insufficient wallet balance (needs $${"%.2f".format(totalBudget)})" }
 
                 val uAcct = uSnap.getString("accountNumber") ?: ""
-                val uName = uSnap.getString("name") ?: "Elijah User"
+                val uName = uSnap.getString("name") ?: "Member"
                 val tAcct = tSnap.getString("accountNumber") ?: TREASURY_ACCOUNT_NUMBER
 
                 tx.update(myWalletRef(), mapOf("balance" to roundCents(uBal - totalBudget), "updatedAt" to FieldValue.serverTimestamp()))
@@ -1963,7 +1963,7 @@ class VibeReelRepository(
                         "fromAccountNumber" to uAcct.ifBlank { uid.take(12) },
                         "toAccountNumber" to tAcct,
                         "fromName" to uName.take(80),
-                        "toName" to "Elijah Ads (Treasury)",
+                        "toName" to "VibeReel Ads",
                         "participantUids" to listOf(uid, TREASURY_UID),
                         "title" to "Ad Boost: $cleanTitle".take(120),
                         "subtitle" to "$durationDays days • $goal • $cleanAudience".take(160),
@@ -2101,7 +2101,7 @@ class VibeReelRepository(
             val ref = archRef()
             val existingSnap = ref.get().await()
             val editablePayload = mapOf<String, Any>(
-                "projectName" to projectName.trim().ifBlank { "Elijah Studio Loft" }.take(80),
+                "projectName" to projectName.trim().ifBlank { "Studio Loft" }.take(80),
                 "ceilingHeightMeters" to ceilingHeightMeters.coerceIn(1.5f, 20f).toDouble(),
                 "costPerSqMeterUsd" to costPerSqMeterUsd.coerceIn(0f, 50000f).toDouble(),
                 "rooms" to nativeRooms,
@@ -2342,10 +2342,10 @@ class VibeReelRepository(
             val profileSnap = userDoc().get().await()
             val sName = senderName?.ifBlank { null }
                 ?: profileSnap.getString("displayName")?.ifBlank { null }
-                ?: "Elijah User"
+                ?: "Member"
             val sHandle = senderHandle?.ifBlank { null }
                 ?: profileSnap.getString("handle")?.ifBlank { null }
-                ?: "@elijah"
+                ?: "@vibereel"
             val docId = "notif_${UUID.randomUUID()}"
             val payload = mapOf(
                 "userId" to recipientUid,
@@ -2427,10 +2427,10 @@ class VibeReelRepository(
                 if (parsed != null) return Result.success(parsed)
             }
             val participants = listOf(uid, otherUid).sorted()
-            val cleanMyName = myName.ifBlank { "Elijah User" }.take(60)
-            val cleanOtherName = otherName.ifBlank { "Elijah User" }.take(60)
-            val cleanMyHandle = myHandle.ifBlank { "@elijah" }.take(32)
-            val cleanOtherHandle = otherHandle.ifBlank { "@elijah" }.take(32)
+            val cleanMyName = myName.ifBlank { "Member" }.take(60)
+            val cleanOtherName = otherName.ifBlank { "Member" }.take(60)
+            val cleanMyHandle = myHandle.ifBlank { "@vibereel" }.take(32)
+            val cleanOtherHandle = otherHandle.ifBlank { "@vibereel" }.take(32)
             val names = mapOf(uid to cleanMyName, otherUid to cleanOtherName)
             val handles = mapOf(uid to cleanMyHandle, otherUid to cleanOtherHandle)
             val unread = mapOf(uid to 0L, otherUid to 0L)
@@ -2485,7 +2485,7 @@ class VibeReelRepository(
             val msgId = "msg_${UUID.randomUUID()}"
             val convRef = conversationsCol().document(conversation.id)
             val msgRef = convRef.collection("messages").document(msgId)
-            val cleanSenderName = senderName.ifBlank { "Elijah User" }.take(60)
+            val cleanSenderName = senderName.ifBlank { "Member" }.take(60)
             val participants = conversation.participantUids.ifEmpty { listOf(uid, otherUid).sorted() }
 
             firestoreDb().runTransaction { tx ->
@@ -2530,6 +2530,259 @@ class VibeReelRepository(
                 senderHandle = senderHandle
             )
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendMediaMessage(
+        context: Context,
+        conversation: ChatConversation,
+        media: PickedChatMedia,
+        caption: String,
+        senderName: String,
+        senderHandle: String,
+        replyToText: String = "",
+        onProgress: (Float, String) -> Unit = { _, _ -> }
+    ): Result<Unit> {
+        guestStore?.let {
+            return it.sendMediaMessage(
+                context = context,
+                conversationId = conversation.id,
+                media = media,
+                caption = caption,
+                senderName = senderName,
+                replyToText = replyToText,
+                onProgress = onProgress
+            )
+        }
+        return try {
+            val uid = requireUid()
+            require(isValidDocId(conversation.id)) { "Invalid conversation ID" }
+            require(media.bytes.isNotEmpty()) { "Attachment is empty" }
+            require(media.sizeBytes <= ChatMediaHelper.MAX_MEDIA_BYTES) {
+                "Attachment exceeds ${ChatMediaHelper.formatFileSize(ChatMediaHelper.MAX_MEDIA_BYTES)} limit"
+            }
+
+            val otherUid = conversation.otherUid(uid)
+            val msgId = "msg_${UUID.randomUUID()}"
+            val convRef = conversationsCol().document(conversation.id)
+            val msgRef = convRef.collection("messages").document(msgId)
+            val cleanSenderName = senderName.ifBlank { "Member" }.take(60)
+            val participants = conversation.participantUids.ifEmpty { listOf(uid, otherUid).sorted() }
+            val cleanText = ChatMediaHelper.previewLabelFor(
+                messageType = media.messageType,
+                mediaName = media.fileName,
+                durationMs = media.durationMs,
+                caption = caption
+            )
+
+            // Cache immediately on sender device so playback/preview is instant
+            runCatching {
+                ChatMediaHelper.cacheMediaBytes(context, msgId, media.fileName, media.bytes)
+            }
+
+            // Encode and upload chunks to Firestore (each <= 478 KB Base64, safely below 1 MiB doc limit)
+            val chunks = ChatMediaHelper.encodeChunksToBase64(media.bytes)
+            val totalChunks = chunks.size
+            for ((index, chunkData) in chunks.withIndex()) {
+                val pct = (index.toFloat() / totalChunks.coerceAtLeast(1).toFloat()).coerceIn(0f, 0.95f)
+                onProgress(pct, "Sending ${media.fileName} (${index + 1}/$totalChunks)…")
+                val chunkDocId = "${msgId}_$index"
+                val chunkPayload = mapOf(
+                    "messageId" to msgId,
+                    "chunkIndex" to index,
+                    "participantUids" to participants,
+                    "senderId" to uid,
+                    "data" to chunkData,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+                convRef.collection("media_chunks").document(chunkDocId).set(chunkPayload).await()
+            }
+
+            onProgress(0.96f, "Finalizing message…")
+            firestoreDb().runTransaction { tx ->
+                val convSnap = tx.get(convRef)
+                val unreadRaw = (convSnap.get("unreadCounts") as? Map<*, *>)
+                val currentOtherUnread = (unreadRaw?.get(otherUid) as? Number)?.toLong() ?: 0L
+                val nextUnread = mapOf(
+                    uid to 0L,
+                    otherUid to (currentOtherUnread + 1L)
+                )
+                val msgPayload = mapOf(
+                    "conversationId" to conversation.id,
+                    "participantUids" to participants,
+                    "senderId" to uid,
+                    "senderName" to cleanSenderName,
+                    "text" to cleanText,
+                    "messageType" to media.messageType,
+                    "mediaName" to media.fileName.take(120),
+                    "mediaMimeType" to media.mimeType.take(120),
+                    "mediaSizeBytes" to media.sizeBytes,
+                    "mediaDurationMs" to media.durationMs,
+                    "mediaUrl" to "",
+                    "mediaChunkCount" to totalChunks,
+                    "replyToText" to replyToText.trim().take(200),
+                    "readBy" to listOf(uid),
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+                tx.set(msgRef, msgPayload)
+                tx.update(
+                    convRef,
+                    mapOf(
+                        "lastMessage" to cleanText.take(400),
+                        "lastMessageSenderId" to uid,
+                        "lastMessageAt" to FieldValue.serverTimestamp(),
+                        "unreadCounts" to nextUnread,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }.await()
+
+            onProgress(1f, "Sent")
+            pushNotificationBestEffort(
+                recipientUid = otherUid,
+                type = NotificationType.MESSAGE,
+                title = cleanSenderName,
+                body = cleanText.take(120),
+                targetId = conversation.id,
+                senderName = cleanSenderName,
+                senderHandle = senderHandle
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendVideoLinkMessage(
+        conversation: ChatConversation,
+        videoUrl: String,
+        caption: String,
+        senderName: String,
+        senderHandle: String,
+        replyToText: String = ""
+    ): Result<Unit> {
+        val cleanUrl = videoUrl.trim()
+        require(cleanUrl.startsWith("https://") || cleanUrl.startsWith("http://")) {
+            "Enter a valid http:// or https:// video link"
+        }
+        val titleName = cleanUrl.substringAfterLast('/').substringBefore('?').ifBlank { "shared_video.mp4" }.take(64)
+        guestStore?.let {
+            return it.sendVideoLinkMessage(
+                conversationId = conversation.id,
+                videoUrl = cleanUrl,
+                mediaName = titleName,
+                caption = caption,
+                senderName = senderName,
+                replyToText = replyToText
+            )
+        }
+        return try {
+            val uid = requireUid()
+            require(isValidDocId(conversation.id)) { "Invalid conversation ID" }
+            val otherUid = conversation.otherUid(uid)
+            val msgId = "msg_${UUID.randomUUID()}"
+            val convRef = conversationsCol().document(conversation.id)
+            val msgRef = convRef.collection("messages").document(msgId)
+            val cleanSenderName = senderName.ifBlank { "Member" }.take(60)
+            val participants = conversation.participantUids.ifEmpty { listOf(uid, otherUid).sorted() }
+            val cleanText = ChatMediaHelper.previewLabelFor("VIDEO", titleName, 0L, caption)
+
+            firestoreDb().runTransaction { tx ->
+                val convSnap = tx.get(convRef)
+                val unreadRaw = (convSnap.get("unreadCounts") as? Map<*, *>)
+                val currentOtherUnread = (unreadRaw?.get(otherUid) as? Number)?.toLong() ?: 0L
+                val nextUnread = mapOf(
+                    uid to 0L,
+                    otherUid to (currentOtherUnread + 1L)
+                )
+                val msgPayload = mapOf(
+                    "conversationId" to conversation.id,
+                    "participantUids" to participants,
+                    "senderId" to uid,
+                    "senderName" to cleanSenderName,
+                    "text" to cleanText,
+                    "messageType" to "VIDEO",
+                    "mediaName" to titleName,
+                    "mediaMimeType" to "video/mp4",
+                    "mediaSizeBytes" to 0L,
+                    "mediaDurationMs" to 0L,
+                    "mediaUrl" to cleanUrl.take(1000),
+                    "mediaChunkCount" to 0,
+                    "replyToText" to replyToText.trim().take(200),
+                    "readBy" to listOf(uid),
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+                tx.set(msgRef, msgPayload)
+                tx.update(
+                    convRef,
+                    mapOf(
+                        "lastMessage" to cleanText.take(400),
+                        "lastMessageSenderId" to uid,
+                        "lastMessageAt" to FieldValue.serverTimestamp(),
+                        "unreadCounts" to nextUnread,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }.await()
+
+            pushNotificationBestEffort(
+                recipientUid = otherUid,
+                type = NotificationType.MESSAGE,
+                title = cleanSenderName,
+                body = cleanText.take(120),
+                targetId = conversation.id,
+                senderName = cleanSenderName,
+                senderHandle = senderHandle
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun resolveChatMediaFile(context: Context, message: ChatMessage): Result<java.io.File> {
+        // 1. Check local cache first
+        ChatMediaHelper.getCachedMediaFile(context, message.id, message.mediaName.ifBlank { "attachment" })?.let {
+            return Result.success(it)
+        }
+        // 2. Guest mode / local file URI fallback
+        if (message.mediaUrl.startsWith("file://")) {
+            val local = java.io.File(android.net.Uri.parse(message.mediaUrl).path.orEmpty())
+            if (local.exists() && local.length() > 0L) return Result.success(local)
+        }
+        if (guestStore != null) {
+            return Result.failure(IllegalStateException("Local attachment is no longer available"))
+        }
+        // 3. Fetch chunked Base64 blobs directly by deterministic doc IDs (no composite index needed)
+        return try {
+            requireUid()
+            require(isValidDocId(message.conversationId) && isValidDocId(message.id)) { "Invalid message ID" }
+            val chunkCount = message.mediaChunkCount
+            require(chunkCount > 0) { "Attachment data is unavailable" }
+            val convRef = conversationsCol().document(message.conversationId)
+            val base64Chunks = ArrayList<String>(chunkCount)
+            for (index in 0 until chunkCount) {
+                val snap = convRef.collection("media_chunks").document("${message.id}_$index").get().await()
+                val chunk = snap.getString("data")
+                    ?: throw IllegalStateException("Attachment chunk ${index + 1} is missing")
+                base64Chunks.add(chunk)
+            }
+            val rawBytes = ChatMediaHelper.decodeBase64Chunks(base64Chunks)
+            val cached = ChatMediaHelper.cacheMediaBytes(
+                context = context,
+                messageId = message.id,
+                fileName = message.mediaName.ifBlank { "attachment" },
+                bytes = rawBytes
+            )
+            Result.success(cached)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2582,12 +2835,22 @@ class VibeReelRepository(
         }
     }
 
-    suspend fun deleteMessage(conversationId: String, messageId: String): Result<Unit> {
+    suspend fun deleteMessage(conversationId: String, messageId: String, mediaChunkCount: Int = 0): Result<Unit> {
         guestStore?.let { return it.deleteMessage(conversationId, messageId) }
         return try {
             requireUid()
             require(isValidDocId(conversationId) && isValidDocId(messageId)) { "Invalid ID" }
-            conversationsCol().document(conversationId).collection("messages").document(messageId).delete().await()
+            val convRef = conversationsCol().document(conversationId)
+            convRef.collection("messages").document(messageId).delete().await()
+            if (mediaChunkCount > 0) {
+                runCatching {
+                    val batch = firestoreDb().batch()
+                    for (i in 0 until mediaChunkCount.coerceAtMost(100)) {
+                        batch.delete(convRef.collection("media_chunks").document("${messageId}_$i"))
+                    }
+                    batch.commit().await()
+                }
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -2605,9 +2868,9 @@ class VibeReelRepository(
         const val TREASURY_ACCOUNT_NUMBER = "0700000001"
         const val TREASURY_INITIAL_RESERVE = 1_000_000.0
         const val WELCOME_GRANT_USD = 0.0
-        const val VIP_FULL_NAME = "Elijah Nabimanya Robert"
+        const val VIP_FULL_NAME = "VIP Member"
         const val VIP_EMAIL = "elijahnabimanya80@gmail.com"
-        const val VIP_TIER_LABEL = "VIP Founder • Elijah Nabimanya Robert"
+        const val VIP_TIER_LABEL = "VIP Founder"
         const val VIP_STARTING_BALANCE_USD = 10_000.0
         const val DEFAULT_ARCH_PROJECT_ID = "default_arch_project"
 

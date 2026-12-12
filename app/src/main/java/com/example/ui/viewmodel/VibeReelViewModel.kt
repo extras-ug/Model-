@@ -11,6 +11,7 @@ import com.example.data.model.BankAccount
 import com.example.data.model.BankTransaction
 import com.example.data.model.ChatConversation
 import com.example.data.model.ChatMessage
+import com.example.data.model.ChatUploadState
 import com.example.data.model.FeedMode
 import com.example.data.model.LibraryVideoClip
 import com.example.data.model.LoanRecord
@@ -28,7 +29,9 @@ import com.example.data.model.TechProjectType
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.VibeReelCatalog
+import com.example.data.repository.ChatMediaHelper
 import com.example.data.repository.VibeReelRepository
+import com.example.science.BiochemTools
 import com.example.science.ElijahScienceClient
 import com.example.science.ElijahScienceUiState
 import com.example.science.LogicGateType
@@ -42,6 +45,7 @@ import com.example.studio.StudioToolId
 import com.google.firebase.firestore.FirebaseFirestoreException
 import java.util.UUID
 import kotlin.math.hypot
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -53,7 +57,10 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 
 fun Reel.creatorFollowKey(): String {
@@ -108,6 +115,15 @@ class VibeReelViewModel(
 
     private val _activeConversation = MutableStateFlow<ChatConversation?>(null)
     val activeConversation: StateFlow<ChatConversation?> = _activeConversation.asStateFlow()
+
+    private val _chatUploadState = MutableStateFlow(ChatUploadState())
+    val chatUploadState: StateFlow<ChatUploadState> = _chatUploadState.asStateFlow()
+
+    private val _resolvedChatMediaPaths = MutableStateFlow<Map<String, String>>(emptyMap())
+    val resolvedChatMediaPaths: StateFlow<Map<String, String>> = _resolvedChatMediaPaths.asStateFlow()
+
+    private val _loadingChatMediaIds = MutableStateFlow<Set<String>>(emptySet())
+    val loadingChatMediaIds: StateFlow<Set<String>> = _loadingChatMediaIds.asStateFlow()
 
     private val moleculeUndoStack = ArrayDeque<MoleculeGraph>()
     private var draggingAtomId: String? = null
@@ -589,7 +605,7 @@ class VibeReelViewModel(
         viewModelScope.launch {
             repository.updateMyAccountId(newAccountId)
                 .onSuccess { claimed ->
-                    _statusMessage.value = "Updated your Elijah Account ID to $claimed"
+                    _statusMessage.value = "Updated your Account ID to $claimed"
                 }
                 .onFailure { _statusMessage.value = it.localizedMessage ?: "Could not update Account ID" }
         }
@@ -598,8 +614,8 @@ class VibeReelViewModel(
     fun requestTreasuryDisbursement(targetAccountId: String, amount: Double, reason: String) {
         viewModelScope.launch {
             repository.requestTreasuryDisbursement(targetAccountId, amount, reason)
-                .onSuccess { _statusMessage.value = "Treasury disbursed $${"%.2f".format(amount)}" }
-                .onFailure { _statusMessage.value = it.localizedMessage ?: "Treasury disbursement failed" }
+                .onSuccess { _statusMessage.value = "Credited $${"%.2f".format(amount)}" }
+                .onFailure { _statusMessage.value = it.localizedMessage ?: "Account credit failed" }
         }
     }
 
@@ -694,7 +710,7 @@ class VibeReelViewModel(
     fun withdrawFromSavingsVault(vault: SavingsVault, amount: Double) {
         viewModelScope.launch {
             repository.withdrawFromSavingsVault(vault, amount)
-                .onSuccess { _statusMessage.value = "Moved $${"%.2f".format(amount)} to Elijah Checking" }
+                .onSuccess { _statusMessage.value = "Moved $${"%.2f".format(amount)} to Checking Account" }
                 .onFailure { _statusMessage.value = it.localizedMessage ?: "Withdrawal failed" }
         }
     }
@@ -796,7 +812,7 @@ class VibeReelViewModel(
         }
     }
 
-    // --- Elijah AI & Chemistry Molecule Editing ---
+    // --- AI & Chemistry Molecule Editing ---
 
     fun selectScienceDomain(domain: ScienceDomain) {
         _elijahScienceState.value = _elijahScienceState.value.copy(selectedDomain = domain)
@@ -1007,6 +1023,25 @@ class VibeReelViewModel(
         )
     }
 
+    fun applyBiochemTransform(key: String) {
+        val cur = _elijahScienceState.value
+        pushMoleculeUndo()
+        val (nextMol, summary) = BiochemTools.applyTransform(
+            graph = cur.molecule,
+            anchorAtomId = cur.selectedAtomId,
+            key = key,
+            analysis = cur.analysis
+        )
+        updateMoleculeAndAnalyze(
+            nextMol,
+            selectedAtomId = nextMol.atoms.lastOrNull()?.id ?: cur.selectedAtomId,
+            pendingBondAtomId = null
+        )
+        _elijahScienceState.value = _elijahScienceState.value.copy(
+            aiLastAction = summary
+        )
+    }
+
     fun renameCurrentMolecule(newName: String) {
         val cur = _elijahScienceState.value
         val nextMol = cur.molecule.copy(name = newName.take(60))
@@ -1112,7 +1147,7 @@ class VibeReelViewModel(
                 isProcessing = false
             )
             _statusMessage.value = if (ok || analyzedOnServer) {
-                "Connected to Elijah Science Server ($cleanUrl)"
+                "Connected to Science Server ($cleanUrl)"
             } else {
                 "Server offline — running local chemistry & AI bridge"
             }
@@ -1310,8 +1345,8 @@ class VibeReelViewModel(
             return
         }
         val profile = userProfile.value
-        val myName = profile?.displayName?.ifBlank { "Elijah User" } ?: "Elijah User"
-        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
+        val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
+        val myHandle = profile?.handle?.ifBlank { "@vibereel" } ?: "@vibereel"
         viewModelScope.launch {
             repository.getOrCreateConversation(
                 otherUid = person.ownerUid,
@@ -1330,8 +1365,8 @@ class VibeReelViewModel(
     fun sendChatMessage(text: String, replyToText: String = "") {
         val conv = _activeConversation.value ?: return
         val profile = userProfile.value
-        val myName = profile?.displayName?.ifBlank { "Elijah User" } ?: "Elijah User"
-        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
+        val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
+        val myHandle = profile?.handle?.ifBlank { "@vibereel" } ?: "@vibereel"
         viewModelScope.launch {
             repository.sendMessage(
                 conversation = conv,
@@ -1345,6 +1380,159 @@ class VibeReelViewModel(
         }
     }
 
+    fun sendChatMediaFromUri(
+        context: Context,
+        uri: Uri,
+        caption: String = "",
+        replyToText: String = ""
+    ) {
+        val conv = _activeConversation.value ?: return
+        if (_chatUploadState.value.isUploading) {
+            _statusMessage.value = "Please wait for the current attachment to finish sending"
+            return
+        }
+        val profile = userProfile.value
+        val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
+        val myHandle = profile?.handle?.ifBlank { "@vibereel" } ?: "@vibereel"
+        viewModelScope.launch {
+            _chatUploadState.value = ChatUploadState(isUploading = true, progress = 0.05f, statusLabel = "Reading file…")
+            val mediaResult = withContext(Dispatchers.IO) {
+                ChatMediaHelper.readUriForChat(context.applicationContext, uri)
+            }
+            val media = mediaResult.getOrElse { err ->
+                _chatUploadState.value = ChatUploadState()
+                _statusMessage.value = err.localizedMessage ?: "Could not read attachment"
+                return@launch
+            }
+            _chatUploadState.value = ChatUploadState(
+                isUploading = true,
+                fileName = media.fileName,
+                progress = 0.1f,
+                statusLabel = "Preparing ${media.fileName}…"
+            )
+            repository.sendMediaMessage(
+                context = context.applicationContext,
+                conversation = conv,
+                media = media,
+                caption = caption,
+                senderName = myName,
+                senderHandle = myHandle,
+                replyToText = replyToText,
+                onProgress = { progress, label ->
+                    _chatUploadState.value = ChatUploadState(
+                        isUploading = true,
+                        fileName = media.fileName,
+                        progress = progress,
+                        statusLabel = label
+                    )
+                }
+            ).onFailure { err ->
+                _statusMessage.value = err.localizedMessage ?: "Failed to send attachment"
+            }
+            _chatUploadState.value = ChatUploadState()
+        }
+    }
+
+    fun sendChatVoiceNote(
+        context: Context,
+        audioFile: File,
+        durationMs: Long,
+        replyToText: String = ""
+    ) {
+        val conv = _activeConversation.value ?: return
+        if (_chatUploadState.value.isUploading) {
+            runCatching { audioFile.delete() }
+            _statusMessage.value = "Wait for current upload to finish"
+            return
+        }
+        val profile = userProfile.value
+        val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
+        val myHandle = profile?.handle?.ifBlank { "@vibereel" } ?: "@vibereel"
+        viewModelScope.launch {
+            _chatUploadState.value = ChatUploadState(isUploading = true, fileName = audioFile.name, progress = 0.1f, statusLabel = "Sending voice note…")
+            val mediaResult = withContext(Dispatchers.IO) {
+                ChatMediaHelper.readFileForChat(
+                    file = audioFile,
+                    mimeType = "audio/mp4",
+                    messageType = "AUDIO",
+                    durationMs = durationMs
+                )
+            }
+            val media = mediaResult.getOrElse { err ->
+                runCatching { audioFile.delete() }
+                _chatUploadState.value = ChatUploadState()
+                _statusMessage.value = err.localizedMessage ?: "Voice note could not be read"
+                return@launch
+            }
+            repository.sendMediaMessage(
+                context = context.applicationContext,
+                conversation = conv,
+                media = media,
+                caption = "",
+                senderName = myName,
+                senderHandle = myHandle,
+                replyToText = replyToText,
+                onProgress = { progress, label ->
+                    _chatUploadState.value = ChatUploadState(
+                        isUploading = true,
+                        fileName = media.fileName,
+                        progress = progress,
+                        statusLabel = label
+                    )
+                }
+            ).onFailure { err ->
+                _statusMessage.value = err.localizedMessage ?: "Failed to send voice note"
+            }
+            runCatching { audioFile.delete() }
+            _chatUploadState.value = ChatUploadState()
+        }
+    }
+
+    fun sendChatVideoLink(videoUrl: String, caption: String = "", replyToText: String = "") {
+        val conv = _activeConversation.value ?: return
+        val profile = userProfile.value
+        val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
+        val myHandle = profile?.handle?.ifBlank { "@vibereel" } ?: "@vibereel"
+        viewModelScope.launch {
+            repository.sendVideoLinkMessage(
+                conversation = conv,
+                videoUrl = videoUrl,
+                caption = caption,
+                senderName = myName,
+                senderHandle = myHandle,
+                replyToText = replyToText
+            ).onFailure { err ->
+                _statusMessage.value = err.localizedMessage ?: "Failed to send video link"
+            }
+        }
+    }
+
+    fun loadChatMedia(
+        context: Context,
+        message: ChatMessage,
+        onReady: (File) -> Unit = {}
+    ) {
+        val cached = _resolvedChatMediaPaths.value[message.id]
+        if (!cached.isNullOrBlank() && File(cached).exists()) {
+            onReady(File(cached))
+            return
+        }
+        if (_loadingChatMediaIds.value.contains(message.id)) return
+        _loadingChatMediaIds.update { it + message.id }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                repository.resolveChatMediaFile(context.applicationContext, message)
+            }
+            result.onSuccess { file ->
+                _resolvedChatMediaPaths.update { it + (message.id to file.absolutePath) }
+                onReady(file)
+            }.onFailure { err ->
+                _statusMessage.value = err.localizedMessage ?: "Could not load attachment"
+            }
+            _loadingChatMediaIds.update { it - message.id }
+        }
+    }
+
     fun markActiveConversationRead() {
         val conv = _activeConversation.value ?: return
         viewModelScope.launch {
@@ -1354,8 +1542,9 @@ class VibeReelViewModel(
 
     fun deleteChatMessage(messageId: String) {
         val conv = _activeConversation.value ?: return
+        val chunkCount = activeMessages.value.firstOrNull { it.id == messageId }?.mediaChunkCount ?: 0
         viewModelScope.launch {
-            repository.deleteMessage(conv.id, messageId)
+            repository.deleteMessage(conv.id, messageId, chunkCount)
                 .onFailure { err -> _statusMessage.value = err.localizedMessage ?: "Delete failed" }
         }
     }
@@ -1438,7 +1627,7 @@ class VibeReelViewModel(
     }
 
     private companion object {
-        const val TAG = "ElijahVM"
+        const val TAG = "VibeReelVM"
         const val STOP_TIMEOUT_MILLIS = 5000L
     }
 }

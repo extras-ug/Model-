@@ -226,7 +226,7 @@ fun ServicesScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = bankAccount?.tierLabel ?: "Elijah Checking • Zero Fee",
+                            text = bankAccount?.tierLabel ?: "Checking • Zero Fee",
                             style = MaterialTheme.typography.labelMedium,
                             color = NeonCyan
                         )
@@ -259,7 +259,7 @@ fun ServicesScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Elijah ID ${bankAccount?.accountNumber?.takeIf { it.isNotBlank() } ?: "Assigning..."}",
+                            text = "Account ID ${bankAccount?.accountNumber?.takeIf { it.isNotBlank() } ?: "Assigning..."}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MistGray
                         )

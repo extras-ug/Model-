@@ -2,8 +2,11 @@ package com.example
 
 import com.example.data.model.AdCampaign
 import com.example.data.model.Reel
+import com.example.data.repository.ChatMediaHelper
 import com.example.data.repository.GuestLocalStore
 import com.example.data.repository.VibeReelRepository
+import com.example.science.BiochemTools
+import com.example.science.ElijahScienceClient
 import com.example.ui.screens.FEED_CYCLE_SIZE
 import com.example.ui.screens.FeedSlot
 import com.example.ui.screens.REELS_PER_AD
@@ -35,17 +38,16 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun guestWalletStartsAtZeroWithFullTreasury() = runBlocking {
+    fun guestWalletStartsAtZeroAndHidesTreasury() = runBlocking {
         val store = GuestLocalStore()
         val guestAccount = store.observeBankAccount().first()
         val wallets = store.observePeople().first()
-        val treasury = wallets.firstOrNull { it.isTreasury }
         val transactions = store.observeTransactions().first()
 
         assertNotNull(guestAccount)
         assertEquals(0.0, guestAccount!!.balance, 0.0001)
-        assertNotNull(treasury)
-        assertEquals(VibeReelRepository.TREASURY_INITIAL_RESERVE, treasury!!.balance, 0.0001)
+        assertTrue(wallets.none { it.isTreasury })
+        assertTrue(wallets.none { it.name.contains("Treasury", ignoreCase = true) })
         assertTrue(transactions.isEmpty())
     }
 
@@ -81,5 +83,49 @@ class ExampleUnitTest {
         val adScript = buildAdNarrationScript((slotAt10 as FeedSlot.AdBreak).campaign, slotAt10.linkedReel)
         assertTrue(adScript.contains("Sponsored message"))
         assertTrue(adScript.contains("Explore Offer"))
+    }
+
+    @Test
+    fun biochemToolsClassifiesGlycineAndComputesPhCharge() {
+        val glycine = BiochemTools.biochemPresets.first { it.name.contains("Glycine", ignoreCase = true) }
+        val elements = ElijahScienceClient.defaultElements
+        val analysis = ElijahScienceClient.analyzeLocally(glycine, elements)
+        val profile = BiochemTools.analyzeBiochemistry(glycine, analysis)
+
+        assertEquals("Amino Acid", profile.bioClass)
+        assertTrue(profile.lipinskiPassed)
+
+        val chargeAcidic = BiochemTools.estimateNetChargeAtPh(profile, 1.5f)
+        val chargeNeutral = BiochemTools.estimateNetChargeAtPh(profile, 6.0f)
+        val chargeBasic = BiochemTools.estimateNetChargeAtPh(profile, 12.0f)
+        assertTrue("Expected positive charge at pH 1.5, got $chargeAcidic", chargeAcidic > 0.5)
+        assertTrue("Expected near-neutral charge at pH 6.0, got $chargeNeutral", kotlin.math.abs(chargeNeutral) < 0.25)
+        assertTrue("Expected negative charge at pH 12.0, got $chargeBasic", chargeBasic < -0.5)
+    }
+
+    @Test
+    fun chatMediaHelperHandlesTypesFormattingAndChunkSlicing() {
+        assertEquals("IMAGE", ChatMediaHelper.inferMessageType("image/jpeg", "pic.jpg"))
+        assertEquals("VIDEO", ChatMediaHelper.inferMessageType("video/mp4", "clip.mp4"))
+        assertEquals("AUDIO", ChatMediaHelper.inferMessageType("audio/mp4", "voice.m4a"))
+        assertEquals("FILE", ChatMediaHelper.inferMessageType("application/pdf", "notes.pdf"))
+        assertEquals("VIDEO", ChatMediaHelper.inferMessageType("application/octet-stream", "demo.mov"))
+
+        assertEquals("512 B", ChatMediaHelper.formatFileSize(512L))
+        assertEquals("10 KB", ChatMediaHelper.formatFileSize(10L * 1024L))
+        assertEquals("2.5 MB", ChatMediaHelper.formatFileSize((2.5 * 1024 * 1024).toLong()))
+
+        assertEquals("0:09", ChatMediaHelper.formatDuration(9_000L))
+        assertEquals("1:24", ChatMediaHelper.formatDuration(84_000L))
+
+        assertEquals("Voice note (0:12)", ChatMediaHelper.previewLabelFor("AUDIO", "voice.m4a", 12_000L, ""))
+        assertEquals("Video (0:45)", ChatMediaHelper.previewLabelFor("VIDEO", "clip.mp4", 45_000L, ""))
+        assertEquals("Check this out", ChatMediaHelper.previewLabelFor("FILE", "report.pdf", 0L, "Check this out"))
+
+        val original = ByteArray(1000) { (it % 127).toByte() }
+        val slices = ChatMediaHelper.sliceBytes(original, chunkSize = 350)
+        assertEquals(3, slices.size)
+        val rebuilt = slices.fold(ByteArray(0)) { acc, part -> acc + part }
+        assertTrue(original.contentEquals(rebuilt))
     }
 }
