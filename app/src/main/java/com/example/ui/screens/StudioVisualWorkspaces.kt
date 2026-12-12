@@ -26,11 +26,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PictureAsPdf
-import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -284,7 +284,7 @@ fun PhotoshopWorkspaceCard(
                     onClick = { rotationDegrees = (rotationDegrees + 90) % 360 },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Rounded.RotateRight, contentDescription = null, modifier = Modifier.size(16.dp), tint = NeonCyan)
+                    Icon(Icons.AutoMirrored.Rounded.RotateRight, contentDescription = null, modifier = Modifier.size(16.dp), tint = NeonCyan)
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("${rotationDegrees}°", color = Color.White)
                 }

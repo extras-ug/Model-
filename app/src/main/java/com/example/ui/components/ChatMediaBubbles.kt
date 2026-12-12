@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.AudioFile
@@ -34,7 +35,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Videocam
@@ -718,7 +718,7 @@ fun FileMessageContent(
                     CircularProgressIndicator(color = NeonCyan, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
                 } else {
                     Icon(
-                        imageVector = if (isCached) Icons.Rounded.OpenInNew else Icons.Rounded.Download,
+                        imageVector = if (isCached) Icons.AutoMirrored.Rounded.OpenInNew else Icons.Rounded.Download,
                         contentDescription = if (isCached) "Open file" else "Download file",
                         tint = NeonCyan,
                         modifier = Modifier.size(20.dp)
