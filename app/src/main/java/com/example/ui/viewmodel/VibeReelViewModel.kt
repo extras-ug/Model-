@@ -9,6 +9,8 @@ import com.example.data.model.AdCampaign
 import com.example.data.model.AppNotification
 import com.example.data.model.BankAccount
 import com.example.data.model.BankTransaction
+import com.example.data.model.CallAudioClip
+import com.example.data.model.CallSession
 import com.example.data.model.ChatConversation
 import com.example.data.model.ChatMessage
 import com.example.data.model.ChatUploadState
@@ -29,7 +31,9 @@ import com.example.data.model.TechProjectType
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.VibeReelCatalog
+import com.example.data.repository.AudioToneSynthesizer
 import com.example.data.repository.ChatMediaHelper
+import com.example.data.repository.PickedChatMedia
 import com.example.data.repository.VibeReelRepository
 import com.example.science.BiochemTools
 import com.example.science.ElijahScienceClient
@@ -124,6 +128,8 @@ class VibeReelViewModel(
 
     private val _loadingChatMediaIds = MutableStateFlow<Set<String>>(emptySet())
     val loadingChatMediaIds: StateFlow<Set<String>> = _loadingChatMediaIds.asStateFlow()
+
+    private val _activeCallId = MutableStateFlow<String?>(null)
 
     private val moleculeUndoStack = ArrayDeque<MoleculeGraph>()
     private var draggingAtomId: String? = null
@@ -365,6 +371,33 @@ class VibeReelViewModel(
         .flatMapLatest { conv ->
             if (conv == null) flowOf(emptyList())
             else repository.observeMessages(conv.id)
+                .catch { error ->
+                    if (error is CancellationException) throw error
+                    emit(emptyList())
+                }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
+    val ongoingCalls: StateFlow<List<CallSession>> = repository.observeActiveCalls()
+        .catch { error ->
+            if (error is CancellationException) throw error
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
+    val incomingCall: StateFlow<CallSession?> = kotlinx.coroutines.flow.combine(ongoingCalls, _activeCallId) { calls, openId ->
+        if (openId != null) null
+        else calls.firstOrNull { it.isIncomingFor(currentUserId) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
+
+    val activeCall: StateFlow<CallSession?> = kotlinx.coroutines.flow.combine(ongoingCalls, _activeCallId) { calls, openId ->
+        if (openId == null) null else calls.firstOrNull { it.id == openId }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
+
+    val activeCallClips: StateFlow<List<CallAudioClip>> = _activeCallId
+        .flatMapLatest { callId ->
+            if (callId.isNullOrBlank()) flowOf(emptyList())
+            else repository.observeCallClips(callId)
                 .catch { error ->
                     if (error is CancellationException) throw error
                     emit(emptyList())
@@ -1546,6 +1579,165 @@ class VibeReelViewModel(
         viewModelScope.launch {
             repository.deleteMessage(conv.id, messageId, chunkCount)
                 .onFailure { err -> _statusMessage.value = err.localizedMessage ?: "Delete failed" }
+        }
+    }
+
+    fun sendChatTone(
+        context: Context,
+        wavBytes: ByteArray,
+        fileName: String,
+        durationMs: Long,
+        label: String,
+        replyToText: String = ""
+    ) {
+        val conv = _activeConversation.value ?: return
+        if (_chatUploadState.value.isUploading) {
+            _statusMessage.value = "Wait for current upload to finish"
+            return
+        }
+        val profile = userProfile.value
+        val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
+        val myHandle = profile?.handle?.ifBlank { "@vibereel" } ?: "@vibereel"
+        viewModelScope.launch {
+            _chatUploadState.value = ChatUploadState(
+                isUploading = true,
+                fileName = fileName,
+                progress = 0.2f,
+                statusLabel = "Sending tone: $label…"
+            )
+            val media = PickedChatMedia(
+                fileName = ChatMediaHelper.sanitizeFileName(fileName, "tone.wav"),
+                mimeType = AudioToneSynthesizer.WAV_MIME_TYPE,
+                messageType = "TONE",
+                sizeBytes = wavBytes.size.toLong(),
+                durationMs = durationMs.coerceAtLeast(150L),
+                bytes = wavBytes
+            )
+            repository.sendMediaMessage(
+                context = context.applicationContext,
+                conversation = conv,
+                media = media,
+                caption = label,
+                senderName = myName,
+                senderHandle = myHandle,
+                replyToText = replyToText,
+                onProgress = { progress, status ->
+                    _chatUploadState.value = ChatUploadState(
+                        isUploading = true,
+                        fileName = media.fileName,
+                        progress = progress,
+                        statusLabel = status
+                    )
+                }
+            ).onFailure { err ->
+                _statusMessage.value = err.localizedMessage ?: "Failed to send tone message"
+            }
+            _chatUploadState.value = ChatUploadState()
+        }
+    }
+
+    fun startAudioCall() = startCallInternal("AUDIO")
+    fun startVideoCall() = startCallInternal("VIDEO")
+
+    private fun startCallInternal(callType: String) {
+        val conv = _activeConversation.value ?: return
+        val profile = userProfile.value
+        val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
+        val myHandle = profile?.handle?.ifBlank { "@vibereel" } ?: "@vibereel"
+        viewModelScope.launch {
+            repository.startCall(
+                conversation = conv,
+                callType = callType,
+                myName = myName,
+                myHandle = myHandle
+            ).onSuccess { session ->
+                _activeCallId.value = session.id
+            }.onFailure { err ->
+                _statusMessage.value = err.localizedMessage ?: "Could not start call"
+            }
+        }
+    }
+
+    fun answerIncomingCall(call: CallSession) {
+        viewModelScope.launch {
+            repository.answerCall(call.id)
+                .onSuccess { _activeCallId.value = call.id }
+                .onFailure { err -> _statusMessage.value = err.localizedMessage ?: "Could not answer call" }
+        }
+    }
+
+    fun declineIncomingCall(call: CallSession) {
+        val myName = userProfile.value?.displayName?.ifBlank { "Member" } ?: "Member"
+        viewModelScope.launch {
+            repository.declineCall(call, myName)
+            if (_activeCallId.value == call.id) _activeCallId.value = null
+        }
+    }
+
+    fun endActiveCall(durationSec: Long) {
+        val call = activeCall.value ?: run {
+            _activeCallId.value = null
+            return
+        }
+        val myName = userProfile.value?.displayName?.ifBlank { "Member" } ?: "Member"
+        _activeCallId.value = null
+        viewModelScope.launch {
+            repository.endCall(call, durationSec, myName)
+        }
+    }
+
+    fun toggleActiveCallMute(muted: Boolean) {
+        val call = activeCall.value ?: return
+        val isCaller = call.callerUid == currentUserId
+        val myVideo = if (isCaller) call.callerVideoOn else call.calleeVideoOn
+        viewModelScope.launch {
+            repository.updateCallMediaState(call.id, isCaller, muted, myVideo)
+        }
+    }
+
+    fun toggleActiveCallVideo(videoOn: Boolean) {
+        val call = activeCall.value ?: return
+        val isCaller = call.callerUid == currentUserId
+        val myMuted = if (isCaller) call.callerMuted else call.calleeMuted
+        viewModelScope.launch {
+            repository.updateCallMediaState(call.id, isCaller, myMuted, videoOn)
+        }
+    }
+
+    fun sendActiveCallVoiceBurst(file: File, durationMs: Long) {
+        val call = activeCall.value ?: run {
+            runCatching { file.delete() }
+            return
+        }
+        viewModelScope.launch {
+            val bytes = withContext(Dispatchers.IO) { runCatching { file.readBytes() }.getOrNull() }
+            runCatching { file.delete() }
+            if (bytes != null && bytes.isNotEmpty()) {
+                repository.sendCallAudioClip(
+                    call = call,
+                    audioBytes = bytes,
+                    mimeType = "audio/mp4",
+                    durationMs = durationMs,
+                    label = "Voice burst • ${ChatMediaHelper.formatDuration(durationMs)}"
+                ).onFailure { err ->
+                    _statusMessage.value = err.localizedMessage ?: "Voice burst too large"
+                }
+            }
+        }
+    }
+
+    fun sendActiveCallChime() {
+        val call = activeCall.value ?: return
+        val preset = AudioToneSynthesizer.presets.last()
+        val wav = AudioToneSynthesizer.synthesizePreset(preset)
+        viewModelScope.launch {
+            repository.sendCallAudioClip(
+                call = call,
+                audioBytes = wav,
+                mimeType = AudioToneSynthesizer.WAV_MIME_TYPE,
+                durationMs = preset.durationMs,
+                label = preset.label
+            )
         }
     }
 

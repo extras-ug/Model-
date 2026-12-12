@@ -4,6 +4,8 @@ import com.example.data.model.AdCampaign
 import com.example.data.model.AppNotification
 import com.example.data.model.BankAccount
 import com.example.data.model.BankTransaction
+import com.example.data.model.CallAudioClip
+import com.example.data.model.CallSession
 import com.example.data.model.ChatConversation
 import com.example.data.model.ChatMessage
 import com.example.data.model.LibraryVideoClip
@@ -82,6 +84,8 @@ class GuestLocalStore {
     )
     private val _conversations = MutableStateFlow<List<ChatConversation>>(emptyList())
     private val _messagesByConv = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
+    private val _calls = MutableStateFlow<List<CallSession>>(emptyList())
+    private val _callClipsByCall = MutableStateFlow<Map<String, List<CallAudioClip>>>(emptyMap())
 
     // Single Treasury ($1,000,000 reserve) + Guest Wallet starting strictly at $0.00
     private val _wallets = MutableStateFlow(
@@ -1183,6 +1187,176 @@ class GuestLocalStore {
             map + (conversationId to current.filterNot { it.id == messageId })
         }
         return Result.success(Unit)
+    }
+
+    // --- Guest Audio/Video Calls ---
+
+    fun observeActiveCalls(): Flow<List<CallSession>> =
+        _calls.asStateFlow().map { list ->
+            list.filter { it.status == "RINGING" || it.status == "ACTIVE" }
+                .sortedByDescending { it.createdAt }
+        }
+
+    fun observeCallClips(callId: String): Flow<List<CallAudioClip>> =
+        _callClipsByCall.asStateFlow().map { map ->
+            (map[callId] ?: emptyList()).sortedBy { it.createdAt }
+        }
+
+    fun startCall(
+        conversation: ChatConversation,
+        callType: String,
+        myName: String,
+        myHandle: String
+    ): Result<CallSession> {
+        val otherUid = conversation.otherUid(GUEST_USER_ID)
+        val ts = System.currentTimeMillis()
+        val session = CallSession(
+            id = "call_${UUID.randomUUID()}",
+            conversationId = conversation.id,
+            callType = if (callType == "VIDEO") "VIDEO" else "AUDIO",
+            status = "ACTIVE",
+            callerUid = GUEST_USER_ID,
+            callerName = myName.ifBlank { "Guest Creator" },
+            callerHandle = myHandle.ifBlank { "@vibereel_guest" },
+            calleeUid = otherUid,
+            calleeName = conversation.otherName(GUEST_USER_ID),
+            calleeHandle = conversation.otherHandle(GUEST_USER_ID),
+            participantUids = listOf(GUEST_USER_ID, otherUid).sorted(),
+            callerMuted = false,
+            calleeMuted = false,
+            callerVideoOn = callType == "VIDEO",
+            calleeVideoOn = callType == "VIDEO",
+            createdAt = ts,
+            answeredAt = ts,
+            updatedAt = ts
+        )
+        _calls.update { listOf(session) + it }
+        return Result.success(session)
+    }
+
+    fun answerCall(callId: String): Result<Unit> {
+        val ts = System.currentTimeMillis()
+        _calls.update { list ->
+            list.map { if (it.id == callId) it.copy(status = "ACTIVE", answeredAt = ts, updatedAt = ts) else it }
+        }
+        return Result.success(Unit)
+    }
+
+    fun declineCall(callId: String): Result<Unit> {
+        val ts = System.currentTimeMillis()
+        _calls.update { list ->
+            list.map { if (it.id == callId) it.copy(status = "DECLINED", endedAt = ts, updatedAt = ts) else it }
+        }
+        return Result.success(Unit)
+    }
+
+    fun endCall(
+        call: CallSession,
+        durationSec: Long,
+        myName: String
+    ): Result<Unit> {
+        val ts = System.currentTimeMillis()
+        val finalStatus = if (durationSec > 0L) "ENDED" else "ENDED"
+        _calls.update { list ->
+            list.map { if (it.id == call.id) it.copy(status = finalStatus, endedAt = ts, updatedAt = ts) else it }
+        }
+        val label = buildCallLogLabel(call.callType, durationSec, finalStatus)
+        logCallMessage(call.conversationId, call.callType, label, durationSec * 1000L, myName)
+        return Result.success(Unit)
+    }
+
+    fun updateCallMediaState(
+        callId: String,
+        isCaller: Boolean,
+        muted: Boolean,
+        videoOn: Boolean
+    ): Result<Unit> {
+        val ts = System.currentTimeMillis()
+        _calls.update { list ->
+            list.map {
+                if (it.id == callId) {
+                    if (isCaller) it.copy(callerMuted = muted, callerVideoOn = videoOn, updatedAt = ts)
+                    else it.copy(calleeMuted = muted, calleeVideoOn = videoOn, updatedAt = ts)
+                } else it
+            }
+        }
+        return Result.success(Unit)
+    }
+
+    fun sendCallAudioClip(
+        call: CallSession,
+        audioBytes: ByteArray,
+        mimeType: String,
+        durationMs: Long,
+        label: String
+    ): Result<Unit> {
+        val encoded = android.util.Base64.encodeToString(audioBytes, android.util.Base64.NO_WRAP)
+        if (encoded.length > 600_000) {
+            return Result.failure(IllegalArgumentException("Audio burst is too large"))
+        }
+        val clip = CallAudioClip(
+            id = "clip_${UUID.randomUUID()}",
+            callId = call.id,
+            senderId = GUEST_USER_ID,
+            participantUids = call.participantUids,
+            mimeType = mimeType,
+            durationMs = durationMs,
+            label = label.take(60),
+            audioBase64 = encoded,
+            createdAt = System.currentTimeMillis()
+        )
+        _callClipsByCall.update { map ->
+            map + (call.id to ((map[call.id] ?: emptyList()) + clip))
+        }
+        return Result.success(Unit)
+    }
+
+    private fun logCallMessage(
+        conversationId: String,
+        callType: String,
+        summaryLabel: String,
+        durationMs: Long,
+        senderName: String
+    ) {
+        val conv = _conversations.value.firstOrNull { it.id == conversationId } ?: return
+        val ts = System.currentTimeMillis()
+        val msg = ChatMessage(
+            id = "msg_${UUID.randomUUID()}",
+            conversationId = conversationId,
+            participantUids = conv.participantUids,
+            senderId = GUEST_USER_ID,
+            senderName = senderName.ifBlank { "Guest Creator" },
+            text = summaryLabel,
+            messageType = "CALL",
+            mediaName = summaryLabel,
+            mediaMimeType = if (callType == "VIDEO") "call/video" else "call/audio",
+            mediaDurationMs = durationMs,
+            readBy = listOf(GUEST_USER_ID),
+            createdAt = ts
+        )
+        _messagesByConv.update { map ->
+            map + (conversationId to ((map[conversationId] ?: emptyList()) + msg))
+        }
+        _conversations.update { list ->
+            list.map {
+                if (it.id == conversationId) it.copy(
+                    lastMessage = summaryLabel,
+                    lastMessageSenderId = GUEST_USER_ID,
+                    lastMessageAt = ts,
+                    updatedAt = ts
+                ) else it
+            }
+        }
+    }
+
+    private fun buildCallLogLabel(callType: String, durationSec: Long, status: String): String {
+        val kind = if (callType == "VIDEO") "Video call" else "Audio call"
+        return when {
+            status == "DECLINED" -> "Declined $kind"
+            status == "MISSED" -> "Missed $kind"
+            durationSec > 0L -> "$kind • ${ChatMediaHelper.formatDuration(durationSec * 1000L)}"
+            else -> "$kind • Ended"
+        }
     }
 
     private fun roundCents(value: Double): Double = (value * 100.0).roundToLong() / 100.0

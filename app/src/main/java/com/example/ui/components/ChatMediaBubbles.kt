@@ -31,8 +31,10 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Pause
@@ -108,7 +110,8 @@ fun ChatAttachmentSheet(
     onPickVideo: () -> Unit,
     onPickAudio: () -> Unit,
     onPickFile: () -> Unit,
-    onPasteVideoLink: () -> Unit
+    onPasteVideoLink: () -> Unit,
+    onComposeTone: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -178,7 +181,13 @@ fun ChatAttachmentSheet(
                     testTag = "attach_video_link_option",
                     onClick = { onDismiss(); onPasteVideoLink() }
                 )
-                Spacer(modifier = Modifier.size(72.dp))
+                AttachmentOptionTile(
+                    icon = Icons.Rounded.GraphicEq,
+                    label = "Tone",
+                    tint = ElectricViolet,
+                    testTag = "attach_tone_option",
+                    onClick = { onDismiss(); onComposeTone() }
+                )
             }
             Spacer(modifier = Modifier.height(10.dp))
         }
@@ -729,6 +738,180 @@ fun FileMessageContent(
         val showCaption = message.text.isNotBlank() && !message.text.startsWith("File •") && message.text != "File"
         if (showCaption) {
             Text(text = message.text, style = MaterialTheme.typography.bodyMedium, color = Color.White)
+        }
+    }
+}
+
+@Composable
+fun ToneMessageContent(
+    message: ChatMessage,
+    resolvedPath: String?,
+    isLoading: Boolean,
+    onRequestLoad: () -> Unit
+) {
+    val context = LocalContext.current
+    val readyUri = remember(resolvedPath, message.mediaUrl) {
+        when {
+            !resolvedPath.isNullOrBlank() && File(resolvedPath).exists() -> Uri.fromFile(File(resolvedPath))
+            message.mediaUrl.startsWith("file://") || message.mediaUrl.startsWith("http") -> Uri.parse(message.mediaUrl)
+            else -> null
+        }
+    }
+    var isPlaying by remember { mutableStateOf(false) }
+    val exoPlayer = remember(message.id) { ExoPlayer.Builder(context).build() }
+
+    DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED) {
+                    isPlaying = false
+                    exoPlayer.seekTo(0L)
+                    exoPlayer.pause()
+                }
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
+            exoPlayer.release()
+        }
+    }
+
+    LaunchedEffect(readyUri) {
+        if (readyUri != null) {
+            exoPlayer.setMediaItem(MediaItem.fromUri(readyUri))
+            exoPlayer.prepare()
+        }
+    }
+
+    Surface(
+        color = Color.Black.copy(alpha = 0.28f),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, ElectricViolet.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = ElectricViolet.copy(alpha = 0.24f),
+                modifier = Modifier
+                    .size(42.dp)
+                    .border(1.dp, ElectricViolet.copy(alpha = 0.7f), CircleShape)
+            ) {
+                IconButton(
+                    onClick = {
+                        when {
+                            readyUri == null -> onRequestLoad()
+                            isPlaying -> exoPlayer.pause()
+                            else -> exoPlayer.play()
+                        }
+                    },
+                    modifier = Modifier.size(42.dp)
+                ) {
+                    when {
+                        isLoading -> CircularProgressIndicator(
+                            color = ElectricViolet,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        isPlaying -> Icon(Icons.Rounded.Pause, contentDescription = "Pause tone", tint = Color.White)
+                        readyUri == null -> Icon(Icons.Rounded.Download, contentDescription = "Load tone", tint = ElectricViolet)
+                        else -> Icon(Icons.Rounded.PlayArrow, contentDescription = "Play tone", tint = Color.White)
+                    }
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = ElectricViolet, modifier = Modifier.size(14.dp))
+                    Text(
+                        text = message.text.ifBlank { message.mediaName.ifBlank { "Audio Tone" } },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = "Tone message • ${ChatMediaHelper.formatDuration(message.mediaDurationMs)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NeonCyan
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun CallMessageContent(
+    message: ChatMessage,
+    onCallBack: () -> Unit
+) {
+    val isVideo = message.mediaMimeType.contains("video") || message.text.contains("Video", ignoreCase = true)
+    val isMissedOrDeclined = message.text.contains("Missed", ignoreCase = true) ||
+        message.text.contains("Declined", ignoreCase = true)
+    val tint = when {
+        isMissedOrDeclined -> PulseCoral
+        isVideo -> NeonCyan
+        else -> SuccessMint
+    }
+    Surface(
+        color = Color.Black.copy(alpha = 0.28f),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, tint.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+            .clickable(onClick = onCallBack)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(tint.copy(alpha = 0.2f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isVideo) Icons.Rounded.Videocam else Icons.Rounded.Call,
+                    contentDescription = if (isVideo) "Video call" else "Audio call",
+                    tint = tint,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = message.text.ifBlank { if (isVideo) "Video call" else "Audio call" },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Tap to call back",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tint
+                )
+            }
         }
     }
 }

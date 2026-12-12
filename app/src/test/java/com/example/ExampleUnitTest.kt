@@ -1,7 +1,9 @@
 package com.example
 
 import com.example.data.model.AdCampaign
+import com.example.data.model.CallSession
 import com.example.data.model.Reel
+import com.example.data.repository.AudioToneSynthesizer
 import com.example.data.repository.ChatMediaHelper
 import com.example.data.repository.GuestLocalStore
 import com.example.data.repository.VibeReelRepository
@@ -127,5 +129,46 @@ class ExampleUnitTest {
         assertEquals(3, slices.size)
         val rebuilt = slices.fold(ByteArray(0)) { acc, part -> acc + part }
         assertTrue(original.contentEquals(rebuilt))
+    }
+
+    @Test
+    fun audioToneSynthesizerProducesValidWavAndDtmf() {
+        val preset = AudioToneSynthesizer.presets.first()
+        val wav = AudioToneSynthesizer.synthesizePreset(preset)
+        assertTrue("WAV must contain 44-byte header + PCM", wav.size > 44)
+        assertEquals("RIFF", String(wav.copyOfRange(0, 4), Charsets.US_ASCII))
+        assertEquals("WAVE", String(wav.copyOfRange(8, 12), Charsets.US_ASCII))
+        assertEquals("fmt ", String(wav.copyOfRange(12, 16), Charsets.US_ASCII))
+        assertEquals("data", String(wav.copyOfRange(36, 40), Charsets.US_ASCII))
+
+        val dtmf = AudioToneSynthesizer.synthesizeDtmfSequence("123#")
+        assertTrue(dtmf.size > 44)
+        assertEquals("RIFF", String(dtmf.copyOfRange(0, 4), Charsets.US_ASCII))
+
+        assertEquals("Tone • Classic Chime", ChatMediaHelper.previewLabelFor("TONE", "Classic Chime", 790L, ""))
+        assertEquals("Audio call • 1:05", ChatMediaHelper.previewLabelFor("CALL", "Audio call • 1:05", 65_000L, ""))
+    }
+
+    @Test
+    fun callSessionHelpersResolveIncomingAndPeerIdentity() {
+        val call = CallSession(
+            id = "call_1",
+            conversationId = "a_b",
+            callType = "VIDEO",
+            status = "RINGING",
+            callerUid = "alice",
+            callerName = "Alice",
+            callerHandle = "@alice",
+            calleeUid = "bob",
+            calleeName = "Bob",
+            calleeHandle = "@bob",
+            participantUids = listOf("alice", "bob")
+        )
+        assertTrue(call.isIncomingFor("bob"))
+        assertFalse(call.isIncomingFor("alice"))
+        assertEquals("alice", call.otherUid("bob"))
+        assertEquals("Alice", call.otherName("bob"))
+        assertEquals("@bob", call.otherHandle("alice"))
+        assertFalse(call.copy(status = "ACTIVE").isIncomingFor("bob"))
     }
 }

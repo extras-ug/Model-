@@ -530,4 +530,47 @@ internal object FirestoreMapper {
             createdAt = doc.millis("createdAt")
         )
     }
+
+    fun toCallSession(doc: DocumentSnapshot): com.example.data.model.CallSession? {
+        if (!doc.exists()) return null
+        val participants = (doc.get("participantUids") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+        if (participants.isEmpty()) return null
+        return com.example.data.model.CallSession(
+            id = doc.id,
+            conversationId = doc.getString("conversationId") ?: "",
+            callType = doc.getString("callType") ?: "AUDIO",
+            status = doc.getString("status") ?: "RINGING",
+            callerUid = doc.getString("callerUid") ?: "",
+            callerName = sanitizeBrand(doc.getString("callerName") ?: "Member"),
+            callerHandle = sanitizeBrand(doc.getString("callerHandle") ?: "@vibereel"),
+            calleeUid = doc.getString("calleeUid") ?: "",
+            calleeName = sanitizeBrand(doc.getString("calleeName") ?: "Member"),
+            calleeHandle = sanitizeBrand(doc.getString("calleeHandle") ?: "@vibereel"),
+            participantUids = participants,
+            callerMuted = doc.getBoolean("callerMuted") ?: false,
+            calleeMuted = doc.getBoolean("calleeMuted") ?: false,
+            callerVideoOn = doc.getBoolean("callerVideoOn") ?: true,
+            calleeVideoOn = doc.getBoolean("calleeVideoOn") ?: true,
+            createdAt = doc.millis("createdAt"),
+            answeredAt = doc.millis("answeredAt"),
+            endedAt = doc.millis("endedAt"),
+            updatedAt = doc.millis("updatedAt")
+        )
+    }
+
+    fun toCallAudioClip(doc: DocumentSnapshot): com.example.data.model.CallAudioClip? {
+        if (!doc.exists()) return null
+        val participants = (doc.get("participantUids") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+        return com.example.data.model.CallAudioClip(
+            id = doc.id,
+            callId = doc.getString("callId") ?: "",
+            senderId = doc.getString("senderId") ?: "",
+            participantUids = participants,
+            mimeType = doc.getString("mimeType") ?: "audio/mp4",
+            durationMs = (doc.get("durationMs") as? Number)?.toLong() ?: 0L,
+            label = doc.getString("label") ?: "",
+            audioBase64 = doc.getString("audioBase64") ?: "",
+            createdAt = doc.millis("createdAt")
+        )
+    }
 }

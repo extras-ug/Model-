@@ -82,6 +82,8 @@ import com.example.data.repository.GuestLocalStore
 import com.example.data.repository.VibeReelRepository
 import com.example.notifications.ElijahNotificationHelper
 import com.example.studio.StudioToolId
+import com.example.ui.components.ActiveCallOverlay
+import com.example.ui.components.IncomingCallBanner
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ChatThreadScreen
 import com.example.ui.screens.CommentsBottomSheet
@@ -239,6 +241,9 @@ fun ElijahMainShell(
     val chatUploadState by viewModel.chatUploadState.collectAsStateWithLifecycle()
     val resolvedChatMediaPaths by viewModel.resolvedChatMediaPaths.collectAsStateWithLifecycle()
     val loadingChatMediaIds by viewModel.loadingChatMediaIds.collectAsStateWithLifecycle()
+    val incomingCall by viewModel.incomingCall.collectAsStateWithLifecycle()
+    val activeCall by viewModel.activeCall.collectAsStateWithLifecycle()
+    val activeCallClips by viewModel.activeCallClips.collectAsStateWithLifecycle()
     val totalUnreadInboxCount = unreadNotificationsCount + unreadMessagesCount
     val activeCommentReelId by viewModel.activeCommentReelId.collectAsStateWithLifecycle()
     val activeCommentsState by viewModel.activeCommentsState.collectAsStateWithLifecycle()
@@ -389,6 +394,11 @@ fun ElijahMainShell(
                             onSendVideoLink = { url, caption, reply ->
                                 viewModel.sendChatVideoLink(url, caption, reply)
                             },
+                            onSendTone = { wavBytes, fileName, durationMs, label, reply ->
+                                viewModel.sendChatTone(context, wavBytes, fileName, durationMs, label, reply)
+                            },
+                            onStartAudioCall = viewModel::startAudioCall,
+                            onStartVideoCall = viewModel::startVideoCall,
                             onLoadMedia = { msg, onReady ->
                                 viewModel.loadChatMedia(context, msg, onReady)
                             },
@@ -752,6 +762,32 @@ fun ElijahMainShell(
                 },
                 onDismiss = { activeCreatorReel = null }
             )
+        }
+
+        // Global real-time incoming call banner & fullscreen active call screen
+        val currentIncoming = incomingCall
+        val currentCall = activeCall
+        if (currentCall != null) {
+            ActiveCallOverlay(
+                call = currentCall,
+                currentUserId = currentUserId,
+                clips = activeCallClips,
+                isGuestMode = isGuestMode,
+                onToggleMute = viewModel::toggleActiveCallMute,
+                onToggleVideo = viewModel::toggleActiveCallVideo,
+                onSendVoiceBurst = viewModel::sendActiveCallVoiceBurst,
+                onSendChime = viewModel::sendActiveCallChime,
+                onEndCall = viewModel::endActiveCall
+            )
+        } else if (currentIncoming != null) {
+            Box(modifier = Modifier.align(Alignment.TopCenter)) {
+                IncomingCallBanner(
+                    call = currentIncoming,
+                    currentUserId = currentUserId,
+                    onAnswer = { viewModel.answerIncomingCall(currentIncoming) },
+                    onDecline = { viewModel.declineIncomingCall(currentIncoming) }
+                )
+            }
         }
     }
 }

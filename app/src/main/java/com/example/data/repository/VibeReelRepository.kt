@@ -8,6 +8,8 @@ import com.example.data.model.AdCampaign
 import com.example.data.model.AppNotification
 import com.example.data.model.BankAccount
 import com.example.data.model.BankTransaction
+import com.example.data.model.CallAudioClip
+import com.example.data.model.CallSession
 import com.example.data.model.ChatConversation
 import com.example.data.model.ChatMessage
 import com.example.data.model.LibraryVideoClip
@@ -85,6 +87,7 @@ class VibeReelRepository(
     private fun notificationsCol(targetUid: String = requireUid()) =
         firestoreDb().collection("users").document(targetUid).collection("notifications")
     private fun conversationsCol() = firestoreDb().collection("conversations")
+    private fun callsCol() = firestoreDb().collection("calls")
 
     // Database-backed catalogs
     private fun soundsCol() = firestoreDb().collection("app_sounds")
@@ -2856,6 +2859,330 @@ class VibeReelRepository(
             throw e
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    // --- Real-Time Audio & Video Calls (Firestore Signaling + Live Audio Clips) ---
+
+    fun observeActiveCalls(): Flow<List<CallSession>> =
+        guestStore?.observeActiveCalls() ?: callsCol()
+            .whereArrayContains("participantUids", userId)
+            .snapshots()
+            .map { snap ->
+                snap.documents
+                    .mapNotNull { FirestoreMapper.toCallSession(it) }
+                    .filter { it.status == "RINGING" || it.status == "ACTIVE" }
+                    .sortedByDescending { it.createdAt }
+            }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                Log.w(TAG, "Error observing active calls", error)
+                emit(emptyList())
+            }
+
+    fun observeCallClips(callId: String): Flow<List<CallAudioClip>> =
+        guestStore?.observeCallClips(callId) ?: callsCol()
+            .document(callId)
+            .collection("call_clips")
+            .whereArrayContains("participantUids", userId)
+            .snapshots()
+            .map { snap ->
+                snap.documents
+                    .mapNotNull { FirestoreMapper.toCallAudioClip(it) }
+                    .sortedBy { it.createdAt }
+            }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                Log.w(TAG, "Error observing call clips for $callId", error)
+                emit(emptyList())
+            }
+
+    suspend fun startCall(
+        conversation: ChatConversation,
+        callType: String,
+        myName: String,
+        myHandle: String
+    ): Result<CallSession> {
+        guestStore?.let { return it.startCall(conversation, callType, myName, myHandle) }
+        return try {
+            val uid = requireUid()
+            val otherUid = conversation.otherUid(uid)
+            require(otherUid.isNotBlank() && otherUid != uid && isValidDocId(otherUid)) {
+                "Invalid recipient for call"
+            }
+            val normalizedType = if (callType == "VIDEO") "VIDEO" else "AUDIO"
+            val callId = "call_${UUID.randomUUID()}"
+            val participants = listOf(uid, otherUid).sorted()
+            val cleanMyName = myName.ifBlank { "Member" }.take(60)
+            val cleanMyHandle = myHandle.ifBlank { "@vibereel" }.take(32)
+            val cleanOtherName = conversation.otherName(uid).take(60)
+            val cleanOtherHandle = conversation.otherHandle(uid).take(32)
+            val payload = mapOf(
+                "conversationId" to conversation.id,
+                "callType" to normalizedType,
+                "status" to "RINGING",
+                "callerUid" to uid,
+                "callerName" to cleanMyName,
+                "callerHandle" to cleanMyHandle,
+                "calleeUid" to otherUid,
+                "calleeName" to cleanOtherName,
+                "calleeHandle" to cleanOtherHandle,
+                "participantUids" to participants,
+                "callerMuted" to false,
+                "calleeMuted" to false,
+                "callerVideoOn" to (normalizedType == "VIDEO"),
+                "calleeVideoOn" to (normalizedType == "VIDEO"),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "answeredAt" to FieldValue.serverTimestamp(),
+                "endedAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            callsCol().document(callId).set(payload).await()
+            val now = System.currentTimeMillis()
+            val kind = if (normalizedType == "VIDEO") "Incoming video call" else "Incoming audio call"
+            pushNotificationBestEffort(
+                recipientUid = otherUid,
+                type = NotificationType.MESSAGE,
+                title = kind,
+                body = "$cleanMyName is calling you",
+                targetId = conversation.id,
+                senderName = cleanMyName,
+                senderHandle = cleanMyHandle
+            )
+            Result.success(
+                CallSession(
+                    id = callId,
+                    conversationId = conversation.id,
+                    callType = normalizedType,
+                    status = "RINGING",
+                    callerUid = uid,
+                    callerName = cleanMyName,
+                    callerHandle = cleanMyHandle,
+                    calleeUid = otherUid,
+                    calleeName = cleanOtherName,
+                    calleeHandle = cleanOtherHandle,
+                    participantUids = participants,
+                    callerMuted = false,
+                    calleeMuted = false,
+                    callerVideoOn = normalizedType == "VIDEO",
+                    calleeVideoOn = normalizedType == "VIDEO",
+                    createdAt = now,
+                    answeredAt = 0L,
+                    endedAt = 0L,
+                    updatedAt = now
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun answerCall(callId: String): Result<Unit> {
+        guestStore?.let { return it.answerCall(callId) }
+        return try {
+            requireUid()
+            require(isValidDocId(callId)) { "Invalid call ID" }
+            callsCol().document(callId).update(
+                mapOf(
+                    "status" to "ACTIVE",
+                    "answeredAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun declineCall(call: CallSession, myName: String): Result<Unit> {
+        guestStore?.let { return it.declineCall(call.id) }
+        return try {
+            val uid = requireUid()
+            require(isValidDocId(call.id)) { "Invalid call ID" }
+            callsCol().document(call.id).update(
+                mapOf(
+                    "status" to "DECLINED",
+                    "endedAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            val kind = if (call.callType == "VIDEO") "Video call" else "Audio call"
+            logCallHistoryMessage(
+                call = call,
+                senderUid = uid,
+                senderName = myName,
+                summaryLabel = "Declined $kind",
+                durationMs = 0L
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun endCall(
+        call: CallSession,
+        durationSec: Long,
+        myName: String
+    ): Result<Unit> {
+        guestStore?.let { return it.endCall(call, durationSec, myName) }
+        return try {
+            val uid = requireUid()
+            require(isValidDocId(call.id)) { "Invalid call ID" }
+            val wasUnanswered = call.status == "RINGING" && durationSec <= 0L
+            val nextStatus = if (wasUnanswered) "MISSED" else "ENDED"
+            callsCol().document(call.id).update(
+                mapOf(
+                    "status" to nextStatus,
+                    "endedAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            val kind = if (call.callType == "VIDEO") "Video call" else "Audio call"
+            val summary = when {
+                nextStatus == "MISSED" -> "Missed $kind"
+                durationSec > 0L -> "$kind • ${ChatMediaHelper.formatDuration(durationSec * 1000L)}"
+                else -> "$kind • Ended"
+            }
+            logCallHistoryMessage(
+                call = call,
+                senderUid = uid,
+                senderName = myName,
+                summaryLabel = summary,
+                durationMs = durationSec * 1000L
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCallMediaState(
+        callId: String,
+        isCaller: Boolean,
+        muted: Boolean,
+        videoOn: Boolean
+    ): Result<Unit> {
+        guestStore?.let { return it.updateCallMediaState(callId, isCaller, muted, videoOn) }
+        return try {
+            requireUid()
+            require(isValidDocId(callId)) { "Invalid call ID" }
+            val updates = if (isCaller) {
+                mapOf(
+                    "callerMuted" to muted,
+                    "callerVideoOn" to videoOn,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            } else {
+                mapOf(
+                    "calleeMuted" to muted,
+                    "calleeVideoOn" to videoOn,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            }
+            callsCol().document(callId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendCallAudioClip(
+        call: CallSession,
+        audioBytes: ByteArray,
+        mimeType: String,
+        durationMs: Long,
+        label: String
+    ): Result<Unit> {
+        guestStore?.let { return it.sendCallAudioClip(call, audioBytes, mimeType, durationMs, label) }
+        return try {
+            val uid = requireUid()
+            require(isValidDocId(call.id)) { "Invalid call ID" }
+            val encoded = android.util.Base64.encodeToString(audioBytes, android.util.Base64.NO_WRAP)
+            require(encoded.length <= 600_000) { "Live voice burst is too large" }
+            val clipId = "clip_${UUID.randomUUID()}"
+            val payload = mapOf(
+                "callId" to call.id,
+                "senderId" to uid,
+                "participantUids" to call.participantUids,
+                "mimeType" to mimeType.take(64),
+                "durationMs" to durationMs.coerceAtLeast(0L),
+                "label" to label.take(60),
+                "audioBase64" to encoded,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            callsCol().document(call.id).collection("call_clips").document(clipId).set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun logCallHistoryMessage(
+        call: CallSession,
+        senderUid: String,
+        senderName: String,
+        summaryLabel: String,
+        durationMs: Long
+    ) {
+        if (!isValidDocId(call.conversationId)) return
+        runCatching {
+            val convRef = conversationsCol().document(call.conversationId)
+            val msgId = "msg_${UUID.randomUUID()}"
+            val msgRef = convRef.collection("messages").document(msgId)
+            val otherUid = call.otherUid(senderUid)
+            val cleanSenderName = senderName.ifBlank { "Member" }.take(60)
+            firestoreDb().runTransaction { tx ->
+                val convSnap = tx.get(convRef)
+                if (!convSnap.exists()) return@runTransaction
+                val msgPayload = mapOf(
+                    "conversationId" to call.conversationId,
+                    "participantUids" to call.participantUids,
+                    "senderId" to senderUid,
+                    "senderName" to cleanSenderName,
+                    "text" to summaryLabel.take(120),
+                    "messageType" to "CALL",
+                    "mediaName" to summaryLabel.take(120),
+                    "mediaMimeType" to if (call.callType == "VIDEO") "call/video" else "call/audio",
+                    "mediaSizeBytes" to 0L,
+                    "mediaDurationMs" to durationMs.coerceAtLeast(0L),
+                    "mediaUrl" to "",
+                    "mediaChunkCount" to 0,
+                    "replyToText" to "",
+                    "readBy" to listOf(senderUid),
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+                tx.set(msgRef, msgPayload)
+                val unreadRaw = (convSnap.get("unreadCounts") as? Map<*, *>)
+                val currentOtherUnread = (unreadRaw?.get(otherUid) as? Number)?.toLong() ?: 0L
+                val nextUnread = mapOf(
+                    senderUid to 0L,
+                    otherUid to (if (summaryLabel.startsWith("Missed")) currentOtherUnread + 1L else currentOtherUnread)
+                )
+                tx.update(
+                    convRef,
+                    mapOf(
+                        "lastMessage" to summaryLabel.take(120),
+                        "lastMessageSenderId" to senderUid,
+                        "lastMessageAt" to FieldValue.serverTimestamp(),
+                        "unreadCounts" to nextUnread,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }.await()
         }
     }
 

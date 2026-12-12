@@ -257,6 +257,45 @@ data class ChatUploadState(
     val statusLabel: String = ""
 )
 
+data class CallSession(
+    val id: String = "",
+    val conversationId: String = "",
+    val callType: String = "AUDIO", // AUDIO or VIDEO
+    val status: String = "RINGING", // RINGING, ACTIVE, DECLINED, ENDED, MISSED
+    val callerUid: String = "",
+    val callerName: String = "",
+    val callerHandle: String = "",
+    val calleeUid: String = "",
+    val calleeName: String = "",
+    val calleeHandle: String = "",
+    val participantUids: List<String> = emptyList(),
+    val callerMuted: Boolean = false,
+    val calleeMuted: Boolean = false,
+    val callerVideoOn: Boolean = true,
+    val calleeVideoOn: Boolean = true,
+    val createdAt: Long = 0L,
+    val answeredAt: Long = 0L,
+    val endedAt: Long = 0L,
+    val updatedAt: Long = 0L
+) {
+    fun isIncomingFor(myUid: String): Boolean = calleeUid == myUid && status == "RINGING"
+    fun otherUid(myUid: String): String = if (callerUid == myUid) calleeUid else callerUid
+    fun otherName(myUid: String): String = (if (callerUid == myUid) calleeName else callerName).ifBlank { "Member" }
+    fun otherHandle(myUid: String): String = (if (callerUid == myUid) calleeHandle else callerHandle).ifBlank { "@vibereel" }
+}
+
+data class CallAudioClip(
+    val id: String = "",
+    val callId: String = "",
+    val senderId: String = "",
+    val participantUids: List<String> = emptyList(),
+    val mimeType: String = "audio/mp4",
+    val durationMs: Long = 0L,
+    val label: String = "",
+    val audioBase64: String = "",
+    val createdAt: Long = 0L
+)
+
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
     data class Success<T>(val data: T) : UiState<T>

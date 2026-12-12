@@ -417,3 +417,67 @@ test("Realtime chat media messages and media_chunks enforce participant isolatio
     aliceDb.collection("conversations").doc(convId).collection("media_chunks").doc("msg_1_0").delete()
   );
 });
+
+test("Realtime audio/video calls and call_clips enforce participant isolation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext("charlie_789").firestore();
+  const callId = "call_test_1";
+  const participants = [ALICE_UID, BOB_UID];
+  const ts = pastDate();
+
+  // Alice starts a ringing video call to Bob
+  await assertSucceeds(
+    aliceDb.collection("calls").doc(callId).set({
+      conversationId: `${ALICE_UID}_${BOB_UID}`,
+      callType: "VIDEO",
+      status: "RINGING",
+      callerUid: ALICE_UID,
+      callerName: "Alice",
+      callerHandle: "@alice",
+      calleeUid: BOB_UID,
+      calleeName: "Bob",
+      calleeHandle: "@bob",
+      participantUids: participants,
+      callerMuted: false,
+      calleeMuted: false,
+      callerVideoOn: true,
+      calleeVideoOn: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Outsider Charlie cannot read or answer the call
+  await assertFails(charlieDb.collection("calls").doc(callId).get());
+  await assertFails(charlieDb.collection("calls").doc(callId).update({ status: "ACTIVE" }));
+
+  // Bob answers the call
+  await assertSucceeds(bobDb.collection("calls").doc(callId).update({ status: "ACTIVE", answeredAt: ts, updatedAt: ts }));
+
+  // Participants can send real-time audio clips; outsiders cannot spoof
+  await assertSucceeds(
+    bobDb.collection("calls").doc(callId).collection("call_clips").doc("clip_1").set({
+      callId,
+      senderId: BOB_UID,
+      participantUids: participants,
+      mimeType: "audio/wav",
+      durationMs: 1200,
+      label: "Chime",
+      audioBase64: "UklGRg==",
+      createdAt: ts,
+    })
+  );
+  await assertFails(
+    charlieDb.collection("calls").doc(callId).collection("call_clips").doc("clip_bad").set({
+      callId,
+      senderId: "charlie_789",
+      participantUids: [ALICE_UID, "charlie_789"],
+      mimeType: "audio/wav",
+      durationMs: 500,
+      label: "Spoof",
+      audioBase64: "UklGRg==",
+      createdAt: ts,
+    })
+  );
+});

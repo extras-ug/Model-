@@ -37,10 +37,13 @@ import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -74,6 +77,8 @@ import com.example.data.model.ChatMessage
 import com.example.data.model.ChatUploadState
 import com.example.data.repository.ChatMediaHelper
 import com.example.ui.components.AudioMessageContent
+import com.example.ui.components.AudioToneComposerSheet
+import com.example.ui.components.CallMessageContent
 import com.example.ui.components.ChatAttachmentSheet
 import com.example.ui.components.ChatUploadProgressBanner
 import com.example.ui.components.ChatVoiceRecorder
@@ -82,6 +87,7 @@ import com.example.ui.components.FileMessageContent
 import com.example.ui.components.FullscreenImageDialog
 import com.example.ui.components.FullscreenVideoDialog
 import com.example.ui.components.ImageMessageContent
+import com.example.ui.components.ToneMessageContent
 import com.example.ui.components.VideoLinkDialog
 import com.example.ui.components.VideoMessageContent
 import com.example.ui.theme.MistGray
@@ -111,6 +117,9 @@ fun ChatThreadScreen(
     onSendMediaUri: (uri: Uri, caption: String, replyToText: String) -> Unit = { _, _, _ -> },
     onSendVoiceNote: (file: File, durationMs: Long, replyToText: String) -> Unit = { _, _, _ -> },
     onSendVideoLink: (url: String, caption: String, replyToText: String) -> Unit = { _, _, _ -> },
+    onSendTone: (wavBytes: ByteArray, fileName: String, durationMs: Long, label: String, replyToText: String) -> Unit = { _, _, _, _, _ -> },
+    onStartAudioCall: () -> Unit = {},
+    onStartVideoCall: () -> Unit = {},
     onLoadMedia: (message: ChatMessage, onReady: (File) -> Unit) -> Unit = { _, _ -> },
     onMarkRead: () -> Unit,
     onDeleteMessage: (String) -> Unit
@@ -122,6 +131,7 @@ fun ChatThreadScreen(
     var replyQuote by remember { mutableStateOf("") }
     var showAttachmentSheet by remember { mutableStateOf(false) }
     var showVideoLinkDialog by remember { mutableStateOf(false) }
+    var showToneComposerSheet by remember { mutableStateOf(false) }
     var fullscreenImage by remember { mutableStateOf<Pair<String, String>?>(null) }
     var fullscreenVideo by remember { mutableStateOf<Pair<String, String>?>(null) }
 
@@ -271,11 +281,35 @@ fun ChatThreadScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "$otherHandle • Text, Audio, Video & Files",
+                        text = "$otherHandle • Calls, Tones & Media",
                         style = MaterialTheme.typography.labelSmall,
                         color = SuccessMint,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(
+                    onClick = onStartAudioCall,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("chat_audio_call_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Call,
+                        contentDescription = "Start audio call",
+                        tint = SuccessMint
+                    )
+                }
+                IconButton(
+                    onClick = onStartVideoCall,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("chat_video_call_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Videocam,
+                        contentDescription = "Start video call",
+                        tint = NeonCyan
                     )
                 }
             }
@@ -349,6 +383,9 @@ fun ChatThreadScreen(
                                 msg.mediaUrl.startsWith("file://") -> openLocal(File(Uri.parse(msg.mediaUrl).path.orEmpty()))
                                 else -> onLoadMedia(msg, openLocal)
                             }
+                        },
+                        onCallBack = { isVideo ->
+                            if (isVideo) onStartVideoCall() else onStartAudioCall()
                         },
                         onReply = { replyQuote = msg.text.take(120) },
                         onDelete = { onDeleteMessage(msg.id) }
@@ -444,8 +481,21 @@ fun ChatThreadScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.AttachFile,
-                        contentDescription = "Attach file, video, photo, or audio",
+                        contentDescription = "Attach file, video, photo, audio, or tone",
                         tint = if (uploadState.isUploading) MistGray else NeonCyan
+                    )
+                }
+                IconButton(
+                    onClick = { showToneComposerSheet = true },
+                    enabled = !uploadState.isUploading,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .testTag("chat_tone_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.GraphicEq,
+                        contentDescription = "Send audio tone message",
+                        tint = if (uploadState.isUploading) MistGray else com.example.ui.theme.ElectricViolet
                     )
                 }
 
@@ -525,6 +575,19 @@ fun ChatThreadScreen(
             },
             onPasteVideoLink = {
                 showVideoLinkDialog = true
+            },
+            onComposeTone = {
+                showToneComposerSheet = true
+            }
+        )
+    }
+
+    if (showToneComposerSheet) {
+        AudioToneComposerSheet(
+            onDismiss = { showToneComposerSheet = false },
+            onSendTone = { wavBytes, fileName, durationMs, label ->
+                onSendTone(wavBytes, fileName, durationMs, label, replyQuote)
+                replyQuote = ""
             }
         )
     }
@@ -561,6 +624,7 @@ private fun ChatBubbleItem(
     onOpenImage: (String) -> Unit,
     onPlayVideo: () -> Unit,
     onTapFile: () -> Unit,
+    onCallBack: (isVideo: Boolean) -> Unit,
     onReply: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -644,6 +708,20 @@ private fun ChatBubbleItem(
                             resolvedPath = resolvedPath,
                             isLoading = isLoadingMedia,
                             onRequestLoad = onRequestLoadMedia
+                        )
+                        "TONE" -> ToneMessageContent(
+                            message = message,
+                            resolvedPath = resolvedPath,
+                            isLoading = isLoadingMedia,
+                            onRequestLoad = onRequestLoadMedia
+                        )
+                        "CALL" -> CallMessageContent(
+                            message = message,
+                            onCallBack = {
+                                val isVideo = message.mediaMimeType.contains("video") ||
+                                    message.text.contains("Video", ignoreCase = true)
+                                onCallBack(isVideo)
+                            }
                         )
                         "FILE" -> FileMessageContent(
                             message = message,

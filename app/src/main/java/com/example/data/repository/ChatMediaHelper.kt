@@ -80,6 +80,8 @@ object ChatMediaHelper {
                 else -> ""
             }
             "AUDIO" -> "Voice note" + if (durationMs > 0L) " (${formatDuration(durationMs)})" else ""
+            "TONE" -> "Tone" + if (mediaName.isNotBlank()) " • $mediaName" else ""
+            "CALL" -> mediaName.ifBlank { "Call" }
             "FILE" -> "File" + if (mediaName.isNotBlank()) " • $mediaName" else ""
             else -> "Message"
         }.take(1000)
