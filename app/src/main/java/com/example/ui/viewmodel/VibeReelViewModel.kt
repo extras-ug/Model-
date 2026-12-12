@@ -6,8 +6,11 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.AdCampaign
+import com.example.data.model.AppNotification
 import com.example.data.model.BankAccount
 import com.example.data.model.BankTransaction
+import com.example.data.model.ChatConversation
+import com.example.data.model.ChatMessage
 import com.example.data.model.FeedMode
 import com.example.data.model.LibraryVideoClip
 import com.example.data.model.LoanRecord
@@ -101,6 +104,9 @@ class VibeReelViewModel(
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    private val _activeConversation = MutableStateFlow<ChatConversation?>(null)
+    val activeConversation: StateFlow<ChatConversation?> = _activeConversation.asStateFlow()
 
     private val moleculeUndoStack = ArrayDeque<MoleculeGraph>()
     private var draggingAtomId: String? = null
@@ -313,6 +319,41 @@ class VibeReelViewModel(
             emit(StudioCatalogConfig())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), StudioCatalogConfig())
+
+    val notifications: StateFlow<List<AppNotification>> = repository.observeNotifications()
+        .catch { error ->
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing notifications", error)
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
+    val unreadNotificationsCount: StateFlow<Int> = notifications
+        .map { list -> list.count { !it.isRead } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), 0)
+
+    val conversations: StateFlow<List<ChatConversation>> = repository.observeConversations()
+        .catch { error ->
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing conversations", error)
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
+    val unreadMessagesCount: StateFlow<Int> = conversations
+        .map { list -> list.sumOf { it.unreadCountFor(currentUserId).toInt() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), 0)
+
+    val activeMessages: StateFlow<List<ChatMessage>> = _activeConversation
+        .flatMapLatest { conv ->
+            if (conv == null) flowOf(emptyList())
+            else repository.observeMessages(conv.id)
+                .catch { error ->
+                    if (error is CancellationException) throw error
+                    emit(emptyList())
+                }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
     init {
         viewModelScope.launch {
@@ -1222,6 +1263,99 @@ class VibeReelViewModel(
             repository.deleteTechProject(projectId)
                 .onSuccess { _statusMessage.value = "Deleted tech prototype" }
                 .onFailure { _statusMessage.value = it.localizedMessage ?: "Delete failed" }
+        }
+    }
+
+    // --- Notifications & WhatsApp-Style Messaging ---
+
+    fun markNotificationRead(notifId: String) {
+        viewModelScope.launch {
+            repository.markNotificationRead(notifId)
+        }
+    }
+
+    fun markAllNotificationsRead() {
+        viewModelScope.launch {
+            repository.markAllNotificationsRead(notifications.value)
+                .onSuccess { _statusMessage.value = "All notifications marked read" }
+        }
+    }
+
+    fun deleteNotification(notifId: String) {
+        viewModelScope.launch {
+            repository.deleteNotification(notifId)
+        }
+    }
+
+    fun openConversation(conversation: ChatConversation) {
+        _activeConversation.value = conversation
+        viewModelScope.launch {
+            repository.markConversationRead(conversation.id, activeMessages.value)
+        }
+    }
+
+    fun openConversationById(conversationId: String) {
+        val existing = conversations.value.firstOrNull { it.id == conversationId }
+        if (existing != null) openConversation(existing)
+    }
+
+    fun closeConversation() {
+        _activeConversation.value = null
+    }
+
+    fun startChatWithUser(person: PersonAccount) {
+        if (person.ownerUid.isBlank() || person.ownerUid == currentUserId || person.isTreasury) {
+            _statusMessage.value = "Select another registered user to start a chat"
+            return
+        }
+        val profile = userProfile.value
+        val myName = profile?.displayName?.ifBlank { "Elijah User" } ?: "Elijah User"
+        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
+        viewModelScope.launch {
+            repository.getOrCreateConversation(
+                otherUid = person.ownerUid,
+                otherName = person.name,
+                otherHandle = person.handle,
+                myName = myName,
+                myHandle = myHandle
+            ).onSuccess { conv ->
+                _activeConversation.value = conv
+            }.onFailure { err ->
+                _statusMessage.value = err.localizedMessage ?: "Could not open chat"
+            }
+        }
+    }
+
+    fun sendChatMessage(text: String, replyToText: String = "") {
+        val conv = _activeConversation.value ?: return
+        val profile = userProfile.value
+        val myName = profile?.displayName?.ifBlank { "Elijah User" } ?: "Elijah User"
+        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
+        viewModelScope.launch {
+            repository.sendMessage(
+                conversation = conv,
+                text = text,
+                senderName = myName,
+                senderHandle = myHandle,
+                replyToText = replyToText
+            ).onFailure { err ->
+                _statusMessage.value = err.localizedMessage ?: "Failed to send message"
+            }
+        }
+    }
+
+    fun markActiveConversationRead() {
+        val conv = _activeConversation.value ?: return
+        viewModelScope.launch {
+            repository.markConversationRead(conv.id, activeMessages.value)
+        }
+    }
+
+    fun deleteChatMessage(messageId: String) {
+        val conv = _activeConversation.value ?: return
+        viewModelScope.launch {
+            repository.deleteMessage(conv.id, messageId)
+                .onFailure { err -> _statusMessage.value = err.localizedMessage ?: "Delete failed" }
         }
     }
 

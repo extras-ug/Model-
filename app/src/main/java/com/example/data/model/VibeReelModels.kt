@@ -182,6 +182,68 @@ data class TechProjectRecord(
     val updatedAt: Long = 0L
 )
 
+enum class NotificationType {
+    LIKE,
+    COMMENT,
+    FOLLOW,
+    MESSAGE,
+    PAYMENT,
+    DISBURSEMENT,
+    SYSTEM
+}
+
+data class AppNotification(
+    val id: String = "",
+    val userId: String = "",
+    val senderId: String = "",
+    val senderName: String = "",
+    val senderHandle: String = "",
+    val type: NotificationType = NotificationType.SYSTEM,
+    val title: String = "",
+    val body: String = "",
+    val targetId: String = "",
+    val isRead: Boolean = false,
+    val createdAt: Long = 0L
+)
+
+data class ChatConversation(
+    val id: String = "",
+    val participantUids: List<String> = emptyList(),
+    val participantNames: Map<String, String> = emptyMap(),
+    val participantHandles: Map<String, String> = emptyMap(),
+    val lastMessage: String = "",
+    val lastMessageSenderId: String = "",
+    val lastMessageAt: Long = 0L,
+    val unreadCounts: Map<String, Long> = emptyMap(),
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
+) {
+    fun otherUid(myUid: String): String =
+        participantUids.firstOrNull { it != myUid } ?: myUid
+
+    fun otherName(myUid: String): String =
+        participantNames[otherUid(myUid)].orEmpty().ifBlank { "Elijah User" }
+
+    fun otherHandle(myUid: String): String =
+        participantHandles[otherUid(myUid)].orEmpty().ifBlank { "@elijah" }
+
+    fun unreadCountFor(myUid: String): Long =
+        unreadCounts[myUid] ?: 0L
+}
+
+data class ChatMessage(
+    val id: String = "",
+    val conversationId: String = "",
+    val participantUids: List<String> = emptyList(),
+    val senderId: String = "",
+    val senderName: String = "",
+    val text: String = "",
+    val messageType: String = "TEXT",
+    val replyToText: String = "",
+    val readBy: List<String> = emptyList(),
+    val createdAt: Long = 0L
+)
+
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
     data class Success<T>(val data: T) : UiState<T>

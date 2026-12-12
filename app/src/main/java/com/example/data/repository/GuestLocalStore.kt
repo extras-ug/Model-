@@ -1,10 +1,14 @@
 package com.example.data.repository
 
 import com.example.data.model.AdCampaign
+import com.example.data.model.AppNotification
 import com.example.data.model.BankAccount
 import com.example.data.model.BankTransaction
+import com.example.data.model.ChatConversation
+import com.example.data.model.ChatMessage
 import com.example.data.model.LibraryVideoClip
 import com.example.data.model.LoanRecord
+import com.example.data.model.NotificationType
 import com.example.data.model.PersonAccount
 import com.example.data.model.Reel
 import com.example.data.model.ReelComment
@@ -60,6 +64,24 @@ class GuestLocalStore {
     private val _savedIds = MutableStateFlow<Set<String>>(emptySet())
     private val _followingIds = MutableStateFlow<Set<String>>(emptySet())
     private val _commentsByReel = MutableStateFlow<Map<String, List<ReelComment>>>(emptyMap())
+    private val _notifications = MutableStateFlow<List<AppNotification>>(
+        listOf(
+            AppNotification(
+                id = "guest_notif_welcome",
+                userId = GUEST_USER_ID,
+                senderId = VibeReelRepository.TREASURY_UID,
+                senderName = "Elijah",
+                senderHandle = "@elijah",
+                type = NotificationType.DISBURSEMENT,
+                title = "Welcome to Elijah",
+                body = "Your guest wallet is ready. Sign in with Google to chat with real users and sync across devices.",
+                isRead = false,
+                createdAt = now
+            )
+        )
+    )
+    private val _conversations = MutableStateFlow<List<ChatConversation>>(emptyList())
+    private val _messagesByConv = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
 
     // Single Treasury ($1,000,000 - $100 disbursed to Guest wallet) + Single Guest Wallet ($100.00)
     private val _wallets = MutableStateFlow(
@@ -963,6 +985,122 @@ class GuestLocalStore {
             createdAt = System.currentTimeMillis()
         )
         _transactions.update { listOf(tx) + it }
+    }
+
+    // --- Guest Notifications & Messaging ---
+
+    fun observeNotifications(): Flow<List<AppNotification>> = _notifications.asStateFlow()
+
+    fun markNotificationRead(notifId: String): Result<Unit> {
+        _notifications.update { list -> list.map { if (it.id == notifId) it.copy(isRead = true) else it } }
+        return Result.success(Unit)
+    }
+
+    fun markAllNotificationsRead(): Result<Unit> {
+        _notifications.update { list -> list.map { it.copy(isRead = true) } }
+        return Result.success(Unit)
+    }
+
+    fun deleteNotification(notifId: String): Result<Unit> {
+        _notifications.update { list -> list.filterNot { it.id == notifId } }
+        return Result.success(Unit)
+    }
+
+    fun observeConversations(): Flow<List<ChatConversation>> =
+        _conversations.asStateFlow().map { list -> list.sortedByDescending { it.lastMessageAt } }
+
+    fun observeMessages(conversationId: String): Flow<List<ChatMessage>> =
+        _messagesByConv.asStateFlow().map { map -> (map[conversationId] ?: emptyList()).sortedBy { it.createdAt } }
+
+    fun getOrCreateConversation(
+        otherUid: String,
+        otherName: String,
+        otherHandle: String,
+        myName: String,
+        myHandle: String
+    ): Result<ChatConversation> {
+        val convId = listOf(GUEST_USER_ID, otherUid).sorted().joinToString("_").take(128)
+        val existing = _conversations.value.firstOrNull { it.id == convId }
+        if (existing != null) return Result.success(existing)
+        val ts = System.currentTimeMillis()
+        val created = ChatConversation(
+            id = convId,
+            participantUids = listOf(GUEST_USER_ID, otherUid).sorted(),
+            participantNames = mapOf(GUEST_USER_ID to myName, otherUid to otherName),
+            participantHandles = mapOf(GUEST_USER_ID to myHandle, otherUid to otherHandle),
+            lastMessage = "",
+            lastMessageSenderId = GUEST_USER_ID,
+            lastMessageAt = ts,
+            unreadCounts = mapOf(GUEST_USER_ID to 0L, otherUid to 0L),
+            createdAt = ts,
+            updatedAt = ts
+        )
+        _conversations.update { listOf(created) + it }
+        return Result.success(created)
+    }
+
+    fun sendMessage(
+        conversationId: String,
+        text: String,
+        senderName: String,
+        replyToText: String = ""
+    ): Result<Unit> {
+        val clean = text.trim().take(1000)
+        if (clean.isEmpty()) return Result.failure(IllegalArgumentException("Message cannot be empty"))
+        val conv = _conversations.value.firstOrNull { it.id == conversationId }
+            ?: return Result.failure(IllegalStateException("Conversation not found"))
+        val ts = System.currentTimeMillis()
+        val msg = ChatMessage(
+            id = "msg_${UUID.randomUUID()}",
+            conversationId = conversationId,
+            participantUids = conv.participantUids,
+            senderId = GUEST_USER_ID,
+            senderName = senderName.ifBlank { "Guest Creator" },
+            text = clean,
+            messageType = "TEXT",
+            replyToText = replyToText.trim().take(200),
+            readBy = listOf(GUEST_USER_ID),
+            createdAt = ts
+        )
+        _messagesByConv.update { map ->
+            map + (conversationId to ((map[conversationId] ?: emptyList()) + msg))
+        }
+        _conversations.update { list ->
+            list.map {
+                if (it.id == conversationId) it.copy(
+                    lastMessage = clean,
+                    lastMessageSenderId = GUEST_USER_ID,
+                    lastMessageAt = ts,
+                    updatedAt = ts
+                ) else it
+            }
+        }
+        return Result.success(Unit)
+    }
+
+    fun markConversationRead(conversationId: String): Result<Unit> {
+        _conversations.update { list ->
+            list.map {
+                if (it.id == conversationId) it.copy(
+                    unreadCounts = it.unreadCounts + (GUEST_USER_ID to 0L)
+                ) else it
+            }
+        }
+        _messagesByConv.update { map ->
+            val current = map[conversationId] ?: return@update map
+            map + (conversationId to current.map { m ->
+                if (!m.readBy.contains(GUEST_USER_ID)) m.copy(readBy = (m.readBy + GUEST_USER_ID).distinct()) else m
+            })
+        }
+        return Result.success(Unit)
+    }
+
+    fun deleteMessage(conversationId: String, messageId: String): Result<Unit> {
+        _messagesByConv.update { map ->
+            val current = map[conversationId] ?: return@update map
+            map + (conversationId to current.filterNot { it.id == messageId })
+        }
+        return Result.success(Unit)
     }
 
     private fun roundCents(value: Double): Double = (value * 100.0).roundToLong() / 100.0

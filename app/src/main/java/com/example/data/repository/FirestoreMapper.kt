@@ -1,10 +1,14 @@
 package com.example.data.repository
 
 import com.example.data.model.AdCampaign
+import com.example.data.model.AppNotification
 import com.example.data.model.BankAccount
 import com.example.data.model.BankTransaction
+import com.example.data.model.ChatConversation
+import com.example.data.model.ChatMessage
 import com.example.data.model.LibraryVideoClip
 import com.example.data.model.LoanRecord
+import com.example.data.model.NotificationType
 import com.example.data.model.PersonAccount
 import com.example.data.model.Reel
 import com.example.data.model.ReelComment
@@ -404,6 +408,79 @@ internal object FirestoreMapper {
             premiereLuts = luts,
             auditionEqPresets = eqs,
             defaultArchitectureRooms = rooms
+        )
+    }
+
+    fun toAppNotification(doc: DocumentSnapshot): AppNotification? {
+        if (!doc.exists()) return null
+        val typeName = doc.getString("type") ?: NotificationType.SYSTEM.name
+        val type = runCatching { NotificationType.valueOf(typeName) }.getOrDefault(NotificationType.SYSTEM)
+        return AppNotification(
+            id = doc.id,
+            userId = doc.getString("userId") ?: "",
+            senderId = doc.getString("senderId") ?: "",
+            senderName = doc.getString("senderName") ?: "Elijah",
+            senderHandle = doc.getString("senderHandle") ?: "@elijah",
+            type = type,
+            title = doc.getString("title") ?: "Notification",
+            body = doc.getString("body") ?: "",
+            targetId = doc.getString("targetId") ?: "",
+            isRead = doc.getBoolean("isRead") ?: false,
+            createdAt = doc.millis("createdAt")
+        )
+    }
+
+    fun toChatConversation(doc: DocumentSnapshot): ChatConversation? {
+        if (!doc.exists()) return null
+        val participants = (doc.get("participantUids") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+        if (participants.isEmpty()) return null
+        val namesRaw = doc.get("participantNames") as? Map<*, *>
+        val names = namesRaw?.entries?.mapNotNull { (k, v) ->
+            val ks = k as? String ?: return@mapNotNull null
+            val vs = v as? String ?: return@mapNotNull null
+            ks to vs
+        }?.toMap() ?: emptyMap()
+        val handlesRaw = doc.get("participantHandles") as? Map<*, *>
+        val handles = handlesRaw?.entries?.mapNotNull { (k, v) ->
+            val ks = k as? String ?: return@mapNotNull null
+            val vs = v as? String ?: return@mapNotNull null
+            ks to vs
+        }?.toMap() ?: emptyMap()
+        val unreadRaw = doc.get("unreadCounts") as? Map<*, *>
+        val unread = unreadRaw?.entries?.mapNotNull { (k, v) ->
+            val ks = k as? String ?: return@mapNotNull null
+            val vl = (v as? Number)?.toLong() ?: return@mapNotNull null
+            ks to vl
+        }?.toMap() ?: emptyMap()
+        return ChatConversation(
+            id = doc.id,
+            participantUids = participants,
+            participantNames = names,
+            participantHandles = handles,
+            lastMessage = doc.getString("lastMessage") ?: "",
+            lastMessageSenderId = doc.getString("lastMessageSenderId") ?: "",
+            lastMessageAt = doc.millis("lastMessageAt"),
+            unreadCounts = unread,
+            createdAt = doc.millis("createdAt"),
+            updatedAt = doc.millis("updatedAt")
+        )
+    }
+
+    fun toChatMessage(doc: DocumentSnapshot): ChatMessage? {
+        if (!doc.exists()) return null
+        val participants = (doc.get("participantUids") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+        val readBy = (doc.get("readBy") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+        return ChatMessage(
+            id = doc.id,
+            conversationId = doc.getString("conversationId") ?: "",
+            participantUids = participants,
+            senderId = doc.getString("senderId") ?: "",
+            senderName = doc.getString("senderName") ?: "Elijah User",
+            text = doc.getString("text") ?: "",
+            messageType = doc.getString("messageType") ?: "TEXT",
+            replyToText = doc.getString("replyToText") ?: "",
+            readBy = readBy,
+            createdAt = doc.millis("createdAt")
         )
     }
 }

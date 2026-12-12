@@ -216,44 +216,42 @@ fun CreativeStudioScreen(
             .background(ObsidianBlack)
             .statusBarsPadding()
     ) {
-        // Header Bar
+        // Header Bar (compact-phone friendly for Redmi 15c)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("studio_back_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        tint = Color.White
-                    )
-                }
-                Column {
-                    Text(
-                        text = "Elijah Studio & CAD",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = if (useServerMode) "Server Mode: $serverUrl" else "Imported Module Mode (Local Files)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (useServerMode) NeonCyan else SuccessMint,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("studio_back_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    tint = Color.White
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Studio & CAD",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (useServerMode) "Server mode" else "Local files",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (useServerMode) NeonCyan else SuccessMint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             Surface(
@@ -271,7 +269,7 @@ fun CreativeStudioScreen(
                     .testTag("studio_engine_mode_button")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -282,9 +280,11 @@ fun CreativeStudioScreen(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = if (useServerMode) "Server" else "Files",
+                        text = if (useServerMode) "Server" else "Local",
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color.White
+                        color = Color.White,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -327,7 +327,9 @@ fun CreativeStudioScreen(
                             text = tool.shortBadge,
                             style = MaterialTheme.typography.labelLarge,
                             color = if (isSelected) Color.White else MistGray,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }

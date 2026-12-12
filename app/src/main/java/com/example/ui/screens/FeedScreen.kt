@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -154,7 +155,9 @@ fun FeedScreen(
     onRecordAdImpression: (String) -> Unit = {},
     onRecordAdClick: (String) -> Unit = {},
     onOpenAdReel: (Reel) -> Unit = {},
-    onOpenAdsManager: () -> Unit = {}
+    onOpenAdsManager: () -> Unit = {},
+    unreadInboxCount: Int = 0,
+    onOpenInbox: () -> Unit = {}
 ) {
     Box(
         modifier = Modifier
@@ -229,15 +232,27 @@ fun FeedScreen(
                         }
                     }
 
-                    val startIndex = remember(initialReelId, feedSlots) {
-                        if (initialReelId == null) 0
-                        else feedSlots.indexOfFirst { slot ->
-                            slot is FeedSlot.ReelEntry && slot.reel.id == initialReelId
-                        }.coerceAtLeast(0)
+                    val totalSlots = feedSlots.size
+                    val isInfinite = !isOverlayViewer && totalSlots > 1
+                    val virtualCount = if (isInfinite) Int.MAX_VALUE else totalSlots
+                    val startIndex = remember(initialReelId, totalSlots, isInfinite) {
+                        val targetOffset = if (initialReelId == null) {
+                            0
+                        } else {
+                            feedSlots.indexOfFirst { slot ->
+                                slot is FeedSlot.ReelEntry && slot.reel.id == initialReelId
+                            }.coerceAtLeast(0)
+                        }
+                        if (isInfinite) {
+                            val mid = Int.MAX_VALUE / 2
+                            mid - (mid % totalSlots) + targetOffset
+                        } else {
+                            targetOffset
+                        }
                     }
                     val pagerState = rememberPagerState(
                         initialPage = startIndex,
-                        pageCount = { feedSlots.size }
+                        pageCount = { virtualCount }
                     )
 
                     VerticalPager(
@@ -248,7 +263,8 @@ fun FeedScreen(
                         beyondViewportPageCount = 1
                     ) { page ->
                         val isCurrentPage = pagerState.settledPage == page
-                        when (val slot = feedSlots[page]) {
+                        val slot = feedSlots[page % totalSlots]
+                        when (slot) {
                             is FeedSlot.ReelEntry -> {
                                 val reel = slot.reel
                                 ReelPageItem(
@@ -359,19 +375,59 @@ fun FeedScreen(
                 }
             }
 
-            IconButton(
-                onClick = onOpenDiscover,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(ObsidianBlack.copy(alpha = 0.35f))
-                    .testTag("feed_search_button")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = stringResource(R.string.tab_discover),
-                    tint = Color.White
-                )
+                if (!isOverlayViewer) {
+                    Box {
+                        IconButton(
+                            onClick = onOpenInbox,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(ObsidianBlack.copy(alpha = 0.35f))
+                                .testTag("feed_inbox_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Notifications,
+                                contentDescription = "Chats and Notifications",
+                                tint = Color.White
+                            )
+                        }
+                        if (unreadInboxCount > 0) {
+                            Surface(
+                                shape = CircleShape,
+                                color = PulseCoral,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 4.dp, end = 4.dp)
+                            ) {
+                                Text(
+                                    text = if (unreadInboxCount > 99) "99+" else unreadInboxCount.toString(),
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                IconButton(
+                    onClick = onOpenDiscover,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(ObsidianBlack.copy(alpha = 0.35f))
+                        .testTag("feed_search_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = stringResource(R.string.tab_discover),
+                        tint = Color.White
+                    )
+                }
             }
         }
     }

@@ -73,9 +73,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.data.model.LibraryVideoClip
 import com.example.data.model.VibeReelCatalog
@@ -145,14 +150,17 @@ fun PremiereWorkspaceCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Premiere Timeline Pro",
+                    text = "Premiere Timeline",
                     style = MaterialTheme.typography.titleMedium,
                     color = ElectricViolet,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 OutlinedButton(
                     onClick = {
@@ -163,7 +171,7 @@ fun PremiereWorkspaceCard(
                 ) {
                     Icon(Icons.Rounded.VideoLibrary, contentDescription = null, modifier = Modifier.size(16.dp), tint = NeonCyan)
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Pick Video", color = Color.White)
+                    Text("Pick", color = Color.White, maxLines = 1, softWrap = false)
                 }
             }
 
@@ -310,19 +318,17 @@ fun PremiereWorkspaceCard(
                     if (isExporting) {
                         CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Rendering MP4...")
+                        Text("Saving…", maxLines = 1, softWrap = false)
                     } else {
                         Icon(Icons.Rounded.Movie, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Export .MP4")
+                        Text("Export", maxLines = 1, softWrap = false)
                     }
                 }
                 OutlinedButton(
                     onClick = {
                         val targetUri = if (!latestMp4Path.isNullOrBlank() && File(latestMp4Path).exists()) {
                             Uri.fromFile(File(latestMp4Path))
-                        } else if (selectedSourceUrl.startsWith("content://") || selectedSourceUrl.startsWith("file://")) {
-                            Uri.parse(selectedSourceUrl)
                         } else {
                             Uri.parse(selectedSourceUrl)
                         }
@@ -332,7 +338,7 @@ fun PremiereWorkspaceCard(
                 ) {
                     Icon(Icons.Rounded.VideoCall, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (latestMp4Path != null) "Post Cut" else "Post Reel", color = Color.White)
+                    Text("Post", color = Color.White, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -611,7 +617,7 @@ fun AuditionWorkspaceCard(
             ) {
                 Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color.Black)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Render Real .WAV Master", color = Color.Black, fontWeight = FontWeight.Bold)
+                Text("Render .WAV Master", color = Color.Black, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
         }
     }
@@ -660,6 +666,8 @@ fun ArchitectureWorkspaceCard(
         StudioEngine.computeArchitectureEstimate(rooms, ceilingHeight, costPerSqM)
     }
 
+    val textMeasurer = rememberTextMeasurer()
+
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = ObsidianSurface,
@@ -668,27 +676,37 @@ fun ArchitectureWorkspaceCard(
             .border(1.dp, ObsidianOutline, RoundedCornerShape(20.dp))
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Architecture CAD & BIM",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = NeonCyan,
-                    fontWeight = FontWeight.Bold
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "CAD & Floor Plan",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = NeonCyan,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${rooms.size} spaces • ${"%.1f".format(estimate.totalAreaSqM)} m²",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MistGray,
+                        maxLines = 1
+                    )
+                }
                 OutlinedButton(
                     onClick = { showAddRoomDialog = true },
                     modifier = Modifier.testTag("arch_add_room_button")
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = NeonCyan)
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Room", color = Color.White)
+                    Text("Add Room", color = Color.White, maxLines = 1, softWrap = false)
                 }
             }
 
@@ -698,111 +716,197 @@ fun ArchitectureWorkspaceCard(
                     projectName = it
                     persistDraft()
                 },
-                label = { Text("Blueprint Project Name") },
+                label = { Text("Project Name") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Live 2D Blueprint CAD Canvas
-            Box(
+            // Responsive Auto-Scaled 2D Blueprint CAD Canvas with Room Labels
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color(0xFF07101E),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(170.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF0B1020))
                     .border(1.dp, Color(0xFF1E3A5F), RoundedCornerShape(14.dp))
-                    .padding(10.dp)
             ) {
-                Canvas(modifier = Modifier.fillMaxWidth().height(150.dp)) {
-                    val step = 24f
-                    var x = 0f
-                    while (x <= size.width) {
-                        drawLine(Color(0xFF172542), Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
-                        x += step
-                    }
-                    var y = 0f
-                    while (y <= size.height) {
-                        drawLine(Color(0xFF172542), Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
-                        y += step
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "2D BLUEPRINT (AUTO-FIT)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NeonCyan,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            BlueprintLegendDot(WarningAmber, "Door")
+                            BlueprintLegendDot(NeonCyan, "Window")
+                        }
                     }
 
-                    var curX = 8f
-                    var curY = 8f
-                    var rowH = 0f
-                    val pxPerMeter = 18f
-                    for (room in rooms) {
-                        val rw = (room.widthMeters * pxPerMeter).coerceIn(48f, size.width * 0.48f)
-                        val rh = (room.lengthMeters * pxPerMeter).coerceIn(42f, 92f)
-                        if (curX + rw > size.width - 8f) {
-                            curX = 8f
-                            curY += rowH + 10f
-                            rowH = 0f
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(210.dp)
+                    ) {
+                        // Subtle blueprint grid
+                        val gridStep = 28f
+                        var gx = 0f
+                        while (gx <= size.width) {
+                            drawLine(Color(0xFF12233E), Offset(gx, 0f), Offset(gx, size.height), strokeWidth = 1f)
+                            gx += gridStep
                         }
-                        if (curY + rh <= size.height) {
+                        var gy = 0f
+                        while (gy <= size.height) {
+                            drawLine(Color(0xFF12233E), Offset(0f, gy), Offset(size.width, gy), strokeWidth = 1f)
+                            gy += gridStep
+                        }
+
+                        if (rooms.isEmpty()) return@Canvas
+
+                        // Pack rooms in balanced 2-column grid for narrow phone readability
+                        val cols = if (rooms.size == 1) 1 else 2
+                        val rows = (rooms.size + cols - 1) / cols
+                        val pad = 10f
+                        val cellW = (size.width - pad * (cols + 1)) / cols
+                        val cellH = (size.height - pad * (rows + 1)) / rows
+                        val maxRoomW = rooms.maxOf { it.widthMeters }.coerceAtLeast(1f)
+                        val maxRoomL = rooms.maxOf { it.lengthMeters }.coerceAtLeast(1f)
+
+                        rooms.forEachIndexed { idx, room ->
+                            val col = idx % cols
+                            val row = idx / cols
+                            val boxLeft = pad + col * (cellW + pad)
+                            val boxTop = pad + row * (cellH + pad)
+
+                            val rw = (cellW * (0.68f + 0.30f * (room.widthMeters / maxRoomW))).coerceIn(cellW * 0.62f, cellW)
+                            val rh = (cellH * (0.68f + 0.30f * (room.lengthMeters / maxRoomL))).coerceIn(cellH * 0.62f, cellH)
+                            val left = boxLeft + (cellW - rw) / 2f
+                            val top = boxTop + (cellH - rh) / 2f
                             val accent = parseHexColor(room.accentHex)
+
                             drawRect(
-                                color = accent.copy(alpha = 0.22f),
-                                topLeft = Offset(curX, curY),
+                                color = accent.copy(alpha = 0.20f),
+                                topLeft = Offset(left, top),
                                 size = Size(rw, rh)
                             )
                             drawRect(
                                 color = accent,
-                                topLeft = Offset(curX, curY),
+                                topLeft = Offset(left, top),
                                 size = Size(rw, rh),
                                 style = Stroke(width = 2.5f)
                             )
-                            // Draw door ticks on bottom wall
-                            for (d in 0 until room.doors.coerceAtMost(3)) {
-                                val dx = curX + 10f + d * 14f
-                                drawLine(WarningAmber, Offset(dx, curY + rh - 2f), Offset(dx + 8f, curY + rh - 2f), strokeWidth = 3f)
+
+                            // Door markers along bottom wall
+                            val doorCount = room.doors.coerceAtMost(3)
+                            for (d in 0 until doorCount) {
+                                val dx = left + 10f + d * 18f
+                                if (dx + 12f < left + rw) {
+                                    drawLine(WarningAmber, Offset(dx, top + rh), Offset(dx + 12f, top + rh), strokeWidth = 5f)
+                                }
                             }
-                            // Draw window ticks on top wall
-                            for (wIdx in 0 until room.windows.coerceAtMost(4)) {
-                                val wx = curX + 10f + wIdx * 12f
-                                drawLine(NeonCyan, Offset(wx, curY + 2f), Offset(wx + 8f, curY + 2f), strokeWidth = 3f)
+                            // Window markers along top wall
+                            val winCount = room.windows.coerceAtMost(4)
+                            for (wi in 0 until winCount) {
+                                val wx = left + 10f + wi * 16f
+                                if (wx + 10f < left + rw) {
+                                    drawLine(NeonCyan, Offset(wx, top), Offset(wx + 10f, top), strokeWidth = 5f)
+                                }
+                            }
+
+                            // Room title & dimensions inside blueprint rectangle
+                            val nameLayout = textMeasurer.measure(
+                                text = room.name.take(12),
+                                style = TextStyle(
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                            val dimLayout = textMeasurer.measure(
+                                text = "${room.widthMeters}×${room.lengthMeters}m",
+                                style = TextStyle(
+                                    color = accent,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            )
+                            val textX = (left + (rw - nameLayout.size.width) / 2f).coerceAtLeast(left + 4f)
+                            val textY = (top + (rh - (nameLayout.size.height + dimLayout.size.height)) / 2f).coerceAtLeast(top + 4f)
+                            if (rw > 48f && rh > 30f) {
+                                drawText(nameLayout, topLeft = Offset(textX, textY))
+                                drawText(
+                                    dimLayout,
+                                    topLeft = Offset(
+                                        (left + (rw - dimLayout.size.width) / 2f).coerceAtLeast(left + 4f),
+                                        textY + nameLayout.size.height + 1f
+                                    )
+                                )
                             }
                         }
-                        curX += rw + 10f
-                        if (rh > rowH) rowH = rh
                     }
                 }
             }
 
-            // Room List with Edit & Remove
-            rooms.forEach { room ->
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = ObsidianElevated,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+            // Room List with 48dp Edit & Remove touch targets
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                rooms.forEach { room ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ObsidianElevated,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(0.5.dp, parseHexColor(room.accentHex).copy(alpha = 0.4f), RoundedCornerShape(12.dp))
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(room.name, style = MaterialTheme.typography.titleSmall, color = Color.White)
-                            Text(
-                                text = "${room.widthMeters}m × ${room.lengthMeters}m • ${"%.1f".format(room.areaSqMeters)} m² • ${room.doors}D / ${room.windows}W",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = parseHexColor(room.accentHex)
-                            )
-                        }
-                        IconButton(
-                            onClick = { editingRoom = room },
-                            modifier = Modifier.size(40.dp)
+                        Row(
+                            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.Edit, contentDescription = "Edit room", tint = NeonCyan, modifier = Modifier.size(18.dp))
-                        }
-                        if (rooms.size > 1) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(parseHexColor(room.accentHex))
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = room.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${room.widthMeters}m × ${room.lengthMeters}m • ${"%.1f".format(room.areaSqMeters)} m² • ${room.doors}D/${room.windows}W",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MistGray,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             IconButton(
-                                onClick = {
-                                    rooms.remove(room)
-                                    persistDraft()
-                                },
-                                modifier = Modifier.size(40.dp)
+                                onClick = { editingRoom = room },
+                                modifier = Modifier.size(48.dp)
                             ) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove room", tint = MistGray)
+                                Icon(Icons.Rounded.Edit, contentDescription = "Edit room", tint = NeonCyan, modifier = Modifier.size(18.dp))
+                            }
+                            if (rooms.size > 1) {
+                                IconButton(
+                                    onClick = {
+                                        rooms.remove(room)
+                                        persistDraft()
+                                    },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove room", tint = MistGray, modifier = Modifier.size(18.dp))
+                                }
                             }
                         }
                     }
@@ -813,12 +917,12 @@ fun ArchitectureWorkspaceCard(
                 ceilingHeight = it
                 persistDraft()
             }
-            SliderControl("Build Rate ($ / m²)", costPerSqM, 450f..3500f) {
+            SliderControl("Build Rate ($/m²)", costPerSqM, 450f..3500f) {
                 costPerSqM = it
                 persistDraft()
             }
 
-            // BIM Material & Cost Takeoff Card
+            // Responsive 2x2 BIM Takeoff Grid
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = ObsidianElevated,
@@ -828,45 +932,69 @@ fun ArchitectureWorkspaceCard(
             ) {
                 Column(
                     modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "BIM Area, Openings & Cost Takeoff",
+                        text = "BIM Material & Cost Takeoff",
                         style = MaterialTheme.typography.labelLarge,
                         color = NeonCyan,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        text = "Floor: ${"%.1f".format(estimate.totalAreaSqM)} m² (${"%.0f".format(estimate.totalAreaSqFt)} sq ft) • Est Cost: $${"%,.0f".format(estimate.estimatedBuildCostUsd)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Wall: ${"%.1f".format(estimate.wallAreaSqM)} m² • ${estimate.totalDoors} Doors, ${estimate.totalWindows} Windows • ${estimate.estimatedPaintLiters}L Paint • ${estimate.estimatedFlooringBoxes} Flooring boxes",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MistGray
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        BimMetricTile(
+                            label = "Floor Area",
+                            value = "${"%.1f".format(estimate.totalAreaSqM)} m²",
+                            sub = "${"%.0f".format(estimate.totalAreaSqFt)} sq ft",
+                            accent = Color.White,
+                            modifier = Modifier.weight(1f)
+                        )
+                        BimMetricTile(
+                            label = "Est. Cost",
+                            value = "$${"%,.0f".format(estimate.estimatedBuildCostUsd)}",
+                            sub = "${"%.1f".format(ceilingHeight)}m ceiling",
+                            accent = SuccessMint,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        BimMetricTile(
+                            label = "Wall & Paint",
+                            value = "${"%.0f".format(estimate.wallAreaSqM)} m²",
+                            sub = "${estimate.estimatedPaintLiters}L paint",
+                            accent = NeonCyan,
+                            modifier = Modifier.weight(1f)
+                        )
+                        BimMetricTile(
+                            label = "Openings",
+                            value = "${estimate.totalDoors}D / ${estimate.totalWindows}W",
+                            sub = "${estimate.estimatedFlooringBoxes} floor boxes",
+                            accent = WarningAmber,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
                     onClick = { onExportCadSvg(projectName, rooms.toList(), ceilingHeight, costPerSqM) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
                 ) {
-                    Text("CAD .SVG", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("CAD .SVG", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 }
                 Button(
                     onClick = { onExportBlueprintPdf(projectName, rooms.toList(), ceilingHeight, costPerSqM) },
                     colors = ButtonDefaults.buttonColors(containerColor = NeonCyan),
                     modifier = Modifier
-                        .weight(1.4f)
+                        .weight(1.25f)
+                        .height(48.dp)
                         .testTag("export_architecture_button")
                 ) {
-                    Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = Color.Black)
+                    Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("2-Page CAD .PDF", color = Color.Black, fontWeight = FontWeight.Bold)
+                    Text("CAD .PDF", color = Color.Black, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -989,5 +1117,45 @@ fun ArchitectureWorkspaceCard(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun BlueprintLegendDot(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(
+            modifier = Modifier
+                .size(width = 10.dp, height = 4.dp)
+                .background(color, RoundedCornerShape(2.dp))
+        )
+        Text(text = label, style = MaterialTheme.typography.labelSmall, color = MistGray)
+    }
+}
+
+@Composable
+private fun BimMetricTile(
+    label: String,
+    value: String,
+    sub: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = ObsidianBlack,
+        modifier = modifier.border(0.5.dp, ObsidianOutline, RoundedCornerShape(10.dp))
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Text(text = label, style = MaterialTheme.typography.labelSmall, color = MistGray, maxLines = 1)
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall,
+                color = accent,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(text = sub, style = MaterialTheme.typography.labelSmall, color = MistGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }

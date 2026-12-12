@@ -29,13 +29,8 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.VideoLibrary
-import androidx.compose.material.icons.rounded.AccountBalance
-import androidx.compose.material.icons.rounded.Architecture
-import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.RequestQuote
-import androidx.compose.material.icons.rounded.Savings
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,21 +65,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.Reel
-import com.example.data.model.ServiceSection
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
-import com.example.studio.StudioToolId
 import com.example.ui.components.formatCompactCount
-import com.example.ui.theme.ElectricViolet
 import com.example.ui.theme.MistGray
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.ObsidianBlack
-import com.example.ui.theme.ObsidianElevated
-import com.example.ui.theme.ObsidianOutline
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.PulseCoral
-import com.example.ui.theme.SuccessMint
-import com.example.ui.theme.WarningAmber
 
 @Composable
 fun ProfileScreen(
@@ -94,12 +82,10 @@ fun ProfileScreen(
     likedReelIds: Set<String>,
     savedReelIds: Set<String>,
     followingCount: Int,
-    bankBalance: Double,
+    unreadAlertsCount: Int = 0,
     onUpdateProfile: (displayName: String, handle: String, bio: String) -> Unit,
     onDeleteReel: (String) -> Unit,
     onSelectReel: (Reel) -> Unit,
-    onOpenServiceSection: (ServiceSection) -> Unit,
-    onOpenStudio: (StudioToolId) -> Unit,
     onOpenActivity: () -> Unit,
     onSignOut: () -> Unit = {},
     isGuestMode: Boolean = false,
@@ -150,17 +136,36 @@ fun ProfileScreen(
                 fontWeight = FontWeight.Bold
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onOpenActivity,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("profile_activity_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.History,
-                        contentDescription = stringResource(R.string.tab_inbox),
-                        tint = NeonCyan
-                    )
+                Box {
+                    IconButton(
+                        onClick = onOpenActivity,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("profile_activity_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Notifications,
+                            contentDescription = stringResource(R.string.tab_inbox),
+                            tint = NeonCyan
+                        )
+                    }
+                    if (unreadAlertsCount > 0) {
+                        Surface(
+                            shape = CircleShape,
+                            color = PulseCoral,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 6.dp, end = 6.dp)
+                        ) {
+                            Text(
+                                text = if (unreadAlertsCount > 99) "99+" else unreadAlertsCount.toString(),
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
                 }
                 IconButton(
                     onClick = { showEditDialog = true },
@@ -300,73 +305,6 @@ fun ProfileScreen(
                         ) {
                             Text("Sign In", fontWeight = FontWeight.Bold)
                         }
-                    }
-                }
-            }
-
-            // Wallet & Creator Services Quick Access
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = ObsidianSurface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, ObsidianOutline, RoundedCornerShape(16.dp))
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Elijah Bank Wallet",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MistGray
-                        )
-                        Text(
-                            text = "$${"%,.2f".format(bankBalance)}",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = SuccessMint,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        ProfileServicePill(
-                            label = "Bank",
-                            icon = Icons.Rounded.AccountBalance,
-                            tint = NeonCyan,
-                            onClick = { onOpenServiceSection(ServiceSection.BANKING) }
-                        )
-                        ProfileServicePill(
-                            label = "Save",
-                            icon = Icons.Rounded.Savings,
-                            tint = SuccessMint,
-                            onClick = { onOpenServiceSection(ServiceSection.SAVINGS) }
-                        )
-                        ProfileServicePill(
-                            label = "Loans",
-                            icon = Icons.Rounded.RequestQuote,
-                            tint = WarningAmber,
-                            onClick = { onOpenServiceSection(ServiceSection.LOANS) }
-                        )
-                        ProfileServicePill(
-                            label = "Ads",
-                            icon = Icons.Rounded.Campaign,
-                            tint = PulseCoral,
-                            onClick = { onOpenServiceSection(ServiceSection.ADS) }
-                        )
-                        ProfileServicePill(
-                            label = "Studio",
-                            icon = Icons.Rounded.Architecture,
-                            tint = ElectricViolet,
-                            onClick = { onOpenStudio(StudioToolId.PDF) }
-                        )
                     }
                 }
             }
@@ -532,25 +470,3 @@ fun ProfileScreen(
         )
     }
 }
-
-@Composable
-private fun ProfileServicePill(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    tint: Color,
-    onClick: () -> Unit
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(ObsidianElevated)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-    ) {
-        Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.height(3.dp))
-        Text(text = label, style = MaterialTheme.typography.labelSmall, color = Color.White)
-    }
-}
-

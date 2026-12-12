@@ -5,10 +5,14 @@ import android.net.Uri
 import android.util.Log
 import com.example.R
 import com.example.data.model.AdCampaign
+import com.example.data.model.AppNotification
 import com.example.data.model.BankAccount
 import com.example.data.model.BankTransaction
+import com.example.data.model.ChatConversation
+import com.example.data.model.ChatMessage
 import com.example.data.model.LibraryVideoClip
 import com.example.data.model.LoanRecord
+import com.example.data.model.NotificationType
 import com.example.data.model.PersonAccount
 import com.example.data.model.Reel
 import com.example.data.model.ReelComment
@@ -78,6 +82,9 @@ class VibeReelRepository(
     private fun archRef() = userDoc().collection("architecture_projects").document(DEFAULT_ARCH_PROJECT_ID)
     private fun moleculesCol() = userDoc().collection("molecules")
     private fun techProjectsCol() = userDoc().collection("tech_projects")
+    private fun notificationsCol(targetUid: String = requireUid()) =
+        firestoreDb().collection("users").document(targetUid).collection("notifications")
+    private fun conversationsCol() = firestoreDb().collection("conversations")
 
     // Database-backed catalogs
     private fun soundsCol() = firestoreDb().collection("app_sounds")
@@ -947,6 +954,15 @@ class VibeReelRepository(
                     }
                 }
             }.await()
+            if (!currentlyLiked && reel.userId.isNotBlank() && reel.userId != uid) {
+                pushNotificationBestEffort(
+                    recipientUid = reel.userId,
+                    type = NotificationType.LIKE,
+                    title = "New like on your reel",
+                    body = "Someone liked \"${reel.caption.take(60)}\"",
+                    targetId = reel.id
+                )
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1075,6 +1091,17 @@ class VibeReelRepository(
                     )
                 )
             }.await()
+            if (reel.userId.isNotBlank() && reel.userId != uid) {
+                pushNotificationBestEffort(
+                    recipientUid = reel.userId,
+                    type = NotificationType.COMMENT,
+                    title = "$handle commented",
+                    body = cleanText.take(120),
+                    targetId = reel.id,
+                    senderName = profile?.displayName ?: handle,
+                    senderHandle = handle
+                )
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1354,6 +1381,15 @@ class VibeReelRepository(
                 note = note.ifBlank { "Transfer to ID $cleanAccountId" }
             ).getOrThrow()
 
+            if (recipient.ownerUid.isNotBlank() && recipient.ownerUid != uid && !recipient.isTreasury) {
+                pushNotificationBestEffort(
+                    recipientUid = recipient.ownerUid,
+                    type = NotificationType.PAYMENT,
+                    title = "Money received: $${"%,.2f".format(roundCents(amount))}",
+                    body = note.ifBlank { "Transfer to Elijah ID $cleanAccountId" },
+                    targetId = recipient.id
+                )
+            }
             Result.success(recipient.copy(balance = roundCents(recipient.balance + roundCents(amount))))
         } catch (e: CancellationException) {
             throw e
@@ -2214,6 +2250,340 @@ class VibeReelRepository(
                 Result.failure(e)
             }
         }
+
+    // --- Real-Time Notifications ---
+
+    fun observeNotifications(): Flow<List<AppNotification>> =
+        guestStore?.observeNotifications() ?: notificationsCol()
+            .snapshots()
+            .map { snap ->
+                snap.documents
+                    .mapNotNull { FirestoreMapper.toAppNotification(it) }
+                    .sortedByDescending { it.createdAt }
+            }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                Log.w(TAG, "Error observing notifications", error)
+                emit(emptyList())
+            }
+
+    suspend fun markNotificationRead(notifId: String): Result<Unit> {
+        guestStore?.let { return it.markNotificationRead(notifId) }
+        return try {
+            requireUid()
+            require(isValidDocId(notifId)) { "Invalid notification ID" }
+            notificationsCol().document(notifId).update("isRead", true).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markAllNotificationsRead(current: List<AppNotification>): Result<Unit> {
+        guestStore?.let { return it.markAllNotificationsRead() }
+        return try {
+            requireUid()
+            val unread = current.filter { !it.isRead }
+            if (unread.isEmpty()) return Result.success(Unit)
+            val batch = firestoreDb().batch()
+            unread.take(400).forEach { n ->
+                if (isValidDocId(n.id)) {
+                    batch.update(notificationsCol().document(n.id), "isRead", true)
+                }
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteNotification(notifId: String): Result<Unit> {
+        guestStore?.let { return it.deleteNotification(notifId) }
+        return try {
+            requireUid()
+            require(isValidDocId(notifId)) { "Invalid notification ID" }
+            notificationsCol().document(notifId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun pushNotificationBestEffort(
+        recipientUid: String,
+        type: NotificationType,
+        title: String,
+        body: String,
+        targetId: String = "",
+        senderName: String? = null,
+        senderHandle: String? = null
+    ) {
+        if (recipientUid.isBlank() || !isValidDocId(recipientUid) || recipientUid == TREASURY_UID) return
+        try {
+            val uid = requireUid()
+            val profileSnap = userDoc().get().await()
+            val sName = senderName?.ifBlank { null }
+                ?: profileSnap.getString("displayName")?.ifBlank { null }
+                ?: "Elijah User"
+            val sHandle = senderHandle?.ifBlank { null }
+                ?: profileSnap.getString("handle")?.ifBlank { null }
+                ?: "@elijah"
+            val docId = "notif_${UUID.randomUUID()}"
+            val payload = mapOf(
+                "userId" to recipientUid,
+                "senderId" to uid,
+                "senderName" to sName.take(60),
+                "senderHandle" to sHandle.take(32),
+                "type" to type.name,
+                "title" to title.take(80),
+                "body" to body.take(240),
+                "targetId" to targetId.take(128),
+                "isRead" to false,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            notificationsCol(recipientUid).document(docId).set(payload).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Best-effort notification failed", e)
+        }
+    }
+
+    // --- Real-Time WhatsApp-Style Messaging ---
+
+    fun deterministicConversationId(uidA: String, uidB: String): String =
+        listOf(uidA, uidB).sorted().joinToString("_").take(128)
+
+    fun observeConversations(): Flow<List<ChatConversation>> =
+        guestStore?.observeConversations() ?: conversationsCol()
+            .whereArrayContains("participantUids", userId)
+            .snapshots()
+            .map { snap ->
+                snap.documents
+                    .mapNotNull { FirestoreMapper.toChatConversation(it) }
+                    .sortedByDescending { it.lastMessageAt }
+            }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                Log.w(TAG, "Error observing conversations", error)
+                emit(emptyList())
+            }
+
+    fun observeMessages(conversationId: String): Flow<List<ChatMessage>> =
+        guestStore?.observeMessages(conversationId) ?: conversationsCol()
+            .document(conversationId)
+            .collection("messages")
+            .whereArrayContains("participantUids", userId)
+            .snapshots()
+            .map { snap ->
+                snap.documents
+                    .mapNotNull { FirestoreMapper.toChatMessage(it) }
+                    .sortedBy { it.createdAt }
+            }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                Log.w(TAG, "Error observing messages for $conversationId", error)
+                emit(emptyList())
+            }
+
+    suspend fun getOrCreateConversation(
+        otherUid: String,
+        otherName: String,
+        otherHandle: String,
+        myName: String,
+        myHandle: String
+    ): Result<ChatConversation> {
+        guestStore?.let {
+            return it.getOrCreateConversation(otherUid, otherName, otherHandle, myName, myHandle)
+        }
+        return try {
+            val uid = requireUid()
+            require(otherUid.isNotBlank() && otherUid != uid && isValidDocId(otherUid)) {
+                "Select a valid user to chat with"
+            }
+            val convId = deterministicConversationId(uid, otherUid)
+            val convRef = conversationsCol().document(convId)
+            val existing = convRef.get().await()
+            if (existing.exists()) {
+                val parsed = FirestoreMapper.toChatConversation(existing)
+                if (parsed != null) return Result.success(parsed)
+            }
+            val participants = listOf(uid, otherUid).sorted()
+            val cleanMyName = myName.ifBlank { "Elijah User" }.take(60)
+            val cleanOtherName = otherName.ifBlank { "Elijah User" }.take(60)
+            val cleanMyHandle = myHandle.ifBlank { "@elijah" }.take(32)
+            val cleanOtherHandle = otherHandle.ifBlank { "@elijah" }.take(32)
+            val names = mapOf(uid to cleanMyName, otherUid to cleanOtherName)
+            val handles = mapOf(uid to cleanMyHandle, otherUid to cleanOtherHandle)
+            val unread = mapOf(uid to 0L, otherUid to 0L)
+            val payload = mapOf(
+                "participantUids" to participants,
+                "participantNames" to names,
+                "participantHandles" to handles,
+                "lastMessage" to "",
+                "lastMessageSenderId" to uid,
+                "lastMessageAt" to FieldValue.serverTimestamp(),
+                "unreadCounts" to unread,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            convRef.set(payload).await()
+            val now = System.currentTimeMillis()
+            Result.success(
+                ChatConversation(
+                    id = convId,
+                    participantUids = participants,
+                    participantNames = names,
+                    participantHandles = handles,
+                    lastMessage = "",
+                    lastMessageSenderId = uid,
+                    lastMessageAt = now,
+                    unreadCounts = unread,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendMessage(
+        conversation: ChatConversation,
+        text: String,
+        senderName: String,
+        senderHandle: String,
+        replyToText: String = ""
+    ): Result<Unit> {
+        guestStore?.let { return it.sendMessage(conversation.id, text, senderName, replyToText) }
+        return try {
+            val uid = requireUid()
+            val cleanText = text.trim().take(1000)
+            require(cleanText.isNotEmpty()) { "Message cannot be empty" }
+            require(isValidDocId(conversation.id)) { "Invalid conversation ID" }
+            val otherUid = conversation.otherUid(uid)
+            val msgId = "msg_${UUID.randomUUID()}"
+            val convRef = conversationsCol().document(conversation.id)
+            val msgRef = convRef.collection("messages").document(msgId)
+            val cleanSenderName = senderName.ifBlank { "Elijah User" }.take(60)
+            val participants = conversation.participantUids.ifEmpty { listOf(uid, otherUid).sorted() }
+
+            firestoreDb().runTransaction { tx ->
+                val convSnap = tx.get(convRef)
+                val unreadRaw = (convSnap.get("unreadCounts") as? Map<*, *>)
+                val currentOtherUnread = (unreadRaw?.get(otherUid) as? Number)?.toLong() ?: 0L
+                val nextUnread = mapOf(
+                    uid to 0L,
+                    otherUid to (currentOtherUnread + 1L)
+                )
+                val msgPayload = mapOf(
+                    "conversationId" to conversation.id,
+                    "participantUids" to participants,
+                    "senderId" to uid,
+                    "senderName" to cleanSenderName,
+                    "text" to cleanText,
+                    "messageType" to "TEXT",
+                    "replyToText" to replyToText.trim().take(200),
+                    "readBy" to listOf(uid),
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+                tx.set(msgRef, msgPayload)
+                tx.update(
+                    convRef,
+                    mapOf(
+                        "lastMessage" to cleanText.take(400),
+                        "lastMessageSenderId" to uid,
+                        "lastMessageAt" to FieldValue.serverTimestamp(),
+                        "unreadCounts" to nextUnread,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }.await()
+
+            pushNotificationBestEffort(
+                recipientUid = otherUid,
+                type = NotificationType.MESSAGE,
+                title = cleanSenderName,
+                body = cleanText.take(120),
+                targetId = conversation.id,
+                senderName = cleanSenderName,
+                senderHandle = senderHandle
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markConversationRead(conversationId: String, unreadMessages: List<ChatMessage>): Result<Unit> {
+        guestStore?.let { return it.markConversationRead(conversationId) }
+        return try {
+            val uid = requireUid()
+            require(isValidDocId(conversationId)) { "Invalid conversation ID" }
+            val convRef = conversationsCol().document(conversationId)
+            val snap = convRef.get().await()
+            if (snap.exists()) {
+                val unreadRaw = (snap.get("unreadCounts") as? Map<*, *>) ?: emptyMap<Any, Any>()
+                val nextUnread = unreadRaw.entries.mapNotNull { (k, v) ->
+                    val ks = k as? String ?: return@mapNotNull null
+                    val vl = (v as? Number)?.toLong() ?: 0L
+                    ks to (if (ks == uid) 0L else vl)
+                }.toMap().toMutableMap()
+                nextUnread[uid] = 0L
+                convRef.update(
+                    mapOf(
+                        "unreadCounts" to nextUnread,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            val toMark = unreadMessages.filter { it.senderId != uid && !it.readBy.contains(uid) }
+            if (toMark.isNotEmpty()) {
+                val batch = firestoreDb().batch()
+                toMark.take(100).forEach { m ->
+                    if (isValidDocId(m.id)) {
+                        val updatedReadBy = (m.readBy + uid).distinct().take(2)
+                        batch.update(
+                            convRef.collection("messages").document(m.id),
+                            "readBy",
+                            updatedReadBy
+                        )
+                    }
+                }
+                batch.commit().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteMessage(conversationId: String, messageId: String): Result<Unit> {
+        guestStore?.let { return it.deleteMessage(conversationId, messageId) }
+        return try {
+            requireUid()
+            require(isValidDocId(conversationId) && isValidDocId(messageId)) { "Invalid ID" }
+            conversationsCol().document(conversationId).collection("messages").document(messageId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 
     private fun roundCents(value: Double): Double = (value * 100.0).roundToLong() / 100.0
 

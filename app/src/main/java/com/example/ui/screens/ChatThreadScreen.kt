@@ -1,0 +1,433 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Reply
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Done
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.model.ChatConversation
+import com.example.data.model.ChatMessage
+import com.example.ui.theme.MistGray
+import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.ObsidianBlack
+import com.example.ui.theme.ObsidianElevated
+import com.example.ui.theme.ObsidianOutline
+import com.example.ui.theme.ObsidianSurface
+import com.example.ui.theme.PulseCoral
+import com.example.ui.theme.SuccessMint
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun ChatThreadScreen(
+    conversation: ChatConversation,
+    messages: List<ChatMessage>,
+    currentUserId: String,
+    onBack: () -> Unit,
+    onSendMessage: (text: String, replyToText: String) -> Unit,
+    onMarkRead: () -> Unit,
+    onDeleteMessage: (String) -> Unit
+) {
+    BackHandler(onBack = onBack)
+
+    var draftText by remember { mutableStateOf("") }
+    var replyQuote by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
+
+    val otherUid = remember(conversation, currentUserId) { conversation.otherUid(currentUserId) }
+    val otherName = remember(conversation, currentUserId) { conversation.otherName(currentUserId) }
+    val otherHandle = remember(conversation, currentUserId) { conversation.otherHandle(currentUserId) }
+
+    LaunchedEffect(messages.size, conversation.id) {
+        if (messages.isNotEmpty()) {
+            listState.animateScrollToItem(messages.lastIndex)
+        }
+        onMarkRead()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBlack)
+            .statusBarsPadding()
+            .imePadding()
+    ) {
+        // WhatsApp-style Thread Top Bar
+        Surface(
+            color = ObsidianSurface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(0.5.dp, ObsidianOutline)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("chat_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = Color.White
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(SuccessMint, NeonCyan))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = otherName.firstOrNull()?.uppercaseChar()?.toString() ?: "E",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.Black,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = otherName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = otherHandle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SuccessMint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        // Messages List
+        if (messages.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(28.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = ObsidianSurface,
+                    modifier = Modifier.border(1.dp, ObsidianOutline, RoundedCornerShape(16.dp))
+                ) {
+                    Text(
+                        text = "Start a conversation with $otherName. Messages sync in real time.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MistGray,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(messages, key = { it.id }) { msg ->
+                    val isMine = msg.senderId == currentUserId
+                    val isReadByOther = msg.readBy.contains(otherUid)
+                    ChatBubbleItem(
+                        message = msg,
+                        isMine = isMine,
+                        isReadByOther = isReadByOther,
+                        onReply = { replyQuote = msg.text.take(120) },
+                        onDelete = { onDeleteMessage(msg.id) }
+                    )
+                }
+            }
+        }
+
+        // Reply quote strip
+        if (replyQuote.isNotBlank()) {
+            Surface(
+                color = ObsidianElevated,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .height(28.dp)
+                            .background(SuccessMint, RoundedCornerShape(2.dp))
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = replyQuote,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MistGray,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { replyQuote = "" },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Cancel reply",
+                            tint = MistGray,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Message Composer Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(ObsidianSurface)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = draftText,
+                onValueChange = { if (it.length <= 1000) draftText = it },
+                placeholder = { Text("Message", color = MistGray) },
+                maxLines = 4,
+                shape = RoundedCornerShape(24.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = ObsidianElevated,
+                    unfocusedContainerColor = ObsidianElevated,
+                    focusedBorderColor = SuccessMint,
+                    unfocusedBorderColor = ObsidianOutline,
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("chat_message_input")
+            )
+            Surface(
+                shape = CircleShape,
+                color = if (draftText.isNotBlank()) SuccessMint else ObsidianElevated,
+                modifier = Modifier.size(48.dp)
+            ) {
+                IconButton(
+                    onClick = {
+                        val toSend = draftText.trim()
+                        if (toSend.isNotEmpty()) {
+                            onSendMessage(toSend, replyQuote)
+                            draftText = ""
+                            replyQuote = ""
+                        }
+                    },
+                    enabled = draftText.isNotBlank(),
+                    modifier = Modifier.testTag("chat_send_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                        contentDescription = "Send",
+                        tint = if (draftText.isNotBlank()) Color.Black else MistGray,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatBubbleItem(
+    message: ChatMessage,
+    isMine: Boolean,
+    isReadByOther: Boolean,
+    onReply: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val timeText = remember(message.createdAt) {
+        SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(message.createdAt))
+    }
+
+    val bubbleShape = if (isMine) {
+        RoundedCornerShape(topStart = 18.dp, topEnd = 4.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
+    } else {
+        RoundedCornerShape(topStart = 4.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
+    }
+    val bubbleColor = if (isMine) Color(0xFF0A4D43) else ObsidianSurface
+
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = if (isMine) Alignment.CenterEnd else Alignment.CenterStart
+    ) {
+        Box {
+            Surface(
+                shape = bubbleShape,
+                color = bubbleColor,
+                modifier = Modifier
+                    .widthIn(max = 290.dp)
+                    .border(
+                        width = 0.5.dp,
+                        color = if (isMine) SuccessMint.copy(alpha = 0.35f) else ObsidianOutline,
+                        shape = bubbleShape
+                    )
+                    .clickable { menuExpanded = true }
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    if (message.replyToText.isNotBlank()) {
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.25f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(2.dp)
+                                        .height(16.dp)
+                                        .background(NeonCyan)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = message.replyToText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MistGray,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = message.text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Row(
+                        modifier = Modifier.align(Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = timeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.65f)
+                        )
+                        if (isMine) {
+                            Icon(
+                                imageVector = if (isReadByOther) Icons.Rounded.DoneAll else Icons.Rounded.Done,
+                                contentDescription = if (isReadByOther) "Read" else "Sent",
+                                tint = if (isReadByOther) NeonCyan else Color.White.copy(alpha = 0.65f),
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false }
+            ) {
+                DropdownMenuItem(
+                    text = { Text("Reply") },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Reply, contentDescription = null) },
+                    onClick = {
+                        menuExpanded = false
+                        onReply()
+                    }
+                )
+                if (isMine) {
+                    DropdownMenuItem(
+                        text = { Text("Delete", color = PulseCoral) },
+                        leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = PulseCoral) },
+                        onClick = {
+                            menuExpanded = false
+                            onDelete()
+                        }
+                    )
+                }
+            }
+        }
+    }
+}

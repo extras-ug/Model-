@@ -1,12 +1,16 @@
 package com.example
 
+import android.Manifest
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -76,8 +80,10 @@ import com.example.data.model.ServiceSection
 import com.example.data.model.UiState
 import com.example.data.repository.GuestLocalStore
 import com.example.data.repository.VibeReelRepository
+import com.example.notifications.ElijahNotificationHelper
 import com.example.studio.StudioToolId
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.ChatThreadScreen
 import com.example.ui.screens.CommentsBottomSheet
 import com.example.ui.screens.CreateReelScreen
 import com.example.ui.screens.CreativeStudioScreen
@@ -220,6 +226,13 @@ fun ElijahMainShell(
     val libraryClips by viewModel.libraryClips.collectAsStateWithLifecycle()
     val trendingHashtags by viewModel.trendingHashtags.collectAsStateWithLifecycle()
     val studioCatalog by viewModel.studioCatalog.collectAsStateWithLifecycle()
+    val notifications by viewModel.notifications.collectAsStateWithLifecycle()
+    val unreadNotificationsCount by viewModel.unreadNotificationsCount.collectAsStateWithLifecycle()
+    val conversations by viewModel.conversations.collectAsStateWithLifecycle()
+    val unreadMessagesCount by viewModel.unreadMessagesCount.collectAsStateWithLifecycle()
+    val activeConversation by viewModel.activeConversation.collectAsStateWithLifecycle()
+    val activeMessages by viewModel.activeMessages.collectAsStateWithLifecycle()
+    val totalUnreadInboxCount = unreadNotificationsCount + unreadMessagesCount
     val activeCommentReelId by viewModel.activeCommentReelId.collectAsStateWithLifecycle()
     val activeCommentsState by viewModel.activeCommentsState.collectAsStateWithLifecycle()
     val showDiscoverOverlay by viewModel.showDiscoverOverlay.collectAsStateWithLifecycle()
@@ -236,6 +249,42 @@ fun ElijahMainShell(
     var preselectedCreateSound by remember { mutableStateOf<String?>(null) }
     var preselectedCreateVideoUri by remember { mutableStateOf<Uri?>(null) }
 
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        ElijahNotificationHelper.ensureChannel(context)
+    }
+
+    LaunchedEffect(Unit) {
+        ElijahNotificationHelper.ensureChannel(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !ElijahNotificationHelper.hasNotificationPermission(context)
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    // Trigger system notification only for newly arriving unread items after initial load
+    var seenNotificationIds by remember { mutableStateOf<Set<String>?>(null) }
+    LaunchedEffect(notifications) {
+        val prev = seenNotificationIds
+        val currentIds = notifications.map { it.id }.toSet()
+        if (prev != null) {
+            notifications
+                .filter { !it.isRead && !prev.contains(it.id) }
+                .take(3)
+                .forEach { n ->
+                    ElijahNotificationHelper.showNotification(
+                        context = context,
+                        title = n.title,
+                        body = n.body,
+                        notificationKey = n.id
+                    )
+                }
+        }
+        seenNotificationIds = currentIds
+    }
+
     var localToastMessage by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(statusMessage, localToastMessage) {
@@ -247,7 +296,9 @@ fun ElijahMainShell(
         }
     }
 
-    if (overlayReelId != null) {
+    if (activeConversation != null) {
+        BackHandler { viewModel.closeConversation() }
+    } else if (overlayReelId != null) {
         BackHandler { overlayReelId = null }
     } else if (activeStudioTool != null) {
         BackHandler { activeStudioTool = null }
@@ -279,7 +330,7 @@ fun ElijahMainShell(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
-                if (!useRail && !showCreateSheet && overlayReelId == null && !showActivityOverlay && activeStudioTool == null) {
+                if (!useRail && !showCreateSheet && overlayReelId == null && !showActivityOverlay && activeConversation == null && activeStudioTool == null) {
                     ElijahBottomBar(
                         selectedTab = selectedTab,
                         onSelectTab = viewModel::selectTab,
@@ -297,7 +348,7 @@ fun ElijahMainShell(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (useRail && !showCreateSheet && overlayReelId == null && !showActivityOverlay && activeStudioTool == null) {
+                if (useRail && !showCreateSheet && overlayReelId == null && !showActivityOverlay && activeConversation == null && activeStudioTool == null) {
                     ElijahNavigationRail(
                         selectedTab = selectedTab,
                         onSelectTab = viewModel::selectTab,
@@ -310,7 +361,18 @@ fun ElijahMainShell(
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    if (overlayReelId != null) {
+                    val openConv = activeConversation
+                    if (openConv != null) {
+                        ChatThreadScreen(
+                            conversation = openConv,
+                            messages = activeMessages,
+                            currentUserId = currentUserId,
+                            onBack = viewModel::closeConversation,
+                            onSendMessage = { text, reply -> viewModel.sendChatMessage(text, reply) },
+                            onMarkRead = viewModel::markActiveConversationRead,
+                            onDeleteMessage = viewModel::deleteChatMessage
+                        )
+                    } else if (overlayReelId != null) {
                         FeedScreen(
                             reelsState = UiState.Success(combinedReels),
                             feedMode = feedMode,
@@ -374,14 +436,28 @@ fun ElijahMainShell(
                                 likedReelIds = likedReelIds,
                                 savedReelIds = savedReelIds,
                                 followingIds = followingIds,
-                                onSelectReel = { reel -> overlayReelId = reel.id }
+                                currentUserId = currentUserId,
+                                people = people,
+                                conversations = conversations,
+                                notifications = notifications,
+                                onSelectReel = { reel -> overlayReelId = reel.id },
+                                onOpenConversation = viewModel::openConversation,
+                                onStartChatWithUser = viewModel::startChatWithUser,
+                                onMarkNotificationRead = viewModel::markNotificationRead,
+                                onMarkAllNotificationsRead = viewModel::markAllNotificationsRead,
+                                onDeleteNotification = viewModel::deleteNotification,
+                                onOpenConversationById = viewModel::openConversationById,
+                                onOpenServices = {
+                                    showActivityOverlay = false
+                                    viewModel.openServicesSection(ServiceSection.BANKING)
+                                }
                             )
                             IconButton(
                                 onClick = { showActivityOverlay = false },
                                 modifier = Modifier
                                     .statusBarsPadding()
-                                    .padding(top = 8.dp, end = 16.dp)
-                                    .align(Alignment.TopEnd)
+                                    .padding(top = 6.dp, start = 6.dp)
+                                    .align(Alignment.TopStart)
                                     .size(48.dp)
                                     .clip(CircleShape)
                                     .background(ObsidianSurface)
@@ -448,7 +524,9 @@ fun ElijahMainShell(
                                 onRecordAdImpression = viewModel::recordAdImpression,
                                 onRecordAdClick = viewModel::recordAdClick,
                                 onOpenAdReel = { reel -> overlayReelId = reel.id },
-                                onOpenAdsManager = { viewModel.openServicesSection(ServiceSection.ADS) }
+                                onOpenAdsManager = { viewModel.openServicesSection(ServiceSection.ADS) },
+                                unreadInboxCount = totalUnreadInboxCount,
+                                onOpenInbox = { showActivityOverlay = true }
                             )
 
                             MainTab.ELIJAH -> ElijahScienceAiScreen(
@@ -536,12 +614,10 @@ fun ElijahMainShell(
                                 likedReelIds = likedReelIds,
                                 savedReelIds = savedReelIds,
                                 followingCount = followingIds.size,
-                                bankBalance = bankAccount?.balance ?: 0.0,
+                                unreadAlertsCount = totalUnreadInboxCount,
                                 onUpdateProfile = viewModel::updateProfile,
                                 onDeleteReel = viewModel::deleteMyReel,
                                 onSelectReel = { reel -> overlayReelId = reel.id },
-                                onOpenServiceSection = viewModel::openServicesSection,
-                                onOpenStudio = { tool -> activeStudioTool = tool },
                                 onOpenActivity = { showActivityOverlay = true },
                                 onSignOut = onSignOut,
                                 isGuestMode = isGuestMode,
