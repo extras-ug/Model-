@@ -52,7 +52,6 @@ import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
@@ -354,41 +353,6 @@ fun FeedScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (!isOverlayViewer) {
-                        Box {
-                            IconButton(
-                                onClick = onOpenInbox,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(ObsidianBlack.copy(alpha = 0.35f))
-                                    .testTag("feed_inbox_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Notifications,
-                                    contentDescription = "Notifications",
-                                    tint = Color.White
-                                )
-                            }
-                            if (unreadInboxCount > 0) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = PulseCoral,
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(top = 4.dp, end = 4.dp)
-                                ) {
-                                    Text(
-                                        text = if (unreadInboxCount > 99) "99+" else unreadInboxCount.toString(),
-                                        color = Color.White,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
                     IconButton(
                         onClick = onOpenDiscover,
                         modifier = Modifier

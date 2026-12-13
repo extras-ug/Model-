@@ -29,8 +29,10 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,7 +59,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +79,7 @@ import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.PulseCoral
+import com.example.ui.theme.SuccessMint
 
 @Composable
 fun ProfileScreen(
@@ -83,6 +90,8 @@ fun ProfileScreen(
     savedReelIds: Set<String>,
     followingCount: Int,
     unreadAlertsCount: Int = 0,
+    accountNumber: String = "",
+    phoneNumber: String = "",
     onUpdateProfile: (displayName: String, handle: String, bio: String) -> Unit,
     onDeleteReel: (String) -> Unit,
     onSelectReel: (Reel) -> Unit,
@@ -91,6 +100,8 @@ fun ProfileScreen(
     isGuestMode: Boolean = false,
     onSignInWithGoogle: () -> Unit = {}
 ) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     var selectedTab by remember { mutableIntStateOf(0) }
     var showEditDialog by remember { mutableStateOf(false) }
 
@@ -144,9 +155,9 @@ fun ProfileScreen(
                             .testTag("profile_activity_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Notifications,
-                            contentDescription = stringResource(R.string.tab_inbox),
-                            tint = NeonCyan
+                            imageVector = Icons.Rounded.ChatBubble,
+                            contentDescription = "Chats",
+                            tint = SuccessMint
                         )
                     }
                     if (unreadAlertsCount > 0) {
@@ -243,6 +254,65 @@ fun ProfileScreen(
                     label = "Likes",
                     value = formatCompactCount(myReels.sumOf { it.likesCount })
                 )
+            }
+
+            if (accountNumber.isNotBlank() || phoneNumber.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = ObsidianSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, NeonCyan.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                        .testTag("profile_id_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.VerifiedUser,
+                            contentDescription = "Verified ID",
+                            tint = NeonCyan,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "VibeReel ID: ${accountNumber.ifBlank { "Assigning…" }}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (phoneNumber.isNotBlank()) {
+                                Text(
+                                    text = "Phone: $phoneNumber",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MistGray
+                                )
+                            }
+                        }
+                        if (accountNumber.isNotBlank()) {
+                            IconButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(accountNumber))
+                                    Toast.makeText(context, "Copied VibeReel ID: $accountNumber", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .testTag("copy_profile_id_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = "Copy VibeReel ID",
+                                    tint = NeonCyan,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             OutlinedButton(

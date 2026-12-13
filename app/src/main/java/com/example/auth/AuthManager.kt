@@ -41,6 +41,50 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+object PhoneLoginHelper {
+    private const val PREFS_NAME = "vibereel_auth_prefs"
+    private const val KEY_PENDING_PHONE = "pending_login_phone"
+    private const val KEY_LAST_PHONE = "last_login_phone"
+
+    fun normalizePhoneDigits(raw: String): String =
+        raw.filter { it.isDigit() }
+
+    fun normalizePhoneAsAccountId(raw: String): String =
+        normalizePhoneDigits(raw).take(15)
+
+    fun isValidLoginPhone(raw: String): Boolean {
+        val len = normalizePhoneDigits(raw).length
+        return len in 6..15
+    }
+
+    fun savePendingPhone(context: Context, rawPhone: String) {
+        val clean = rawPhone.trim().take(32)
+        if (!isValidLoginPhone(clean)) return
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_PENDING_PHONE, clean)
+            .putString(KEY_LAST_PHONE, clean)
+            .apply()
+    }
+
+    fun consumePendingPhone(context: Context): String? {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val pending = prefs.getString(KEY_PENDING_PHONE, null)?.trim()?.takeIf { it.isNotEmpty() }
+        if (pending != null) {
+            prefs.edit().remove(KEY_PENDING_PHONE).apply()
+        }
+        return pending
+    }
+
+    fun getLastPhone(context: Context): String {
+        return context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LAST_PHONE, "")
+            .orEmpty()
+    }
+}
+
 object AuthManager {
     private const val TAG = "ElijahAuth"
 

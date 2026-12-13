@@ -67,7 +67,12 @@ service cloud.firestore {
       allow get: if isSignedIn();
       allow list, delete: if isOwner(userId);
       allow create: if isOwner(userId) && request.resource.data.userId == userId;
-      allow update: if isOwner(userId) && request.resource.data.userId == resource.data.userId;
+      allow update: if isOwner(userId) &&
+        request.resource.data.userId == resource.data.userId &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName', 'handle', 'bio', 'avatarUrl', 'lookupPhone',
+          'followersCount', 'followingCount', 'totalLikesCount', 'updatedAt'
+        ]);
 
       match /{subcol}/{docId} {
         allow read, delete: if isOwner(userId) && subcol in [
@@ -128,7 +133,13 @@ service cloud.firestore {
       allow update: if isSignedIn() &&
         request.resource.data.userId == resource.data.userId && (
           resource.data.userId == request.auth.uid ||
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount', 'commentsCount', 'bookmarksCount', 'sharesCount', 'updatedAt'])
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount', 'commentsCount', 'bookmarksCount', 'sharesCount', 'updatedAt']) &&
+            (!('likesCount' in request.resource.data.diff(resource.data).affectedKeys()) || (request.resource.data.likesCount is int && request.resource.data.likesCount >= 0 && math.abs(request.resource.data.likesCount - resource.data.likesCount) <= 1)) &&
+            (!('commentsCount' in request.resource.data.diff(resource.data).affectedKeys()) || (request.resource.data.commentsCount is int && request.resource.data.commentsCount >= 0 && math.abs(request.resource.data.commentsCount - resource.data.commentsCount) <= 1)) &&
+            (!('bookmarksCount' in request.resource.data.diff(resource.data).affectedKeys()) || (request.resource.data.bookmarksCount is int && request.resource.data.bookmarksCount >= 0 && math.abs(request.resource.data.bookmarksCount - resource.data.bookmarksCount) <= 1)) &&
+            (!('sharesCount' in request.resource.data.diff(resource.data).affectedKeys()) || (request.resource.data.sharesCount is int && request.resource.data.sharesCount >= 0 && math.abs(request.resource.data.sharesCount - resource.data.sharesCount) <= 1))
+          )
         );
       allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
 

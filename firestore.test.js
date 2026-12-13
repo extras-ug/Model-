@@ -327,6 +327,15 @@ test("Realtime chat media messages and media_chunks enforce participant isolatio
   const participants = [ALICE_UID, BOB_UID];
   const ts = pastDate();
 
+  // Before conversation exists: direct get fails under zero-trust rules,
+  // while participant-scoped query succeeds (used by getOrCreateConversation).
+  await assertFails(aliceDb.collection("conversations").doc(convId).get());
+  await assertSucceeds(
+    aliceDb.collection("conversations")
+      .where("participantUids", "array-contains", ALICE_UID)
+      .get()
+  );
+
   await assertSucceeds(
     aliceDb.collection("conversations").doc(convId).set({
       participantUids: participants,

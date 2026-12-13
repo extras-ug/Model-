@@ -1,9 +1,7 @@
 package com.example.ui.screens
 
 import android.Manifest
-import android.app.Activity
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -160,11 +158,11 @@ fun InboxScreen(
     onStartCallWithLookupResult: (UserLookupResult, String) -> Unit = { _, _ -> },
     onVerifyLookupLive: (suspend (String) -> UserLookupResult)? = null,
     onRegisterLookupPhone: (String) -> Unit = {},
-    onRecheckContacts: () -> Unit = {},
     onToggleContactFavorite: (SavedContact) -> Unit = {},
     onDeleteContact: (String) -> Unit = {},
-    onImportPickedContact: (Uri, Boolean) -> Unit = { _, _ -> },
     onSyncDeviceContacts: () -> Unit = {},
+    isAutoSyncingContacts: Boolean = false,
+    autoSyncSummary: String = "",
     onMarkNotificationRead: (String) -> Unit = {},
     onMarkAllNotificationsRead: () -> Unit = {},
     onDeleteNotification: (String) -> Unit = {},
@@ -173,63 +171,44 @@ fun InboxScreen(
     initialTab: Int = 0
 ) {
     val context = LocalContext.current
-    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
     var searchQuery by remember { mutableStateOf("") }
-    var contactSearchQuery by remember { mutableStateOf("") }
     var contactFilterMode by remember { mutableIntStateOf(0) } // 0=All, 1=Registered, 2=Not registered, 3=Favorites
     var showNewChatPicker by remember { mutableStateOf(false) }
     var showAddContactSheet by remember { mutableStateOf(false) }
     var showMyLookupSheet by remember { mutableStateOf(false) }
     var editingContact by remember { mutableStateOf<SavedContact?>(null) }
-    var openChatAfterContactPick by remember { mutableStateOf(false) }
-
-    val contactPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val uri = result.data?.data ?: return@rememberLauncherForActivityResult
-            onImportPickedContact(uri, openChatAfterContactPick)
-        }
-    }
-
-    val launchSystemContactPicker: (Boolean) -> Unit = { openChatIfMatched ->
-        openChatAfterContactPick = openChatIfMatched
-        runCatching {
-            contactPickerLauncher.launch(ContactsHelper.buildPickContactIntent())
-        }.onFailure {
-            Toast.makeText(
+    var hasContactsPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(
                 context,
-                "No Contacts app available on this device",
-                Toast.LENGTH_SHORT
-            ).show()
-        }
+                Manifest.permission.READ_CONTACTS
+            ) == PackageManager.PERMISSION_GRANTED
+        )
     }
 
     val contactsPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
+        hasContactsPermission = granted
         if (granted) {
             onSyncDeviceContacts()
         } else {
-            Toast.makeText(context, "Contacts permission is needed to sync phone contacts", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Allow contacts access for automatic contact matching", Toast.LENGTH_SHORT).show()
         }
     }
 
-    val triggerPhoneSync = {
-        val granted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_CONTACTS
-        ) == PackageManager.PERMISSION_GRANTED
-        if (granted) onSyncDeviceContacts()
-        else contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+    LaunchedEffect(hasContactsPermission) {
+        if (hasContactsPermission) {
+            onSyncDeviceContacts()
+        } else {
+            contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+        }
     }
 
     val allReels = (reelsState as? UiState.Success)?.data ?: emptyList()
     val unreadChats = remember(conversations, currentUserId) {
         conversations.sumOf { it.unreadCountFor(currentUserId).toInt() }
-    }
-    val unreadAlerts = remember(notifications) {
-        notifications.count { !it.isRead }
     }
 
     val filteredConversations = remember(conversations, searchQuery, currentUserId) {
@@ -246,17 +225,64 @@ fun InboxScreen(
         people.filter { !it.isTreasury && it.ownerUid.isNotBlank() && it.ownerUid != currentUserId }
     }
 
-    val savedLinkedUids = remember(contacts) {
-        contacts.mapNotNull { it.linkedUid.takeIf { id -> id.isNotBlank() } }.toSet()
+    // Live-resolve every saved/synced contact against the latest lookup table & member directory
+    val liveContacts = remember(contacts, userLookupEntries, people, currentUserId) {
+        contacts.map { c ->
+            UserLookupHelper.upgradeContactIfRegistered(
+                contact = c,
+                entries = userLookupEntries,
+                people = people,
+                myUid = currentUserId
+            ) ?: c
+        }
     }
 
-    val totalRegisteredCount = remember(contacts) { contacts.count { it.isOnVibeReel } }
-    val totalUnregisteredCount = remember(contacts) { contacts.count { !it.isOnVibeReel } }
-    val totalFavoritesCount = remember(contacts) { contacts.count { it.isFavorite } }
+    val savedLinkedUids = remember(liveContacts) {
+        liveContacts.mapNotNull { it.linkedUid.takeIf { id -> id.isNotBlank() } }.toSet()
+    }
 
-    val filteredContacts = remember(contacts, contactSearchQuery, contactFilterMode) {
-        val q = contactSearchQuery.trim().lowercase()
-        contacts
+    // Merge all registered VibeReel lookup entries not already in people or saved contacts
+    val lookupOnlyRegisteredUsers = remember(userLookupEntries, chattableUsers, savedLinkedUids, currentUserId) {
+        val peopleUids = chattableUsers.map { it.ownerUid }.toSet()
+        userLookupEntries
+            .filter { it.ownerUid.isNotBlank() && it.ownerUid != currentUserId && it.ownerUid != "ELIJAH_TREASURY" }
+            .filter { it.ownerUid !in peopleUids && it.ownerUid !in savedLinkedUids }
+            .distinctBy { it.ownerUid }
+            .map { entry ->
+                PersonAccount(
+                    id = entry.ownerUid,
+                    ownerUid = entry.ownerUid,
+                    name = entry.displayName.ifBlank { entry.handle.ifBlank { "Member" } },
+                    handle = entry.handle.ifBlank { "@vibereel" },
+                    accountNumber = entry.accountNumber
+                )
+            }
+    }
+
+    val allDirectoryUsers = remember(chattableUsers, lookupOnlyRegisteredUsers) {
+        (chattableUsers + lookupOnlyRegisteredUsers).distinctBy { it.ownerUid }
+    }
+
+    val unsavedDirectoryUsersAll = remember(allDirectoryUsers, savedLinkedUids) {
+        allDirectoryUsers.filter { !savedLinkedUids.contains(it.ownerUid) }
+    }
+
+    val totalRegisteredCount = remember(liveContacts, unsavedDirectoryUsersAll) {
+        liveContacts.count { it.isOnVibeReel } + unsavedDirectoryUsersAll.size
+    }
+    val totalUnregisteredCount = remember(liveContacts) {
+        liveContacts.count { !it.isOnVibeReel }
+    }
+    val totalFavoritesCount = remember(liveContacts) {
+        liveContacts.count { it.isFavorite }
+    }
+    val totalAllContactsCount = remember(liveContacts, unsavedDirectoryUsersAll) {
+        liveContacts.size + unsavedDirectoryUsersAll.size
+    }
+
+    val filteredContacts = remember(liveContacts, searchQuery, contactFilterMode) {
+        val q = searchQuery.trim().lowercase()
+        liveContacts
             .filter { c ->
                 when (contactFilterMode) {
                     1 -> c.isOnVibeReel
@@ -272,18 +298,23 @@ fun InboxScreen(
                     c.handle.lowercase().contains(q) ||
                     c.accountNumber.lowercase().contains(q)
             }
+            .sortedWith(
+                compareByDescending<SavedContact> { it.isFavorite }
+                    .thenByDescending { it.isOnVibeReel }
+                    .thenBy { it.displayName.lowercase() }
+            )
     }
 
-    val contactLookupLocal = remember(contactSearchQuery, userLookupEntries, people, currentUserId) {
-        val q = contactSearchQuery.trim()
+    val contactLookupLocal = remember(searchQuery, userLookupEntries, people, currentUserId) {
+        val q = searchQuery.trim()
         if (!UserLookupHelper.isLookupStyleQuery(q)) null
         else UserLookupHelper.lookupQuery(q, userLookupEntries, people, currentUserId)
     }
     var contactLookupLive by remember { mutableStateOf<UserLookupResult?>(null) }
     var isContactLookupChecking by remember { mutableStateOf(false) }
-    LaunchedEffect(contactSearchQuery, contactLookupLocal?.status) {
+    LaunchedEffect(searchQuery, contactLookupLocal?.status) {
         contactLookupLive = null
-        val q = contactSearchQuery.trim()
+        val q = searchQuery.trim()
         if (onVerifyLookupLive != null && UserLookupHelper.isLookupStyleQuery(q) && contactLookupLocal?.isRegistered != true) {
             isContactLookupChecking = true
             delay(300L)
@@ -298,15 +329,17 @@ fun InboxScreen(
     }
     val effectiveContactLookup = if (contactLookupLive?.isRegistered == true) contactLookupLive else contactLookupLocal
 
-    val unsavedDirectoryUsers = remember(chattableUsers, savedLinkedUids, contactSearchQuery) {
-        val q = contactSearchQuery.trim().lowercase()
-        chattableUsers.filter { u ->
-            !savedLinkedUids.contains(u.ownerUid) && (
+    val unsavedDirectoryUsers = remember(unsavedDirectoryUsersAll, searchQuery, contactFilterMode) {
+        if (contactFilterMode == 2 || contactFilterMode == 3) {
+            emptyList()
+        } else {
+            val q = searchQuery.trim().lowercase()
+            unsavedDirectoryUsersAll.filter { u ->
                 q.isEmpty() ||
                     u.name.lowercase().contains(q) ||
                     u.handle.lowercase().contains(q) ||
                     u.accountNumber.lowercase().contains(q)
-                )
+            }
         }
     }
 
@@ -370,34 +403,14 @@ fun InboxScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = when (selectedTab) {
-                        0 -> "Chats"
-                        1 -> "Contacts"
-                        2 -> "Notifications"
-                        else -> "Activity"
-                    },
+                    text = if (selectedTab == 0) "Chats" else "Activity",
                     style = MaterialTheme.typography.headlineSmall,
                     color = Color.White,
                     fontWeight = FontWeight.Bold
                 )
-                if (selectedTab == 2 && unreadAlerts > 0) {
-                    TextButton(
-                        onClick = onMarkAllNotificationsRead,
-                        modifier = Modifier.testTag("mark_all_notifications_read")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MarkChatRead,
-                            contentDescription = null,
-                            tint = NeonCyan,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Read all", color = NeonCyan, maxLines = 1)
-                    }
-                }
             }
 
-            // Tabs: Chats / Contacts / Alerts / Activity
+            // Tabs: Chats / Activity (Contacts and Alerts removed; all contacts live right in Chats)
             TabRow(
                 selectedTabIndex = selectedTab,
                 containerColor = ObsidianBlack,
@@ -405,7 +418,7 @@ fun InboxScreen(
                 indicator = { positions ->
                     TabRowDefaults.SecondaryIndicator(
                         modifier = Modifier.tabIndicatorOffset(positions[selectedTab]),
-                        color = if (selectedTab == 0 || selectedTab == 1) SuccessMint else NeonCyan
+                        color = if (selectedTab == 0) SuccessMint else NeonCyan
                     )
                 }
             ) {
@@ -428,30 +441,6 @@ fun InboxScreen(
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    text = {
-                        Text("Contacts", maxLines = 1, style = MaterialTheme.typography.labelMedium)
-                    },
-                    modifier = Modifier.testTag("inbox_tab_contacts")
-                )
-                Tab(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    text = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text("Alerts", maxLines = 1, style = MaterialTheme.typography.labelMedium)
-                            if (unreadAlerts > 0) {
-                                UnreadBadgePill(unreadAlerts, PulseCoral, Color.White)
-                            }
-                        }
-                    },
-                    modifier = Modifier.testTag("inbox_tab_alerts")
-                )
-                Tab(
-                    selected = selectedTab == 3,
-                    onClick = { selectedTab = 3 },
                     text = { Text("Activity", maxLines = 1, style = MaterialTheme.typography.labelMedium) },
                     modifier = Modifier.testTag("inbox_tab_activity")
                 )
@@ -459,75 +448,23 @@ fun InboxScreen(
 
             when (selectedTab) {
                 0 -> {
-                    // WhatsApp-style Chats Tab
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search chats…", color = MistGray) },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MistGray) },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = MistGray)
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = ObsidianSurface,
-                            unfocusedContainerColor = ObsidianSurface,
-                            focusedBorderColor = SuccessMint,
-                            unfocusedBorderColor = ObsidianOutline,
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                            .testTag("chats_search_input")
-                    )
-
-                    if (filteredConversations.isEmpty()) {
-                        EmptyTabState(
-                            icon = Icons.Rounded.ChatBubble,
-                            tint = SuccessMint,
-                            title = "No messages yet",
-                            subtitle = "Tap the + button to start a real-time chat with any registered user."
-                        )
-                    } else {
-                        LazyColumn(
-                            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 92.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(filteredConversations, key = { it.id }) { conv ->
-                                ConversationRow(
-                                    conversation = conv,
-                                    currentUserId = currentUserId,
-                                    onClick = { onOpenConversation(conv) }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                1 -> {
-                    // WhatsApp-style Contacts Tab
+                    // Unified WhatsApp-style Chats Tab containing all conversations & all contacts
                     val savedOnApp = remember(filteredContacts) { filteredContacts.filter { it.isOnVibeReel } }
                     val savedToInvite = remember(filteredContacts) { filteredContacts.filter { !it.isOnVibeReel } }
+                    val showConversationsSection = (contactFilterMode == 0 || contactFilterMode == 1) && filteredConversations.isNotEmpty()
                     LazyColumn(
                         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 96.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        item(key = "contacts_search") {
+                        item(key = "chats_unified_search") {
                             OutlinedTextField(
-                                value = contactSearchQuery,
-                                onValueChange = { contactSearchQuery = it },
-                                placeholder = { Text("Check phone, Account ID, or @handle…", color = MistGray) },
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                placeholder = { Text("Search chats, name, phone, ID, or @handle…", color = MistGray) },
                                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MistGray) },
                                 trailingIcon = {
-                                    if (contactSearchQuery.isNotEmpty()) {
-                                        IconButton(onClick = { contactSearchQuery = "" }) {
+                                    if (searchQuery.isNotEmpty()) {
+                                        IconButton(onClick = { searchQuery = "" }) {
                                             Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = MistGray)
                                         }
                                     }
@@ -544,7 +481,7 @@ fun InboxScreen(
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("contacts_search_input")
+                                    .testTag("chats_search_input")
                             )
                         }
 
@@ -591,7 +528,7 @@ fun InboxScreen(
                                     FilterChip(
                                         selected = contactFilterMode == 0,
                                         onClick = { contactFilterMode = 0 },
-                                        label = { Text("All (${contacts.size})") },
+                                        label = { Text("All ($totalAllContactsCount)") },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = NeonCyan.copy(alpha = 0.2f),
                                             selectedLabelColor = Color.White,
@@ -655,7 +592,7 @@ fun InboxScreen(
                             }
                         }
 
-                        item(key = "contacts_quick_actions") {
+                        item(key = "contacts_auto_status") {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
                                 color = ObsidianSurface,
@@ -665,49 +602,57 @@ fun InboxScreen(
                             ) {
                                 Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
                                     QuickContactActionRow(
-                                        icon = Icons.Rounded.Contacts,
-                                        tint = SuccessMint,
-                                        title = "Pick from Contacts app",
-                                        subtitle = "Choose someone and see green/red registration tick",
-                                        testTag = "quick_pick_contact_row",
-                                        onClick = { launchSystemContactPicker(false) }
-                                    )
-                                    QuickContactActionRow(
-                                        icon = Icons.Rounded.PersonAdd,
-                                        tint = NeonCyan,
-                                        title = "New contact",
-                                        subtitle = "Live lookup by phone number, Account ID, or @handle",
-                                        testTag = "quick_new_contact_row",
-                                        onClick = {
-                                            editingContact = null
-                                            showAddContactSheet = true
-                                        }
-                                    )
-                                    QuickContactActionRow(
                                         icon = Icons.Rounded.VerifiedUser,
                                         tint = SuccessMint,
-                                        title = "My lookup number",
-                                        subtitle = if (myLookupPhone.isNotBlank()) "Registered: $myLookupPhone (friends see green tick)" else "Register your phone so friends see a green tick",
+                                        title = if (myAccountNumber.isNotBlank()) "My ID: $myAccountNumber" else "My VibeReel ID & phone",
+                                        subtitle = if (myLookupPhone.isNotBlank()) {
+                                            "Phone: $myLookupPhone • Friends see green tick"
+                                        } else {
+                                            "Tap to set your phone number for green-tick lookup"
+                                        },
                                         testTag = "quick_my_lookup_row",
                                         onClick = { showMyLookupSheet = true }
                                     )
                                     QuickContactActionRow(
                                         icon = Icons.Rounded.Sync,
-                                        tint = ElectricViolet,
-                                        title = "Re-check & sync registration",
-                                        subtitle = "Update red ticks to green when saved friends join",
-                                        testTag = "quick_recheck_lookup_row",
-                                        onClick = { onRecheckContacts() }
-                                    )
-                                    QuickContactActionRow(
-                                        icon = Icons.Rounded.Contacts,
-                                        tint = WarningAmber,
-                                        title = "Sync all phone contacts",
-                                        subtitle = "Import your address book and match registered users",
-                                        testTag = "quick_sync_contacts_row",
-                                        onClick = triggerPhoneSync
+                                        tint = if (hasContactsPermission) NeonCyan else WarningAmber,
+                                        title = when {
+                                            isAutoSyncingContacts -> "Auto-syncing contacts…"
+                                            hasContactsPermission -> "Automatic sync active"
+                                            else -> "Enable automatic contact sync"
+                                        },
+                                        subtitle = when {
+                                            autoSyncSummary.isNotBlank() -> autoSyncSummary
+                                            hasContactsPermission -> "Phone contacts & green/red ticks update automatically"
+                                            else -> "Tap to grant permission for automatic matching"
+                                        },
+                                        testTag = "auto_sync_status_row",
+                                        onClick = {
+                                            if (!hasContactsPermission) {
+                                                contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                                            }
+                                        }
                                     )
                                 }
+                            }
+                        }
+
+                        if (showConversationsSection) {
+                            item(key = "section_recent_chats") {
+                                Text(
+                                    text = "Recent Chats (${filteredConversations.size})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = NeonCyan,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(top = 4.dp, start = 4.dp)
+                                )
+                            }
+                            items(filteredConversations, key = { "conv_${it.id}" }) { conv ->
+                                ConversationRow(
+                                    conversation = conv,
+                                    currentUserId = currentUserId,
+                                    onClick = { onOpenConversation(conv) }
+                                )
                             }
                         }
 
@@ -741,14 +686,14 @@ fun InboxScreen(
                         if (unsavedDirectoryUsers.isNotEmpty()) {
                             item(key = "section_directory") {
                                 Text(
-                                    text = "Discover Members",
+                                    text = "Registered Members (${unsavedDirectoryUsers.size})",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = NeonCyan,
+                                    color = SuccessMint,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(top = 8.dp, start = 4.dp)
                                 )
                             }
-                            items(unsavedDirectoryUsers, key = { "dir_${it.id}" }) { user ->
+                            items(unsavedDirectoryUsers, key = { "dir_${it.ownerUid}" }) { user ->
                                 ContactsDirectoryMemberRow(
                                     person = user,
                                     onChat = { onStartChatWithUser(user) },
@@ -760,9 +705,9 @@ fun InboxScreen(
                         if (savedToInvite.isNotEmpty()) {
                             item(key = "section_invite") {
                                 Text(
-                                    text = "Invite to VibeReel (${savedToInvite.size})",
+                                    text = "Not Registered (${savedToInvite.size})",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = ElectricViolet,
+                                    color = ErrorRed,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(top = 8.dp, start = 4.dp)
                                 )
@@ -784,56 +729,17 @@ fun InboxScreen(
                             }
                         }
 
-                        if (savedOnApp.isEmpty() && savedToInvite.isEmpty() && unsavedDirectoryUsers.isEmpty()) {
-                            item(key = "contacts_empty") {
+                        if (!showConversationsSection && savedOnApp.isEmpty() && savedToInvite.isEmpty() && unsavedDirectoryUsers.isEmpty()) {
+                            item(key = "chats_empty") {
                                 EmptyTabState(
-                                    icon = Icons.Rounded.Contacts,
+                                    icon = Icons.Rounded.ChatBubble,
                                     tint = SuccessMint,
-                                    title = "No contacts yet",
-                                    subtitle = "Tap Pick from Contacts app, New contact, or Sync all phone contacts above."
-                                )
-                            }
-                        }
-                    }
-                }
-
-                2 -> {
-                    // Real-time Notifications Tab
-                    if (notifications.isEmpty()) {
-                        EmptyTabState(
-                            icon = Icons.Rounded.Notifications,
-                            tint = NeonCyan,
-                            title = "You're all caught up",
-                            subtitle = "Likes, comments, messages, and money transfers will show up here in real time."
-                        )
-                    } else {
-                        LazyColumn(
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(notifications, key = { it.id }) { notif ->
-                                NotificationRow(
-                                    notification = notif,
-                                    onClick = {
-                                        if (!notif.isRead) onMarkNotificationRead(notif.id)
-                                        when (notif.type) {
-                                            NotificationType.MESSAGE -> {
-                                                if (notif.targetId.isNotBlank()) {
-                                                    selectedTab = 0
-                                                    onOpenConversationById(notif.targetId)
-                                                }
-                                            }
-                                            NotificationType.LIKE,
-                                            NotificationType.COMMENT -> {
-                                                val target = allReels.firstOrNull { it.id == notif.targetId }
-                                                if (target != null) onSelectReel(target)
-                                            }
-                                            NotificationType.PAYMENT,
-                                            NotificationType.DISBURSEMENT -> onOpenServices()
-                                            else -> Unit
-                                        }
-                                    },
-                                    onDelete = { onDeleteNotification(notif.id) }
+                                    title = "No chats or contacts yet",
+                                    subtitle = if (hasContactsPermission) {
+                                        "Contacts from your phone sync automatically right here with green/red ticks so you can tap and message immediately."
+                                    } else {
+                                        "Allow contacts access above so VibeReel puts all your contacts straight into Chats."
+                                    }
                                 )
                             }
                         }
@@ -932,27 +838,20 @@ fun InboxScreen(
             }
         }
 
-        // New Chat / New Contact FAB (WhatsApp-style)
-        if (selectedTab == 0 || selectedTab == 1) {
+        // New Chat FAB (WhatsApp-style)
+        if (selectedTab == 0) {
             FloatingActionButton(
-                onClick = {
-                    if (selectedTab == 0) {
-                        showNewChatPicker = true
-                    } else {
-                        editingContact = null
-                        showAddContactSheet = true
-                    }
-                },
+                onClick = { showNewChatPicker = true },
                 containerColor = SuccessMint,
                 contentColor = Color.Black,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(20.dp)
-                    .testTag(if (selectedTab == 0) "new_chat_fab" else "new_contact_fab")
+                    .testTag("new_chat_fab")
             ) {
                 Icon(
-                    imageVector = if (selectedTab == 0) Icons.Rounded.ChatBubble else Icons.Rounded.PersonAdd,
-                    contentDescription = if (selectedTab == 0) "Start new chat" else "Add new contact"
+                    imageVector = Icons.Rounded.ChatBubble,
+                    contentDescription = "Start new chat"
                 )
             }
         }
@@ -1015,73 +914,6 @@ fun InboxScreen(
             title = { Text("New Chat", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = SuccessMint.copy(alpha = 0.14f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, SuccessMint.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                showNewChatPicker = false
-                                launchSystemContactPicker(true)
-                            }
-                            .testTag("new_chat_pick_contact_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Contacts,
-                                contentDescription = null,
-                                tint = SuccessMint,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Pick from Contacts app",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "Select a friend from your phone Contacts",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MistGray
-                                )
-                            }
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        TextButton(
-                            onClick = {
-                                showNewChatPicker = false
-                                editingContact = null
-                                showAddContactSheet = true
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.PersonAdd, contentDescription = null, tint = SuccessMint, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("New contact", color = SuccessMint, maxLines = 1)
-                        }
-                        TextButton(
-                            onClick = {
-                                showNewChatPicker = false
-                                triggerPhoneSync()
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.Sync, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Sync phone", color = NeonCyan, maxLines = 1)
-                        }
-                    }
                     OutlinedTextField(
                         value = userSearch,
                         onValueChange = { userSearch = it },
@@ -1126,7 +958,7 @@ fun InboxScreen(
                     }
                     if (matchingSaved.isEmpty() && filteredUsers.isEmpty() && pickerLookupResult == null) {
                         Text(
-                            text = "No contacts on VibeReel yet. Tap New contact or invite friends to join.",
+                            text = "No contacts on VibeReel yet. Search by phone, @handle, or ID above.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MistGray,
                             modifier = Modifier.padding(vertical = 8.dp)

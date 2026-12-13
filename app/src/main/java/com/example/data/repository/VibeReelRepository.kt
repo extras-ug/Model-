@@ -449,9 +449,14 @@ class VibeReelRepository(
     suspend fun ensureInitialData(
         displayNameHint: String? = null,
         avatarUrlHint: String? = null,
-        emailHint: String? = null
-    ): Result<Unit> {
-        if (guestStore != null) return Result.success(Unit)
+        emailHint: String? = null,
+        phoneHint: String? = null
+    ): Result<String> {
+        val cleanPhone = phoneHint?.trim()?.take(32).orEmpty()
+        if (guestStore != null) {
+            val id = if (cleanPhone.isNotBlank()) guestStore.applyLoginPhone(cleanPhone) else ""
+            return Result.success(id)
+        }
         return try {
             val uid = requireUid()
             val resolvedEmail = emailHint ?: Firebase.auth.currentUser?.email
@@ -459,6 +464,8 @@ class VibeReelRepository(
             val isVip = isVipElijah(email = resolvedEmail, displayName = cleanName)
             val handleSlug = cleanName.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "vibereel_creator" }
             val defaultHandle = "@$handleSlug".take(32)
+            val phoneDigitsId = ContactsHelper.normalizePhoneDigits(cleanPhone).take(15)
+                .takeIf { it.length >= 6 && it != TREASURY_ACCOUNT_NUMBER }
 
             // 1. Ensure user profile
             val profileSnap = userDoc().get().await()
@@ -469,6 +476,7 @@ class VibeReelRepository(
                     "displayName" to cleanName,
                     "bio" to "Creating reels, studio mixes & lab prototypes on VibeReel",
                     "avatarUrl" to avatarUrlHint?.take(500),
+                    "lookupPhone" to cleanPhone.takeIf { it.isNotBlank() },
                     "followersCount" to 0L,
                     "followingCount" to 0L,
                     "totalLikesCount" to 0L,
@@ -476,6 +484,13 @@ class VibeReelRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).filterValues { it != null }
                 userDoc().set(profileMap).await()
+            } else if (cleanPhone.isNotBlank() && profileSnap.getString("lookupPhone") != cleanPhone) {
+                userDoc().update(
+                    mapOf(
+                        "lookupPhone" to cleanPhone,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
             }
 
             // 2. Ensure single authoritative platform Treasury account exists ($1,000,000.00 reserve)
@@ -505,8 +520,16 @@ class VibeReelRepository(
             val myWalletSnap = myWalletRef().get().await()
             val walletWasAbsent = !myWalletSnap.exists()
             val expectedTierLabel = if (isVip) VIP_TIER_LABEL else "Checking • Real Wallet"
+            val claimedPhoneAccountId: String? = if (phoneDigitsId != null) {
+                val existingOwner = runCatching {
+                    walletAccountsCol().whereEqualTo("accountNumber", phoneDigitsId).limit(1).get().await()
+                }.getOrNull()
+                val takenByOther = existingOwner != null && !existingOwner.isEmpty && existingOwner.documents.first().id != uid
+                if (takenByOther) null else phoneDigitsId
+            } else null
+
             if (walletWasAbsent) {
-                val acctNum = "0710${abs(uid.hashCode()) % 900000 + 100000}".take(24)
+                val acctNum = claimedPhoneAccountId ?: "0710${abs(uid.hashCode()) % 900000 + 100000}".take(24)
                 val last4 = acctNum.takeLast(4).padStart(4, '0')
                 myWalletRef().set(
                     mapOf(
@@ -526,13 +549,20 @@ class VibeReelRepository(
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
-            } else if (isVip && myWalletSnap.getString("tierLabel") != VIP_TIER_LABEL) {
-                myWalletRef().update(
-                    mapOf(
-                        "tierLabel" to VIP_TIER_LABEL,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+            } else {
+                val currentAcctNum = myWalletSnap.getString("accountNumber").orEmpty()
+                val walletUpdates = mutableMapOf<String, Any>()
+                if (isVip && myWalletSnap.getString("tierLabel") != VIP_TIER_LABEL) {
+                    walletUpdates["tierLabel"] = VIP_TIER_LABEL
+                }
+                if (claimedPhoneAccountId != null && (currentAcctNum.isBlank() || currentAcctNum.startsWith("0710"))) {
+                    walletUpdates["accountNumber"] = claimedPhoneAccountId
+                    walletUpdates["virtualCardLast4"] = claimedPhoneAccountId.takeLast(4).padStart(4, '0')
+                }
+                if (walletUpdates.isNotEmpty()) {
+                    walletUpdates["updatedAt"] = FieldValue.serverTimestamp()
+                    myWalletRef().update(walletUpdates).await()
+                }
             }
 
             // Disburse starting balance strictly to VIP VIP Member once (all other users stay at $0.00)
@@ -624,18 +654,20 @@ class VibeReelRepository(
             }
 
             // 7. Keep the normalized user_lookup table synchronized for green/red tick verification
+            var assignedAccountId = claimedPhoneAccountId.orEmpty()
             runCatching {
                 val pSnap = userDoc().get().await()
                 val wSnap = myWalletRef().get().await()
+                assignedAccountId = wSnap.getString("accountNumber") ?: assignedAccountId
                 syncMyUserLookupEntries(
                     displayName = pSnap.getString("displayName") ?: cleanName,
                     handle = pSnap.getString("handle") ?: defaultHandle,
-                    accountNumber = wSnap.getString("accountNumber") ?: "",
-                    phoneNumber = pSnap.getString("lookupPhone") ?: ""
+                    accountNumber = assignedAccountId,
+                    phoneNumber = pSnap.getString("lookupPhone") ?: cleanPhone
                 )
             }
 
-            Result.success(Unit)
+            Result.success(assignedAccountId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2459,8 +2491,14 @@ class VibeReelRepository(
             }
             val convId = deterministicConversationId(uid, otherUid)
             val convRef = conversationsCol().document(convId)
-            val existing = convRef.get().await()
-            if (existing.exists()) {
+            // Query with participant filter instead of direct .get() so non-existent docs never trigger PERMISSION_DENIED
+            val existing = conversationsCol()
+                .whereArrayContains("participantUids", uid)
+                .get()
+                .await()
+                .documents
+                .firstOrNull { it.id == convId }
+            if (existing != null && existing.exists()) {
                 val parsed = FirestoreMapper.toChatConversation(existing)
                 if (parsed != null) return Result.success(parsed)
             }
@@ -2834,8 +2872,13 @@ class VibeReelRepository(
             val uid = requireUid()
             require(isValidDocId(conversationId)) { "Invalid conversation ID" }
             val convRef = conversationsCol().document(conversationId)
-            val snap = convRef.get().await()
-            if (snap.exists()) {
+            val snap = conversationsCol()
+                .whereArrayContains("participantUids", uid)
+                .get()
+                .await()
+                .documents
+                .firstOrNull { it.id == conversationId }
+            if (snap != null && snap.exists()) {
                 val unreadRaw = (snap.get("unreadCounts") as? Map<*, *>) ?: emptyMap<Any, Any>()
                 val nextUnread = unreadRaw.entries.mapNotNull { (k, v) ->
                     val ks = k as? String ?: return@mapNotNull null
@@ -3416,27 +3459,41 @@ class VibeReelRepository(
             // Remove stale keys previously owned by this user (e.g. after renaming handle or phone)
             val existingSnap = userLookupCol().whereEqualTo("ownerUid", uid).get().await()
             val batch = firestoreDb().batch()
+            var hasWrites = false
             existingSnap.documents.forEach { doc ->
                 if (doc.id !in desiredKeys) {
                     batch.delete(doc.reference)
+                    hasWrites = true
                 }
             }
-            desired.forEach { entry ->
-                if (isValidDocId(entry.lookupKey)) {
-                    val payload = mapOf(
-                        "lookupKey" to entry.lookupKey,
-                        "kind" to entry.kind,
-                        "ownerUid" to uid,
-                        "displayName" to entry.displayName,
-                        "handle" to entry.handle,
-                        "accountNumber" to entry.accountNumber,
-                        "verified" to true,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                    batch.set(userLookupCol().document(entry.lookupKey), payload)
+            for (entry in desired) {
+                if (!isValidDocId(entry.lookupKey)) continue
+                val docRef = userLookupCol().document(entry.lookupKey)
+                val existingDoc = runCatching { docRef.get().await() }.getOrNull()
+                if (existingDoc != null && existingDoc.exists()) {
+                    val owner = existingDoc.getString("ownerUid") ?: ""
+                    val kind = existingDoc.getString("kind") ?: ""
+                    // Never overwrite a lookup key owned by another account or with a different kind
+                    if ((owner.isNotEmpty() && owner != uid) || (kind.isNotEmpty() && kind != entry.kind)) {
+                        continue
+                    }
                 }
+                val payload = mapOf(
+                    "lookupKey" to entry.lookupKey,
+                    "kind" to entry.kind,
+                    "ownerUid" to uid,
+                    "displayName" to entry.displayName,
+                    "handle" to entry.handle,
+                    "accountNumber" to entry.accountNumber,
+                    "verified" to true,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                batch.set(docRef, payload)
+                hasWrites = true
             }
-            batch.commit().await()
+            if (hasWrites) {
+                batch.commit().await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

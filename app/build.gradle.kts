@@ -78,6 +78,16 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+            all {
+                val repoUrl = providers.systemProperty("robolectric.dependency.repo.url")
+                    .orElse("https://maven-central.storage-download.googleapis.com/maven2/")
+                    .get()
+                val repoId = providers.systemProperty("robolectric.dependency.repo.id")
+                    .orElse("google-maven-central-mirror")
+                    .get()
+                it.systemProperty("robolectric.dependency.repo.url", repoUrl)
+                it.systemProperty("robolectric.dependency.repo.id", repoId)
+            }
         }
     }
 

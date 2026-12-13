@@ -296,4 +296,25 @@ class ExampleUnitTest {
         assertEquals(UserLookupStatus.REGISTERED, guestHit.status)
         assertEquals(GuestLocalStore.GUEST_USER_ID, guestHit.entry?.ownerUid)
     }
+
+    @Test
+    fun phoneLoginHelperValidatesAndAssignsAccountId() = runBlocking {
+        assertFalse(com.example.auth.PhoneLoginHelper.isValidLoginPhone("123"))
+        assertTrue(com.example.auth.PhoneLoginHelper.isValidLoginPhone("+256 732 884 216"))
+        assertEquals(
+            "256732884216",
+            com.example.auth.PhoneLoginHelper.normalizePhoneAsAccountId("+256 732 884 216")
+        )
+
+        val store = GuestLocalStore()
+        val assignedId = store.applyLoginPhone("+256 732 884 216")
+        assertEquals("256732884216", assignedId)
+        assertEquals("+256 732 884 216", store.observeMyLookupPhone().first())
+        assertEquals("256732884216", store.observeBankAccount().first()?.accountNumber)
+
+        val entries = store.observeUserLookup().first()
+        val lookupById = UserLookupHelper.lookupQuery("256732884216", entries, emptyList(), "other_user")
+        assertEquals(UserLookupStatus.REGISTERED, lookupById.status)
+        assertEquals(GuestLocalStore.GUEST_USER_ID, lookupById.entry?.ownerUid)
+    }
 }

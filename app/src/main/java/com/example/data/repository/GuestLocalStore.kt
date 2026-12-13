@@ -1442,6 +1442,29 @@ class GuestLocalStore {
 
     fun observeMyLookupPhone(): Flow<String> = _myLookupPhone.asStateFlow()
 
+    fun applyLoginPhone(phone: String): String {
+        val cleanPhone = phone.trim().take(32)
+        val phoneDigits = ContactsHelper.normalizePhoneDigits(cleanPhone).take(15)
+        if (phoneDigits.length >= 6 && phoneDigits != VibeReelRepository.TREASURY_ACCOUNT_NUMBER) {
+            val ts = System.currentTimeMillis()
+            _myLookupPhone.value = cleanPhone
+            _wallets.update { list ->
+                list.map {
+                    if (it.id == GUEST_USER_ID) {
+                        it.copy(
+                            accountNumber = phoneDigits,
+                            virtualCardLast4 = phoneDigits.takeLast(4).padStart(4, '0'),
+                            updatedAt = ts
+                        )
+                    } else it
+                }
+            }
+            syncGuestLookup(ts)
+            return phoneDigits
+        }
+        return _wallets.value.firstOrNull { it.id == GUEST_USER_ID }?.accountNumber.orEmpty()
+    }
+
     fun registerMyLookupPhone(phone: String): Result<String> {
         val cleanPhone = phone.trim().take(32)
         if (cleanPhone.isNotEmpty() && ContactsHelper.normalizePhoneDigits(cleanPhone).length < 6) {

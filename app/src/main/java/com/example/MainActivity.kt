@@ -1,9 +1,15 @@
 package com.example
 
 import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.ContactsContract
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -11,6 +17,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -50,6 +60,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -73,6 +84,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.AuthManager
+import com.example.auth.PhoneLoginHelper
 import com.example.auth.authStateFlow
 import com.example.data.model.MainTab
 import com.example.data.model.Reel
@@ -110,22 +122,46 @@ import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val pendingOpenConversationId = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleNotificationIntent(intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         setContent {
             VibeReelTheme {
-                AppContent()
+                AppContent(
+                    openConversationIdFromNotification = pendingOpenConversationId.value,
+                    onConsumeOpenConversation = { pendingOpenConversationId.value = null }
+                )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationIntent(intent)
+    }
+
+    private fun handleNotificationIntent(intent: Intent?) {
+        val convId = intent?.getStringExtra(ElijahNotificationHelper.EXTRA_OPEN_CONVERSATION_ID)
+            ?.takeIf { it.isNotBlank() }
+        if (convId != null) {
+            pendingOpenConversationId.value = convId
+            intent.removeExtra(ElijahNotificationHelper.EXTRA_OPEN_CONVERSATION_ID)
         }
     }
 }
 
 @Composable
-fun AppContent() {
+fun AppContent(
+    openConversationIdFromNotification: String? = null,
+    onConsumeOpenConversation: () -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val auth = remember { Firebase.auth }
@@ -133,7 +169,11 @@ fun AppContent() {
     var useGuestMode by rememberSaveable { mutableStateOf(false) }
 
     val user = currentUser
+    var pendingLoginPhone by rememberSaveable { mutableStateOf("") }
     if (user != null) {
+        val resolvedPhone = remember(user.uid, pendingLoginPhone) {
+            pendingLoginPhone.ifBlank { PhoneLoginHelper.consumePendingPhone(context).orEmpty() }
+        }
         key(user.uid) {
             ElijahMainShell(
                 currentUserId = user.uid,
@@ -141,8 +181,12 @@ fun AppContent() {
                 initialDisplayName = user.displayName,
                 initialPhotoUrl = user.photoUrl?.toString(),
                 initialEmail = user.email,
+                initialPhoneNumber = resolvedPhone.takeIf { it.isNotBlank() },
+                openConversationIdFromNotification = openConversationIdFromNotification,
+                onConsumeOpenConversation = onConsumeOpenConversation,
                 onSignOut = {
                     useGuestMode = false
+                    pendingLoginPhone = ""
                     scope.launch {
                         AuthManager.signOut(context)
                     }
@@ -158,13 +202,21 @@ fun AppContent() {
                 initialDisplayName = "Guest Creator",
                 initialPhotoUrl = null,
                 initialEmail = null,
-                onSignOut = { useGuestMode = false },
+                initialPhoneNumber = pendingLoginPhone.takeIf { it.isNotBlank() },
+                onSignOut = {
+                    useGuestMode = false
+                    pendingLoginPhone = ""
+                },
                 onSignedInFromGuest = { useGuestMode = false }
             )
         }
     } else {
         AuthScreen(
-            onContinueAsGuest = { useGuestMode = true }
+            onPhoneSubmitted = { phone -> pendingLoginPhone = phone },
+            onContinueAsGuest = { phone ->
+                pendingLoginPhone = phone
+                useGuestMode = true
+            }
         )
     }
 }
@@ -176,6 +228,9 @@ fun ElijahMainShell(
     initialDisplayName: String?,
     initialPhotoUrl: String?,
     initialEmail: String? = null,
+    initialPhoneNumber: String? = null,
+    openConversationIdFromNotification: String? = null,
+    onConsumeOpenConversation: () -> Unit = {},
     onSignOut: () -> Unit,
     onSignedInFromGuest: () -> Unit
 ) {
@@ -198,7 +253,8 @@ fun ElijahMainShell(
                     currentUserId = currentUserId,
                     initialDisplayName = initialDisplayName,
                     initialPhotoUrl = initialPhotoUrl,
-                    initialEmail = initialEmail
+                    initialEmail = initialEmail,
+                    initialPhoneNumber = initialPhoneNumber
                 )
             }
         }
@@ -238,6 +294,8 @@ fun ElijahMainShell(
     val contacts by viewModel.contacts.collectAsStateWithLifecycle()
     val userLookupEntries by viewModel.userLookupEntries.collectAsStateWithLifecycle()
     val myLookupPhone by viewModel.myLookupPhone.collectAsStateWithLifecycle()
+    val isAutoSyncingContacts by viewModel.isAutoSyncingContacts.collectAsStateWithLifecycle()
+    val lastAutoSyncSummary by viewModel.lastAutoSyncSummary.collectAsStateWithLifecycle()
     val unreadMessagesCount by viewModel.unreadMessagesCount.collectAsStateWithLifecycle()
     val activeConversation by viewModel.activeConversation.collectAsStateWithLifecycle()
     val activeMessages by viewModel.activeMessages.collectAsStateWithLifecycle()
@@ -265,40 +323,165 @@ fun ElijahMainShell(
     var preselectedCreateSound by remember { mutableStateOf<String?>(null) }
     var preselectedCreateVideoUri by remember { mutableStateOf<Uri?>(null) }
 
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { _ ->
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var contactsPermissionGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_CONTACTS
+            ) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+
+    val startupPermissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
         ElijahNotificationHelper.ensureChannel(context)
+        val contactsOk = results[Manifest.permission.READ_CONTACTS] == true ||
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_CONTACTS
+            ) == PackageManager.PERMISSION_GRANTED
+        contactsPermissionGranted = contactsOk
+        if (contactsOk) {
+            viewModel.syncDeviceContacts(context, force = true)
+        }
     }
 
     LaunchedEffect(Unit) {
         ElijahNotificationHelper.ensureChannel(context)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            !ElijahNotificationHelper.hasNotificationPermission(context)
-        ) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        val toRequest = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !ElijahNotificationHelper.hasNotificationPermission(context)
+            ) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            if (!contactsPermissionGranted) {
+                add(Manifest.permission.READ_CONTACTS)
+            }
+        }
+        if (toRequest.isNotEmpty()) {
+            startupPermissionsLauncher.launch(toRequest.toTypedArray())
+        } else if (contactsPermissionGranted) {
+            viewModel.syncDeviceContacts(context, force = true)
         }
     }
 
-    // Trigger system notification only for newly arriving unread items after initial load
+    // Automatically re-sync phone contacts whenever the address book changes or app resumes
+    DisposableEffect(contactsPermissionGranted, lifecycleOwner) {
+        if (!contactsPermissionGranted) {
+            return@DisposableEffect onDispose { }
+        }
+        val handler = Handler(Looper.getMainLooper())
+        val syncRunnable = Runnable {
+            viewModel.syncDeviceContacts(context, force = true)
+        }
+        val observer = object : ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) {
+                handler.removeCallbacks(syncRunnable)
+                handler.postDelayed(syncRunnable, 1_500L)
+            }
+        }
+        runCatching {
+            context.contentResolver.registerContentObserver(
+                ContactsContract.Contacts.CONTENT_URI,
+                true,
+                observer
+            )
+        }
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.syncDeviceContacts(context, force = false)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+        onDispose {
+            handler.removeCallbacks(syncRunnable)
+            runCatching { context.contentResolver.unregisterContentObserver(observer) }
+            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+        }
+    }
+
+    // Open exact chat thread when launched or woken from a message notification
+    LaunchedEffect(openConversationIdFromNotification, conversations) {
+        val convId = openConversationIdFromNotification
+        if (!convId.isNullOrBlank()) {
+            showActivityOverlay = true
+            inboxInitialTab = 0
+            viewModel.openConversationById(convId)
+            onConsumeOpenConversation()
+        }
+    }
+
+    // Trigger high-priority wake-up notifications for incoming messages & activity alerts
     var seenNotificationIds by remember { mutableStateOf<Set<String>?>(null) }
-    LaunchedEffect(notifications) {
+    var seenMessageKeys by remember { mutableStateOf<Set<String>?>(null) }
+    val lastNotifiedConvAtMs = remember { mutableMapOf<String, Long>() }
+    LaunchedEffect(notifications, activeConversation) {
         val prev = seenNotificationIds
         val currentIds = notifications.map { it.id }.toSet()
         if (prev != null) {
+            val nowMs = System.currentTimeMillis()
             notifications
                 .filter { !it.isRead && !prev.contains(it.id) }
                 .take(3)
                 .forEach { n ->
-                    ElijahNotificationHelper.showNotification(
-                        context = context,
-                        title = n.title,
-                        body = n.body,
-                        notificationKey = n.id
-                    )
+                    val isMessage = n.type == com.example.data.model.NotificationType.MESSAGE
+                    val convId = if (isMessage) n.targetId.takeIf { it.isNotBlank() } else null
+                    val isCurrentlyOpenChat = convId != null && activeConversation?.id == convId
+                    val recentlyNotified = convId != null &&
+                        (nowMs - (lastNotifiedConvAtMs[convId] ?: 0L)) < 5_000L
+                    if (!isCurrentlyOpenChat && !recentlyNotified) {
+                        if (convId != null) {
+                            lastNotifiedConvAtMs[convId] = nowMs
+                        }
+                        ElijahNotificationHelper.showNotification(
+                            context = context,
+                            title = n.title,
+                            body = n.body,
+                            notificationKey = convId?.let { "conv_msg_$it" } ?: n.id,
+                            conversationId = convId,
+                            wakeUpApp = isMessage
+                        )
+                    }
                 }
         }
         seenNotificationIds = currentIds
+    }
+
+    // Backup wake-up notification triggered directly from live conversation snapshots so new messages always wake the app
+    LaunchedEffect(conversations, activeConversation, currentUserId) {
+        val prevKeys = seenMessageKeys
+        val latestKeys = conversations.map { "${it.id}_${it.lastMessageAt}" }.toSet()
+        if (prevKeys != null) {
+            val nowMs = System.currentTimeMillis()
+            conversations
+                .filter { conv ->
+                    val key = "${conv.id}_${conv.lastMessageAt}"
+                    !prevKeys.contains(key) &&
+                        conv.lastMessageAt > 0L &&
+                        conv.lastMessageSenderId.isNotBlank() &&
+                        conv.lastMessageSenderId != currentUserId &&
+                        conv.unreadCountFor(currentUserId) > 0L &&
+                        activeConversation?.id != conv.id
+                }
+                .take(3)
+                .forEach { conv ->
+                    val recentlyNotified = (nowMs - (lastNotifiedConvAtMs[conv.id] ?: 0L)) < 5_000L
+                    if (!recentlyNotified) {
+                        lastNotifiedConvAtMs[conv.id] = nowMs
+                        ElijahNotificationHelper.showNotification(
+                            context = context,
+                            title = conv.otherName(currentUserId).ifBlank { "New message" },
+                            body = conv.lastMessage.ifBlank { "Sent you a message" },
+                            notificationKey = "conv_msg_${conv.id}",
+                            conversationId = conv.id,
+                            wakeUpApp = true
+                        )
+                    }
+                }
+        }
+        seenMessageKeys = latestKeys
     }
 
     var localToastMessage by remember { mutableStateOf<String?>(null) }
@@ -499,13 +682,14 @@ fun ElijahMainShell(
                                 onStartCallWithLookupResult = viewModel::startCallWithLookupResult,
                                 onVerifyLookupLive = viewModel::verifyUserLookupLive,
                                 onRegisterLookupPhone = viewModel::registerMyLookupPhone,
-                                onRecheckContacts = viewModel::recheckSavedContactsRegistration,
                                 onToggleContactFavorite = viewModel::toggleContactFavorite,
                                 onDeleteContact = viewModel::deleteContact,
-                                onImportPickedContact = { uri, openChatIfMatched ->
-                                    viewModel.importPickedDeviceContact(context, uri, openChatIfMatched)
+                                onSyncDeviceContacts = {
+                                    contactsPermissionGranted = true
+                                    viewModel.syncDeviceContacts(context, force = true)
                                 },
-                                onSyncDeviceContacts = { viewModel.syncDeviceContacts(context) },
+                                isAutoSyncingContacts = isAutoSyncingContacts,
+                                autoSyncSummary = lastAutoSyncSummary,
                                 onMarkNotificationRead = viewModel::markNotificationRead,
                                 onMarkAllNotificationsRead = viewModel::markAllNotificationsRead,
                                 onDeleteNotification = viewModel::deleteNotification,
@@ -589,9 +773,9 @@ fun ElijahMainShell(
                                 onRecordAdClick = viewModel::recordAdClick,
                                 onOpenAdReel = { reel -> overlayReelId = reel.id },
                                 onOpenAdsManager = { viewModel.openServicesSection(ServiceSection.ADS) },
-                                unreadInboxCount = totalUnreadInboxCount,
+                                unreadInboxCount = unreadMessagesCount,
                                 onOpenInbox = {
-                                    inboxInitialTab = 2
+                                    inboxInitialTab = 0
                                     showActivityOverlay = true
                                 },
                                 unreadMessagesCount = unreadMessagesCount,
@@ -653,7 +837,10 @@ fun ElijahMainShell(
                                 availableReels = combinedReels,
                                 onSelectSection = viewModel::selectServiceSection,
                                 onSelectPerson = viewModel::selectLedgerPerson,
-                                onOpenActivity = { showActivityOverlay = true },
+                                onOpenActivity = {
+                                    inboxInitialTab = 0
+                                    showActivityOverlay = true
+                                },
                                 onUpdateMyAccountId = viewModel::updateMyAccountId,
                                 onRequestTreasuryDisbursement = viewModel::requestTreasuryDisbursement,
                                 onTransferBetweenPeople = viewModel::transferBetweenPeople,
@@ -686,11 +873,16 @@ fun ElijahMainShell(
                                 likedReelIds = likedReelIds,
                                 savedReelIds = savedReelIds,
                                 followingCount = followingIds.size,
-                                unreadAlertsCount = totalUnreadInboxCount,
+                                unreadAlertsCount = unreadMessagesCount,
+                                accountNumber = bankAccount?.accountNumber.orEmpty(),
+                                phoneNumber = myLookupPhone,
                                 onUpdateProfile = viewModel::updateProfile,
                                 onDeleteReel = viewModel::deleteMyReel,
                                 onSelectReel = { reel -> overlayReelId = reel.id },
-                                onOpenActivity = { showActivityOverlay = true },
+                                onOpenActivity = {
+                                    inboxInitialTab = 0
+                                    showActivityOverlay = true
+                                },
                                 onSignOut = onSignOut,
                                 isGuestMode = isGuestMode,
                                 onSignInWithGoogle = {

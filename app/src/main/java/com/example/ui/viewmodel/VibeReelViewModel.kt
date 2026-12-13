@@ -63,6 +63,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -71,6 +73,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 
 fun Reel.creatorFollowKey(): String {
@@ -78,13 +81,14 @@ fun Reel.creatorFollowKey(): String {
     return "${cleanHandle}_${userId}".take(128)
 }
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, kotlinx.coroutines.FlowPreview::class)
 class VibeReelViewModel(
     private val repository: VibeReelRepository,
     private val currentUserId: String,
     initialDisplayName: String? = null,
     initialPhotoUrl: String? = null,
-    initialEmail: String? = null
+    initialEmail: String? = null,
+    initialPhoneNumber: String? = null
 ) : ViewModel() {
 
     private val _selectedTab = MutableStateFlow(MainTab.FEED)
@@ -136,6 +140,15 @@ class VibeReelViewModel(
     val loadingChatMediaIds: StateFlow<Set<String>> = _loadingChatMediaIds.asStateFlow()
 
     private val _activeCallId = MutableStateFlow<String?>(null)
+
+    private val _isAutoSyncingContacts = MutableStateFlow(false)
+    val isAutoSyncingContacts: StateFlow<Boolean> = _isAutoSyncingContacts.asStateFlow()
+
+    private val _lastAutoSyncSummary = MutableStateFlow("")
+    val lastAutoSyncSummary: StateFlow<String> = _lastAutoSyncSummary.asStateFlow()
+
+    private val syncInFlight = AtomicBoolean(false)
+    private var lastAutoSyncEpochMs = 0L
 
     private val moleculeUndoStack = ArrayDeque<MoleculeGraph>()
     private var draggingAtomId: String? = null
@@ -436,9 +449,44 @@ class VibeReelViewModel(
 
     init {
         viewModelScope.launch {
-            repository.ensureInitialData(initialDisplayName, initialPhotoUrl, initialEmail).onFailure { err ->
+            repository.ensureInitialData(
+                displayNameHint = initialDisplayName,
+                avatarUrlHint = initialPhotoUrl,
+                emailHint = initialEmail,
+                phoneHint = initialPhoneNumber
+            ).onSuccess { assignedId ->
+                if (!initialPhoneNumber.isNullOrBlank() && assignedId.isNotBlank()) {
+                    _statusMessage.value = "Welcome! Your VibeReel ID is $assignedId"
+                }
+            }.onFailure { err ->
                 Log.w(TAG, "Initial seed warning", err)
             }
+        }
+        // Automatically upgrade red-tick saved contacts to green ticks whenever directory updates arrive
+        viewModelScope.launch {
+            combine(contacts, userLookupEntries, people) { cList, lookupList, peopleList ->
+                Triple(cList, lookupList, peopleList)
+            }
+                .debounce(800L)
+                .distinctUntilChanged()
+                .collect { (snapshotContacts, snapshotLookup, snapshotPeople) ->
+                    if (snapshotContacts.isEmpty() || (snapshotLookup.isEmpty() && snapshotPeople.isEmpty())) {
+                        return@collect
+                    }
+                    val upgraded = snapshotContacts.mapNotNull { c ->
+                        UserLookupHelper.upgradeContactIfRegistered(
+                            contact = c,
+                            entries = snapshotLookup,
+                            people = snapshotPeople,
+                            myUid = currentUserId
+                        )
+                    }
+                    if (upgraded.isNotEmpty()) {
+                        upgraded.forEach { u ->
+                            repository.upsertContact(u)
+                        }
+                    }
+                }
         }
         viewModelScope.launch {
             repository.observeScienceElements().collect { elems ->
@@ -1786,80 +1834,84 @@ class VibeReelViewModel(
         }
     }
 
-    fun importPickedDeviceContact(
-        context: Context,
-        contactUri: Uri,
-        openChatIfMatched: Boolean = false
-    ) {
+    /**
+     * Automatically reads the device address book, cross-references the lookup
+     * directory for green/red registration ticks, and writes only new or changed
+     * contacts (preserving user favorites and custom edits).
+     */
+    fun syncDeviceContacts(context: Context, force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastAutoSyncEpochMs < 20_000L) return
+        if (!syncInFlight.compareAndSet(false, true)) return
         viewModelScope.launch {
-            val readRes = withContext(Dispatchers.IO) {
-                ContactsHelper.readPickedContact(context.applicationContext, contactUri)
-            }
-            val entry = readRes.getOrElse { err ->
-                _statusMessage.value = err.localizedMessage ?: "Could not read selected contact"
-                return@launch
-            }
-            val resolved = ContactsHelper.resolveDeviceContact(
-                entry = entry,
-                people = people.value,
-                currentUserId = currentUserId,
-                source = "CONTACTS_APP_PICK",
-                lookupEntries = userLookupEntries.value
-            )
-            repository.upsertContact(resolved)
-                .onSuccess { saved ->
-                    if (saved.isOnVibeReel) {
-                        if (openChatIfMatched) {
-                            startChatWithContact(saved)
-                        } else {
-                            _statusMessage.value = "Added ${saved.displayName} — registered on VibeReel"
-                        }
-                    } else {
-                        _statusMessage.value = "Added ${saved.displayName} — not registered yet, tap Invite"
-                    }
+            _isAutoSyncingContacts.value = true
+            try {
+                val readRes = withContext(Dispatchers.IO) {
+                    ContactsHelper.readDeviceContacts(context.applicationContext)
                 }
-                .onFailure { err ->
-                    _statusMessage.value = err.localizedMessage ?: "Could not save picked contact"
+                val entries = readRes.getOrElse { err ->
+                    Log.w(TAG, "Auto-sync contacts skipped", err)
+                    return@launch
                 }
-        }
-    }
+                lastAutoSyncEpochMs = System.currentTimeMillis()
+                if (entries.isEmpty()) {
+                    _lastAutoSyncSummary.value = "Auto-sync active • no phone numbers found"
+                    return@launch
+                }
+                val allPeople = people.value
+                val lookupSnapshot = userLookupEntries.value
+                val existingById = contacts.value.associateBy { it.id }
+                val existingByPhoneTail = contacts.value.mapNotNull { c ->
+                    val tail = ContactsHelper.normalizePhoneDigits(c.phoneNumber).takeLast(9)
+                    if (tail.length >= 6) tail to c else null
+                }.toMap()
 
-    fun syncDeviceContacts(context: Context) {
-        viewModelScope.launch {
-            val readRes = withContext(Dispatchers.IO) {
-                ContactsHelper.readDeviceContacts(context.applicationContext)
-            }
-            val entries = readRes.getOrElse { err ->
-                _statusMessage.value = err.localizedMessage ?: "Could not read phone contacts"
-                return@launch
-            }
-            if (entries.isEmpty()) {
-                _statusMessage.value = "No phone contacts with numbers found"
-                return@launch
-            }
-            val allPeople = people.value
-            val lookupSnapshot = userLookupEntries.value
-            val mapped = entries.map { entry ->
-                ContactsHelper.resolveDeviceContact(
-                    entry = entry,
-                    people = allPeople,
-                    currentUserId = currentUserId,
-                    source = "PHONE_IMPORT",
-                    lookupEntries = lookupSnapshot
-                )
-            }
-            val matchedCount = mapped.count { it.isOnVibeReel }
-            repository.importContacts(mapped)
-                .onSuccess { savedCount ->
-                    _statusMessage.value = if (matchedCount > 0) {
-                        "Synced $savedCount contacts ($matchedCount registered on VibeReel)"
+                val toUpsert = mutableListOf<SavedContact>()
+                var matchedTotal = 0
+                entries.forEach { entry ->
+                    val resolved = ContactsHelper.resolveDeviceContact(
+                        entry = entry,
+                        people = allPeople,
+                        currentUserId = currentUserId,
+                        source = "AUTO_SYNC",
+                        lookupEntries = lookupSnapshot
+                    )
+                    if (resolved.isOnVibeReel) matchedTotal++
+                    val tail = entry.normalizedDigits.takeLast(9)
+                    val existing = existingById[resolved.id] ?: if (tail.length >= 6) existingByPhoneTail[tail] else null
+                    val merged = if (existing != null) {
+                        resolved.copy(
+                            id = existing.id,
+                            isFavorite = existing.isFavorite,
+                            displayName = if (existing.source == "MANUAL") existing.displayName else resolved.displayName
+                        )
                     } else {
-                        "Synced $savedCount phone contacts"
+                        resolved
+                    }
+                    val changed = existing == null ||
+                        existing.displayName != merged.displayName ||
+                        existing.phoneNumber != merged.phoneNumber ||
+                        existing.linkedUid != merged.linkedUid ||
+                        existing.handle != merged.handle ||
+                        existing.accountNumber != merged.accountNumber
+                    if (changed) {
+                        toUpsert.add(merged)
                     }
                 }
-                .onFailure { err ->
-                    _statusMessage.value = err.localizedMessage ?: "Failed to sync contacts"
+                if (toUpsert.isNotEmpty()) {
+                    repository.importContacts(toUpsert).onFailure { err ->
+                        Log.w(TAG, "Auto-sync import error", err)
+                    }
                 }
+                _lastAutoSyncSummary.value = if (matchedTotal > 0) {
+                    "Auto-synced ${entries.size} contacts • $matchedTotal on VibeReel"
+                } else {
+                    "Auto-synced ${entries.size} phone contacts"
+                }
+            } finally {
+                _isAutoSyncingContacts.value = false
+                syncInFlight.set(false)
+            }
         }
     }
 

@@ -1,9 +1,6 @@
 package com.example.ui.components
 
-import android.app.Activity
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -61,7 +58,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,10 +88,7 @@ import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.PulseCoral
 import com.example.ui.theme.SuccessMint
 import com.example.ui.theme.WarningAmber
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,7 +102,6 @@ fun AddEditContactSheet(
     onSave: (SavedContact) -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var nameInput by remember(editingContact) { mutableStateOf(editingContact?.displayName ?: "") }
     var phoneInput by remember(editingContact) {
@@ -118,35 +110,6 @@ fun AddEditContactSheet(
     var handleInput by remember(editingContact) { mutableStateOf(editingContact?.handle ?: "") }
     var aboutInput by remember(editingContact) { mutableStateOf(editingContact?.about ?: "") }
     var isFavorite by remember(editingContact) { mutableStateOf(editingContact?.isFavorite ?: false) }
-    var pickedFromContactsApp by remember(editingContact) {
-        mutableStateOf(editingContact?.source == "CONTACTS_APP_PICK")
-    }
-
-    val systemContactPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val uri = result.data?.data ?: return@rememberLauncherForActivityResult
-            scope.launch {
-                val readRes = withContext(Dispatchers.IO) {
-                    ContactsHelper.readPickedContact(context.applicationContext, uri)
-                }
-                readRes.onSuccess { entry ->
-                    nameInput = entry.displayName
-                    if (entry.phoneNumber.isNotBlank()) {
-                        phoneInput = entry.phoneNumber
-                    }
-                    pickedFromContactsApp = true
-                }.onFailure { err ->
-                    Toast.makeText(
-                        context,
-                        err.localizedMessage ?: "Could not read selected contact",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-        }
-    }
 
     val localLookupResult = remember(lookupEntries, people, currentUserId, phoneInput, handleInput) {
         UserLookupHelper.verifyContactCandidate(
@@ -251,43 +214,11 @@ fun AddEditContactSheet(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Pick from Contacts app or enter details manually",
+                        text = "Edit contact details or check registration status",
                         style = MaterialTheme.typography.labelSmall,
                         color = MistGray
                     )
                 }
-            }
-
-            OutlinedButton(
-                onClick = {
-                    runCatching {
-                        systemContactPickerLauncher.launch(ContactsHelper.buildPickContactIntent())
-                    }.onFailure {
-                        Toast.makeText(
-                            context,
-                            "No Contacts app available on this device",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                },
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("sheet_pick_from_contacts_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Contacts,
-                    contentDescription = null,
-                    tint = NeonCyan,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Pick from Contacts app",
-                    color = NeonCyan,
-                    fontWeight = FontWeight.SemiBold
-                )
             }
 
             OutlinedTextField(
@@ -450,10 +381,7 @@ fun AddEditContactSheet(
                             else "Hey there! I am using VibeReel"
                         },
                         isFavorite = isFavorite,
-                        source = when {
-                            pickedFromContactsApp -> "CONTACTS_APP_PICK"
-                            else -> editingContact?.source ?: "MANUAL"
-                        }
+                        source = editingContact?.source ?: "MANUAL"
                     )
                     onSave(toSave)
                     onDismiss()
@@ -534,20 +462,24 @@ fun SavedContactRow(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
 
+    val isRegistered = contact.isOnVibeReel
+    val statusColor = if (isRegistered) SuccessMint else ErrorRed
+
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = ObsidianSurface,
+        color = statusColor.copy(alpha = 0.12f),
         modifier = Modifier
             .fillMaxWidth()
             .border(
-                width = 0.8.dp,
-                color = if (contact.isFavorite) WarningAmber.copy(alpha = 0.45f) else ObsidianOutline,
+                width = 1.2.dp,
+                color = if (contact.isFavorite) WarningAmber.copy(alpha = 0.8f) else statusColor.copy(alpha = 0.65f),
                 shape = RoundedCornerShape(14.dp)
             )
             .clip(RoundedCornerShape(14.dp))
             .clickable {
-                if (contact.isOnVibeReel) onChat() else onInvite()
+                if (isRegistered) onChat() else onInvite()
             }
+            .testTag(if (isRegistered) "contact_row_registered_${contact.id}" else "contact_row_unregistered_${contact.id}")
     ) {
         Row(
             modifier = Modifier
@@ -561,10 +493,10 @@ fun SavedContactRow(
                         .size(46.dp)
                         .clip(CircleShape)
                         .background(
-                            if (contact.isOnVibeReel) {
-                                Brush.linearGradient(listOf(SuccessMint, NeonCyan))
+                            if (isRegistered) {
+                                Brush.linearGradient(listOf(SuccessMint, Color(0xFF10B981)))
                             } else {
-                                Brush.linearGradient(listOf(Color(0xFF334155), Color(0xFF1E293B)))
+                                Brush.linearGradient(listOf(ErrorRed, Color(0xFFB91C1C)))
                             }
                         ),
                     contentAlignment = Alignment.Center
@@ -572,7 +504,7 @@ fun SavedContactRow(
                     Text(
                         text = contact.displayName.firstOrNull()?.uppercaseChar()?.toString() ?: "C",
                         style = MaterialTheme.typography.titleMedium,
-                        color = if (contact.isOnVibeReel) Color.Black else Color.White,
+                        color = if (isRegistered) Color.Black else Color.White,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -693,12 +625,13 @@ fun ContactsDirectoryMemberRow(
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = ObsidianSurface,
+        color = SuccessMint.copy(alpha = 0.12f),
         modifier = Modifier
             .fillMaxWidth()
-            .border(0.8.dp, ObsidianOutline, RoundedCornerShape(14.dp))
+            .border(1.2.dp, SuccessMint.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onChat)
+            .testTag("directory_member_registered_${person.ownerUid}")
     ) {
         Row(
             modifier = Modifier
@@ -711,13 +644,13 @@ fun ContactsDirectoryMemberRow(
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(NeonCyan, ElectricViolet))),
+                        .background(Brush.linearGradient(listOf(SuccessMint, Color(0xFF10B981)))),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = person.name.firstOrNull()?.uppercaseChar()?.toString() ?: "M",
                         style = MaterialTheme.typography.titleMedium,
-                        color = Color.White,
+                        color = Color.Black,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -738,9 +671,9 @@ fun ContactsDirectoryMemberRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${person.handle} • ID ${person.accountNumber}",
+                    text = "Registered • ${person.handle} • ID ${person.accountNumber}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MistGray,
+                    color = SuccessMint,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
