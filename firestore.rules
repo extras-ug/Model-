@@ -206,5 +206,28 @@ service cloud.firestore {
         allow delete: if isSignedIn() && request.auth.uid in resource.data.participantUids;
       }
     }
+
+    // --- Registered User Lookup Table (Green/Red Tick Verification) ---
+    match /user_lookup/{lookupKey} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.lookupKey == lookupKey &&
+        request.resource.data.kind in ['HANDLE', 'ACCOUNT_ID', 'PHONE'] &&
+        request.resource.data.displayName is string &&
+        request.resource.data.displayName.size() >= 1 &&
+        request.resource.data.displayName.size() <= 80 &&
+        request.resource.data.handle is string &&
+        request.resource.data.handle.size() <= 40 &&
+        request.resource.data.accountNumber is string &&
+        request.resource.data.accountNumber.size() <= 40 &&
+        request.resource.data.verified == true;
+      allow update: if isSignedIn() &&
+        resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.lookupKey == lookupKey &&
+        request.resource.data.kind == resource.data.kind;
+      allow delete: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+    }
   }
 }

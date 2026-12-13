@@ -26,6 +26,7 @@ import com.example.data.model.StudioCatalogConfig
 import com.example.data.model.TechProjectRecord
 import com.example.data.model.TechProjectType
 import com.example.data.model.TransactionCategory
+import com.example.data.model.UserLookupEntry
 import com.example.data.model.UserProfile
 import com.example.data.model.VibeReelCatalog
 import com.example.science.ChemElementSpec
@@ -90,6 +91,7 @@ class VibeReelRepository(
     private fun contactsCol() = userDoc().collection("contacts")
     private fun conversationsCol() = firestoreDb().collection("conversations")
     private fun callsCol() = firestoreDb().collection("calls")
+    private fun userLookupCol() = firestoreDb().collection("user_lookup")
 
     // Database-backed catalogs
     private fun soundsCol() = firestoreDb().collection("app_sounds")
@@ -621,6 +623,18 @@ class VibeReelRepository(
                 batch.commit().await()
             }
 
+            // 7. Keep the normalized user_lookup table synchronized for green/red tick verification
+            runCatching {
+                val pSnap = userDoc().get().await()
+                val wSnap = myWalletRef().get().await()
+                syncMyUserLookupEntries(
+                    displayName = pSnap.getString("displayName") ?: cleanName,
+                    handle = pSnap.getString("handle") ?: defaultHandle,
+                    accountNumber = wSnap.getString("accountNumber") ?: "",
+                    phoneNumber = pSnap.getString("lookupPhone") ?: ""
+                )
+            }
+
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -845,6 +859,16 @@ class VibeReelRepository(
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
+            }
+            runCatching {
+                val pSnap = userDoc().get().await()
+                val wSnap = myWalletRef().get().await()
+                syncMyUserLookupEntries(
+                    displayName = cleanName,
+                    handle = formattedHandle,
+                    accountNumber = wSnap.getString("accountNumber") ?: "",
+                    phoneNumber = pSnap.getString("lookupPhone") ?: ""
+                )
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1214,6 +1238,15 @@ class VibeReelRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            runCatching {
+                val pSnap = userDoc().get().await()
+                syncMyUserLookupEntries(
+                    displayName = pSnap.getString("displayName") ?: "Creator",
+                    handle = pSnap.getString("handle") ?: "",
+                    accountNumber = cleanId,
+                    phoneNumber = pSnap.getString("lookupPhone") ?: ""
+                )
+            }
             Result.success(cleanId)
         } catch (e: CancellationException) {
             throw e
@@ -3337,6 +3370,125 @@ class VibeReelRepository(
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    // --- Registered User Lookup Table (Green/Red Tick Verification) ---
+
+    fun observeUserLookup(): Flow<List<UserLookupEntry>> =
+        guestStore?.observeUserLookup() ?: userLookupCol()
+            .snapshots()
+            .map { snap ->
+                snap.documents.mapNotNull { FirestoreMapper.toUserLookupEntry(it) }
+            }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                Log.w(TAG, "Error observing user_lookup", error)
+                emit(emptyList())
+            }
+
+    fun observeMyLookupPhone(): Flow<String> =
+        guestStore?.observeMyLookupPhone() ?: userDoc()
+            .snapshots()
+            .map { doc -> doc.getString("lookupPhone") ?: "" }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                emit("")
+            }
+
+    suspend fun syncMyUserLookupEntries(
+        displayName: String,
+        handle: String,
+        accountNumber: String,
+        phoneNumber: String = ""
+    ): Result<Unit> {
+        if (guestStore != null) return Result.success(Unit)
+        return try {
+            val uid = requireUid()
+            val desired = UserLookupHelper.buildEntriesForUser(
+                uid = uid,
+                displayName = displayName,
+                handle = handle,
+                accountNumber = accountNumber,
+                phoneNumber = phoneNumber
+            )
+            val desiredKeys = desired.map { it.lookupKey }.toSet()
+
+            // Remove stale keys previously owned by this user (e.g. after renaming handle or phone)
+            val existingSnap = userLookupCol().whereEqualTo("ownerUid", uid).get().await()
+            val batch = firestoreDb().batch()
+            existingSnap.documents.forEach { doc ->
+                if (doc.id !in desiredKeys) {
+                    batch.delete(doc.reference)
+                }
+            }
+            desired.forEach { entry ->
+                if (isValidDocId(entry.lookupKey)) {
+                    val payload = mapOf(
+                        "lookupKey" to entry.lookupKey,
+                        "kind" to entry.kind,
+                        "ownerUid" to uid,
+                        "displayName" to entry.displayName,
+                        "handle" to entry.handle,
+                        "accountNumber" to entry.accountNumber,
+                        "verified" to true,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    batch.set(userLookupCol().document(entry.lookupKey), payload)
+                }
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "syncMyUserLookupEntries failed", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun registerMyLookupPhone(phone: String): Result<String> {
+        guestStore?.let { return it.registerMyLookupPhone(phone) }
+        return try {
+            val uid = requireUid()
+            val cleanPhone = phone.trim().take(32)
+            if (cleanPhone.isNotEmpty() && ContactsHelper.normalizePhoneDigits(cleanPhone).length < 6) {
+                return Result.failure(IllegalArgumentException("Enter a valid phone number (at least 6 digits)"))
+            }
+            val pSnap = userDoc().get().await()
+            val wSnap = myWalletRef().get().await()
+            userDoc().update(
+                mapOf(
+                    "lookupPhone" to cleanPhone,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            syncMyUserLookupEntries(
+                displayName = pSnap.getString("displayName") ?: "Creator",
+                handle = pSnap.getString("handle") ?: "",
+                accountNumber = wSnap.getString("accountNumber") ?: "",
+                phoneNumber = cleanPhone
+            )
+            Result.success(cleanPhone)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun lookupUserDirect(query: String): UserLookupEntry? {
+        if (guestStore != null) return null
+        val keys = UserLookupHelper.extractLookupKeys(query)
+        for (key in keys) {
+            if (isValidDocId(key)) {
+                val doc = runCatching { userLookupCol().document(key).get().await() }.getOrNull()
+                val parsed = doc?.let { FirestoreMapper.toUserLookupEntry(it) }
+                if (parsed != null && parsed.ownerUid != TREASURY_UID) {
+                    return parsed
+                }
+            }
+        }
+        return null
     }
 
     companion object {

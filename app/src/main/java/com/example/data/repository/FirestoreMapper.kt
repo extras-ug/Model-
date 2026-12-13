@@ -593,4 +593,20 @@ internal object FirestoreMapper {
             updatedAt = doc.millis("updatedAt")
         )
     }
+
+    fun toUserLookupEntry(doc: DocumentSnapshot): com.example.data.model.UserLookupEntry? {
+        if (!doc.exists()) return null
+        val ownerUid = doc.getString("ownerUid") ?: return null
+        if (ownerUid.isBlank()) return null
+        return com.example.data.model.UserLookupEntry(
+            lookupKey = doc.getString("lookupKey") ?: doc.id,
+            kind = doc.getString("kind") ?: "HANDLE",
+            ownerUid = ownerUid,
+            displayName = sanitizeBrand(doc.getString("displayName") ?: "Member"),
+            handle = sanitizeBrand(doc.getString("handle") ?: ""),
+            accountNumber = doc.getString("accountNumber") ?: "",
+            verified = doc.getBoolean("verified") ?: true,
+            updatedAt = doc.millis("updatedAt")
+        )
+    }
 }

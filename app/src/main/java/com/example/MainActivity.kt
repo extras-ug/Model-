@@ -236,6 +236,8 @@ fun ElijahMainShell(
     val unreadNotificationsCount by viewModel.unreadNotificationsCount.collectAsStateWithLifecycle()
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
     val contacts by viewModel.contacts.collectAsStateWithLifecycle()
+    val userLookupEntries by viewModel.userLookupEntries.collectAsStateWithLifecycle()
+    val myLookupPhone by viewModel.myLookupPhone.collectAsStateWithLifecycle()
     val unreadMessagesCount by viewModel.unreadMessagesCount.collectAsStateWithLifecycle()
     val activeConversation by viewModel.activeConversation.collectAsStateWithLifecycle()
     val activeMessages by viewModel.activeMessages.collectAsStateWithLifecycle()
@@ -476,8 +478,13 @@ fun ElijahMainShell(
                                 savedReelIds = savedReelIds,
                                 followingIds = followingIds,
                                 currentUserId = currentUserId,
+                                myDisplayName = userProfile?.displayName ?: initialDisplayName.orEmpty(),
+                                myHandle = userProfile?.handle.orEmpty(),
+                                myAccountNumber = bankAccount?.accountNumber.orEmpty(),
+                                myLookupPhone = myLookupPhone,
                                 people = people,
                                 contacts = contacts,
+                                userLookupEntries = userLookupEntries,
                                 conversations = conversations,
                                 notifications = notifications,
                                 onSelectReel = { reel -> overlayReelId = reel.id },
@@ -487,6 +494,12 @@ fun ElijahMainShell(
                                 onStartCallWithContact = viewModel::startCallWithContact,
                                 onSaveContact = viewModel::saveContact,
                                 onSavePersonAsContact = viewModel::savePersonAsContact,
+                                onSaveLookupResult = viewModel::saveLookupResultAsContact,
+                                onStartChatWithLookupResult = viewModel::startChatWithLookupResult,
+                                onStartCallWithLookupResult = viewModel::startCallWithLookupResult,
+                                onVerifyLookupLive = viewModel::verifyUserLookupLive,
+                                onRegisterLookupPhone = viewModel::registerMyLookupPhone,
+                                onRecheckContacts = viewModel::recheckSavedContactsRegistration,
                                 onToggleContactFavorite = viewModel::toggleContactFavorite,
                                 onDeleteContact = viewModel::deleteContact,
                                 onImportPickedContact = { uri, openChatIfMatched ->
@@ -611,7 +624,6 @@ fun ElijahMainShell(
                                 onExportMol = { viewModel.exportMoleculeMolFile(context) },
                                 onAiPromptChange = viewModel::updateScienceAiPrompt,
                                 onRunAi = viewModel::runElijahScienceAi,
-                                onSaveServerConfig = viewModel::setScienceServerConfig,
                                 savedMolecules = savedMolecules,
                                 techProjects = techProjects,
                                 onSaveMoleculeToCloud = viewModel::saveCurrentMoleculeToCloud,

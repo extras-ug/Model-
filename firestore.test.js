@@ -523,3 +523,59 @@ test("Realtime saved contacts enforce strict owner-only privacy", async () => {
   // Alice can delete her own contact
   await assertSucceeds(contactRef.delete());
 });
+
+test("User lookup table allows signed-in reads and strictly owner-scoped writes", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const anonDb = testEnv.unauthenticatedContext().firestore();
+  const ts = pastDate();
+
+  const aliceHandleRef = aliceDb.collection("user_lookup").doc("h_alice");
+  await assertSucceeds(
+    aliceHandleRef.set({
+      lookupKey: "h_alice",
+      kind: "HANDLE",
+      ownerUid: ALICE_UID,
+      displayName: "Alice",
+      handle: "@alice",
+      accountNumber: "0700111222",
+      verified: true,
+      updatedAt: ts,
+    })
+  );
+
+  // Bob (signed in) can look up Alice
+  await assertSucceeds(bobDb.collection("user_lookup").doc("h_alice").get());
+  await assertSucceeds(bobDb.collection("user_lookup").get());
+
+  // Unauthenticated users cannot read lookup table
+  await assertFails(anonDb.collection("user_lookup").doc("h_alice").get());
+
+  // Bob cannot overwrite, spoof, or delete Alice's lookup entry
+  await assertFails(bobDb.collection("user_lookup").doc("h_alice").update({ displayName: "Hijacked", ownerUid: BOB_UID }));
+  await assertFails(bobDb.collection("user_lookup").doc("h_alice").delete());
+  await assertFails(
+    bobDb.collection("user_lookup").doc("h_spoof").set({
+      lookupKey: "h_spoof",
+      kind: "HANDLE",
+      ownerUid: ALICE_UID,
+      displayName: "Spoof",
+      handle: "@spoof",
+      accountNumber: "123456",
+      verified: true,
+      updatedAt: ts,
+    })
+  );
+
+  // Alice can update and delete her own lookup entry
+  await assertSucceeds(
+    aliceHandleRef.update({
+      ownerUid: ALICE_UID,
+      lookupKey: "h_alice",
+      displayName: "Alice Creator",
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(aliceHandleRef.delete());
+});
+

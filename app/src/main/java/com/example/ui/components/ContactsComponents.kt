@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Contacts
@@ -56,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,8 +77,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.PersonAccount
 import com.example.data.model.SavedContact
+import com.example.data.model.UserLookupEntry
+import com.example.data.model.UserLookupResult
+import com.example.data.model.UserLookupStatus
 import com.example.data.repository.ContactsHelper
+import com.example.data.repository.UserLookupHelper
 import com.example.ui.theme.ElectricViolet
+import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.MistGray
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.ObsidianElevated
@@ -86,6 +93,7 @@ import com.example.ui.theme.PulseCoral
 import com.example.ui.theme.SuccessMint
 import com.example.ui.theme.WarningAmber
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -93,8 +101,10 @@ import kotlinx.coroutines.withContext
 @Composable
 fun AddEditContactSheet(
     people: List<PersonAccount>,
+    lookupEntries: List<UserLookupEntry> = emptyList(),
     currentUserId: String,
     editingContact: SavedContact? = null,
+    onVerifyLive: (suspend (String) -> UserLookupResult)? = null,
     onDismiss: () -> Unit,
     onSave: (SavedContact) -> Unit
 ) {
@@ -138,13 +148,58 @@ fun AddEditContactSheet(
         }
     }
 
-    val matchedPerson = remember(people, currentUserId, phoneInput, handleInput) {
-        ContactsHelper.matchPerson(
+    val localLookupResult = remember(lookupEntries, people, currentUserId, phoneInput, handleInput) {
+        UserLookupHelper.verifyContactCandidate(
+            phone = phoneInput,
+            handle = handleInput,
+            accountNumber = "",
+            entries = lookupEntries,
             people = people,
-            currentUserId = currentUserId,
-            phoneOrId = phoneInput,
-            handle = handleInput
+            myUid = currentUserId
         )
+    }
+
+    var liveLookupOverride by remember { mutableStateOf<UserLookupResult?>(null) }
+    var isCheckingLive by remember { mutableStateOf(false) }
+
+    val primaryLookupQuery = remember(phoneInput, handleInput) {
+        handleInput.trim().ifBlank { phoneInput.trim() }
+    }
+
+    LaunchedEffect(primaryLookupQuery, localLookupResult.status) {
+        liveLookupOverride = null
+        if (onVerifyLive != null && primaryLookupQuery.length >= 3 && !localLookupResult.isRegistered) {
+            isCheckingLive = true
+            delay(300L)
+            val checked = runCatching { onVerifyLive(primaryLookupQuery) }.getOrNull()
+            if (checked != null && checked.isRegistered) {
+                liveLookupOverride = checked
+            }
+            isCheckingLive = false
+        } else {
+            isCheckingLive = false
+        }
+    }
+
+    val effectiveLookupResult = if (liveLookupOverride?.isRegistered == true) {
+        liveLookupOverride ?: localLookupResult
+    } else {
+        localLookupResult
+    }
+    val hasIdentifierInput = phoneInput.trim().length >= 3 || handleInput.trim().length >= 2
+    val matchedEntry = effectiveLookupResult.takeIf { it.status == UserLookupStatus.REGISTERED }?.entry
+    val matchedPerson = remember(people, matchedEntry) {
+        matchedEntry?.let { e -> people.firstOrNull { !it.isTreasury && it.ownerUid == e.ownerUid } }
+    }
+    val phoneFieldCheck = remember(phoneInput, lookupEntries, people, currentUserId) {
+        val q = phoneInput.trim()
+        if (q.length < 3) null
+        else UserLookupHelper.lookupQuery(q, lookupEntries, people, currentUserId)
+    }
+    val handleFieldCheck = remember(handleInput, lookupEntries, people, currentUserId) {
+        val q = handleInput.trim()
+        if (q.length < 2) null
+        else UserLookupHelper.lookupQuery(q, lookupEntries, people, currentUserId)
     }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -254,6 +309,18 @@ fun AddEditContactSheet(
                 label = { Text("Phone or Account ID") },
                 placeholder = { Text("+1 555 010 2030 or 0732884216", color = MistGray) },
                 leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null, tint = MistGray) },
+                trailingIcon = {
+                    val status = phoneFieldCheck
+                    if (status != null) {
+                        val ok = status.isRegistered || (liveLookupOverride?.isRegistered == true && handleInput.isBlank())
+                        Icon(
+                            imageVector = if (ok) Icons.Rounded.CheckCircle else Icons.Rounded.Cancel,
+                            contentDescription = if (ok) "Registered" else "Not registered",
+                            tint = if (ok) SuccessMint else ErrorRed,
+                            modifier = Modifier.testTag(if (ok) "phone_lookup_tick_green" else "phone_lookup_tick_red")
+                        )
+                    }
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 singleLine = true,
                 colors = fieldColors,
@@ -267,6 +334,18 @@ fun AddEditContactSheet(
                 onValueChange = { if (it.length <= 32) handleInput = it },
                 label = { Text("@handle (optional)") },
                 placeholder = { Text("@creator", color = MistGray) },
+                trailingIcon = {
+                    val status = handleFieldCheck
+                    if (status != null) {
+                        val ok = status.isRegistered || (liveLookupOverride?.isRegistered == true)
+                        Icon(
+                            imageVector = if (ok) Icons.Rounded.CheckCircle else Icons.Rounded.Cancel,
+                            contentDescription = if (ok) "Registered" else "Not registered",
+                            tint = if (ok) SuccessMint else ErrorRed,
+                            modifier = Modifier.testTag(if (ok) "handle_lookup_tick_green" else "handle_lookup_tick_red")
+                        )
+                    }
+                },
                 singleLine = true,
                 colors = fieldColors,
                 modifier = Modifier
@@ -284,39 +363,14 @@ fun AddEditContactSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            if (matchedPerson != null) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = SuccessMint.copy(alpha = 0.14f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, SuccessMint.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = "Matched",
-                            tint = SuccessMint
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "On VibeReel: ${matchedPerson.name}",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "${matchedPerson.handle} • ID ${matchedPerson.accountNumber}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = SuccessMint
-                            )
-                        }
+            if (hasIdentifierInput) {
+                LookupStatusBanner(
+                    result = effectiveLookupResult,
+                    isChecking = isCheckingLive,
+                    onInvite = {
+                        ContactsHelper.shareInvite(context, nameInput.ifBlank { phoneInput.ifBlank { handleInput } })
                     }
-                }
+                )
             }
 
             Row(
@@ -380,10 +434,10 @@ fun AddEditContactSheet(
                     val cleanName = nameInput.trim()
                     val cleanPhone = phoneInput.trim()
                     val formattedHandle = ContactsHelper.cleanHandle(
-                        handleInput.ifBlank { matchedPerson?.handle ?: "" }
+                        handleInput.ifBlank { matchedEntry?.handle ?: matchedPerson?.handle ?: "" }
                     )
-                    val linkedUid = matchedPerson?.ownerUid ?: editingContact?.linkedUid.orEmpty()
-                    val acctNum = matchedPerson?.accountNumber ?: editingContact?.accountNumber.orEmpty()
+                    val linkedUid = matchedEntry?.ownerUid ?: matchedPerson?.ownerUid ?: editingContact?.linkedUid.orEmpty()
+                    val acctNum = matchedEntry?.accountNumber ?: matchedPerson?.accountNumber ?: editingContact?.accountNumber.orEmpty()
                     val toSave = SavedContact(
                         id = editingContact?.id ?: "",
                         displayName = cleanName,
@@ -392,7 +446,7 @@ fun AddEditContactSheet(
                         accountNumber = acctNum,
                         linkedUid = linkedUid,
                         about = aboutInput.trim().ifBlank {
-                            if (matchedPerson != null) "On VibeReel • ${matchedPerson.handle}"
+                            if (matchedEntry != null) "On VibeReel • ${matchedEntry.handle.ifBlank { "Verified" }}"
                             else "Hey there! I am using VibeReel"
                         },
                         isFavorite = isFavorite,
@@ -522,10 +576,15 @@ fun SavedContactRow(
                         fontWeight = FontWeight.Bold
                     )
                 }
+                RegistrationTickBadge(
+                    isRegistered = contact.isOnVibeReel,
+                    size = 18.dp,
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                )
                 if (contact.isFavorite) {
                     Box(
                         modifier = Modifier
-                            .align(Alignment.BottomEnd)
+                            .align(Alignment.TopEnd)
                             .size(16.dp)
                             .clip(CircleShape)
                             .background(ObsidianSurface),
@@ -554,14 +613,17 @@ fun SavedContactRow(
                 Text(
                     text = if (contact.isOnVibeReel) {
                         listOfNotNull(
-                            contact.handle.takeIf { it.isNotBlank() },
-                            contact.about.takeIf { it.isNotBlank() }
-                        ).joinToString(" • ").ifBlank { "On VibeReel" }
+                            "Registered",
+                            contact.handle.takeIf { it.isNotBlank() }
+                        ).joinToString(" • ")
                     } else {
-                        contact.phoneNumber.ifBlank { contact.handle.ifBlank { "Not on VibeReel yet" } }
+                        listOfNotNull(
+                            "Not registered",
+                            contact.phoneNumber.ifBlank { contact.handle }.takeIf { it.isNotBlank() }
+                        ).joinToString(" • ")
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (contact.isOnVibeReel) MistGray else ElectricViolet,
+                    color = if (contact.isOnVibeReel) SuccessMint else ErrorRed,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -580,9 +642,9 @@ fun SavedContactRow(
             } else {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = ElectricViolet.copy(alpha = 0.2f),
+                    color = ErrorRed.copy(alpha = 0.16f),
                     modifier = Modifier
-                        .border(1.dp, ElectricViolet.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                        .border(1.dp, ErrorRed.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
                         .clip(RoundedCornerShape(999.dp))
                         .clickable(onClick = onInvite)
                 ) {
@@ -591,7 +653,7 @@ fun SavedContactRow(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(Icons.Rounded.Share, contentDescription = null, tint = ElectricViolet, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Rounded.Share, contentDescription = null, tint = ErrorRed, modifier = Modifier.size(14.dp))
                         Text("Invite", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.SemiBold)
                     }
                 }
@@ -644,18 +706,25 @@ fun ContactsDirectoryMemberRow(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(NeonCyan, ElectricViolet))),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = person.name.firstOrNull()?.uppercaseChar()?.toString() ?: "M",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
+            Box {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(NeonCyan, ElectricViolet))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = person.name.firstOrNull()?.uppercaseChar()?.toString() ?: "M",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                RegistrationTickBadge(
+                    isRegistered = true,
+                    size = 16.dp,
+                    modifier = Modifier.align(Alignment.BottomEnd)
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))

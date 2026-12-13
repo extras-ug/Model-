@@ -6,6 +6,8 @@ import android.net.Uri
 import android.provider.ContactsContract
 import com.example.data.model.PersonAccount
 import com.example.data.model.SavedContact
+import com.example.data.model.UserLookupEntry
+import com.example.data.model.UserLookupStatus
 
 data class DeviceContactEntry(
     val displayName: String,
@@ -133,31 +135,52 @@ object ContactsHelper {
     }
 
     /**
-     * Resolves a picked or synced device contact against registered members.
+     * Resolves a picked or synced device contact against the normalized user_lookup
+     * table first, falling back to registered wallet members.
      */
     fun resolveDeviceContact(
         entry: DeviceContactEntry,
         people: List<PersonAccount>,
         currentUserId: String,
-        source: String = "CONTACTS_APP_PICK"
+        source: String = "CONTACTS_APP_PICK",
+        lookupEntries: List<UserLookupEntry> = emptyList()
     ): SavedContact {
-        val matched = matchPerson(
-            people = people,
-            currentUserId = currentUserId,
-            phoneOrId = entry.phoneNumber
-        )
+        val lookupMatch = if (lookupEntries.isNotEmpty() || entry.phoneNumber.isNotBlank()) {
+            UserLookupHelper.lookupQuery(
+                query = entry.phoneNumber,
+                entries = lookupEntries,
+                people = people,
+                myUid = currentUserId
+            )
+        } else null
+        val matchedEntry = lookupMatch?.takeIf { it.status == UserLookupStatus.REGISTERED }?.entry
+        val matchedPerson = if (matchedEntry == null) {
+            matchPerson(
+                people = people,
+                currentUserId = currentUserId,
+                phoneOrId = entry.phoneNumber
+            )
+        } else null
+        val linkedUid = matchedEntry?.ownerUid ?: matchedPerson?.ownerUid.orEmpty()
+        val matchedHandle = matchedEntry?.handle ?: matchedPerson?.handle.orEmpty()
+        val matchedAcct = matchedEntry?.accountNumber ?: matchedPerson?.accountNumber.orEmpty()
+        val isRegistered = linkedUid.isNotBlank()
         return SavedContact(
             id = contactDocId(
-                linkedUid = matched?.ownerUid.orEmpty(),
+                linkedUid = linkedUid,
                 phoneDigits = entry.normalizedDigits,
                 fallbackName = entry.displayName
             ),
             displayName = entry.displayName,
             phoneNumber = entry.phoneNumber,
-            handle = matched?.handle.orEmpty(),
-            accountNumber = matched?.accountNumber.orEmpty(),
-            linkedUid = matched?.ownerUid.orEmpty(),
-            about = if (matched != null) "On VibeReel • ${matched.handle}" else "Hey there! I am using VibeReel",
+            handle = matchedHandle,
+            accountNumber = matchedAcct,
+            linkedUid = linkedUid,
+            about = if (isRegistered) {
+                "On VibeReel • ${matchedHandle.ifBlank { "Verified" }}"
+            } else {
+                "Hey there! I am using VibeReel"
+            },
             source = source
         )
     }

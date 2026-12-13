@@ -30,12 +30,16 @@ import com.example.data.model.StudioCatalogConfig
 import com.example.data.model.TechProjectRecord
 import com.example.data.model.TechProjectType
 import com.example.data.model.UiState
+import com.example.data.model.UserLookupEntry
+import com.example.data.model.UserLookupResult
+import com.example.data.model.UserLookupStatus
 import com.example.data.model.UserProfile
 import com.example.data.model.VibeReelCatalog
 import com.example.data.repository.AudioToneSynthesizer
 import com.example.data.repository.ChatMediaHelper
 import com.example.data.repository.ContactsHelper
 import com.example.data.repository.PickedChatMedia
+import com.example.data.repository.UserLookupHelper
 import com.example.data.repository.VibeReelRepository
 import com.example.science.BiochemTools
 import com.example.science.ElijahScienceClient
@@ -372,6 +376,21 @@ class VibeReelViewModel(
             emit(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
+    val userLookupEntries: StateFlow<List<UserLookupEntry>> = repository.observeUserLookup()
+        .catch { error ->
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing user lookup table", error)
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
+    val myLookupPhone: StateFlow<String> = repository.observeMyLookupPhone()
+        .catch { error ->
+            if (error is CancellationException) throw error
+            emit("")
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), "")
 
     val unreadMessagesCount: StateFlow<Int> = conversations
         .map { list -> list.sumOf { it.unreadCountFor(currentUserId).toInt() } }
@@ -1119,12 +1138,10 @@ class VibeReelViewModel(
         val cleanPrompt = promptText.trim().ifBlank { "Analyze ${cur.molecule.name}" }
         _elijahScienceState.value = cur.copy(isProcessing = true, aiPrompt = cleanPrompt)
         viewModelScope.launch {
-            val (fromServer, nextMol, pair) = ElijahScienceClient.runAiScienceQuery(
+            val (nextMol, pair) = ElijahScienceClient.runAiScienceQuery(
                 prompt = cleanPrompt,
                 molecule = cur.molecule,
                 domain = cur.selectedDomain,
-                useServer = cur.useServerLogic,
-                serverBaseUrl = cur.serverUrl,
                 elements = cur.elements,
                 presets = cur.presets
             )
@@ -1135,8 +1152,7 @@ class VibeReelViewModel(
                 aiLastAction = pair.second.first,
                 aiExplanation = pair.second.second,
                 undoStackSize = moleculeUndoStack.size,
-                isProcessing = false,
-                serverConnected = fromServer
+                isProcessing = false
             )
         }
     }
@@ -1158,41 +1174,6 @@ class VibeReelViewModel(
                 _statusMessage.value = "Saved ${file.name} (${_elijahScienceState.value.analysis.formula})"
             }.onFailure {
                 _statusMessage.value = it.localizedMessage ?: "Failed to export .MOL"
-            }
-        }
-    }
-
-    fun setScienceServerConfig(useServer: Boolean, serverUrl: String) {
-        val cleanUrl = serverUrl.trim().ifBlank { "http://10.0.2.2:8787" }
-        val fallbackPresets = _elijahScienceState.value.presets.ifEmpty { ElijahScienceClient.defaultPresets }
-        val activeElements = _elijahScienceState.value.elements
-        _elijahScienceState.value = _elijahScienceState.value.copy(
-            useServerLogic = useServer,
-            serverUrl = cleanUrl,
-            isProcessing = true
-        )
-        viewModelScope.launch {
-            val (ok, remotePresets) = if (useServer) {
-                ElijahScienceClient.fetchServerPresets(cleanUrl)
-            } else {
-                false to fallbackPresets
-            }
-            val (analyzedOnServer, analysis) = ElijahScienceClient.analyzeMolecule(
-                _elijahScienceState.value.molecule,
-                useServer,
-                cleanUrl,
-                activeElements
-            )
-            _elijahScienceState.value = _elijahScienceState.value.copy(
-                presets = remotePresets,
-                analysis = analysis,
-                serverConnected = ok || analyzedOnServer,
-                isProcessing = false
-            )
-            _statusMessage.value = if (ok || analyzedOnServer) {
-                "Connected to Science Server ($cleanUrl)"
-            } else {
-                "Server offline — running local chemistry & AI bridge"
             }
         }
     }
@@ -1293,19 +1274,11 @@ class VibeReelViewModel(
 
     fun runTechDevEvaluation() {
         val cur = _elijahScienceState.value
-        _elijahScienceState.value = cur.copy(isProcessing = true)
-        viewModelScope.launch {
-            val (fromServer, nextTech) = ElijahScienceClient.evaluateTechDevWithServer(
-                state = cur.techDev,
-                useServer = cur.useServerLogic,
-                serverBaseUrl = cur.serverUrl
-            )
-            _elijahScienceState.value = _elijahScienceState.value.copy(
-                techDev = nextTech,
-                serverConnected = fromServer || _elijahScienceState.value.serverConnected,
-                isProcessing = false
-            )
-        }
+        val nextTech = ElijahScienceClient.evaluateTechDevLocally(cur.techDev)
+        _elijahScienceState.value = cur.copy(
+            techDev = nextTech,
+            isProcessing = false
+        )
     }
 
     fun saveCurrentTechProject(customTitle: String) {
@@ -1830,7 +1803,8 @@ class VibeReelViewModel(
                 entry = entry,
                 people = people.value,
                 currentUserId = currentUserId,
-                source = "CONTACTS_APP_PICK"
+                source = "CONTACTS_APP_PICK",
+                lookupEntries = userLookupEntries.value
             )
             repository.upsertContact(resolved)
                 .onSuccess { saved ->
@@ -1838,10 +1812,10 @@ class VibeReelViewModel(
                         if (openChatIfMatched) {
                             startChatWithContact(saved)
                         } else {
-                            _statusMessage.value = "Added ${saved.displayName} (On VibeReel)"
+                            _statusMessage.value = "Added ${saved.displayName} — registered on VibeReel"
                         }
                     } else {
-                        _statusMessage.value = "Added ${saved.displayName} from Contacts — tap Invite to share VibeReel"
+                        _statusMessage.value = "Added ${saved.displayName} — not registered yet, tap Invite"
                     }
                 }
                 .onFailure { err ->
@@ -1864,19 +1838,21 @@ class VibeReelViewModel(
                 return@launch
             }
             val allPeople = people.value
+            val lookupSnapshot = userLookupEntries.value
             val mapped = entries.map { entry ->
                 ContactsHelper.resolveDeviceContact(
                     entry = entry,
                     people = allPeople,
                     currentUserId = currentUserId,
-                    source = "PHONE_IMPORT"
+                    source = "PHONE_IMPORT",
+                    lookupEntries = lookupSnapshot
                 )
             }
             val matchedCount = mapped.count { it.isOnVibeReel }
             repository.importContacts(mapped)
                 .onSuccess { savedCount ->
                     _statusMessage.value = if (matchedCount > 0) {
-                        "Synced $savedCount contacts ($matchedCount on VibeReel)"
+                        "Synced $savedCount contacts ($matchedCount registered on VibeReel)"
                     } else {
                         "Synced $savedCount phone contacts"
                     }
@@ -1885,6 +1861,114 @@ class VibeReelViewModel(
                     _statusMessage.value = err.localizedMessage ?: "Failed to sync contacts"
                 }
         }
+    }
+
+    fun registerMyLookupPhone(phone: String) {
+        viewModelScope.launch {
+            repository.registerMyLookupPhone(phone)
+                .onSuccess { saved ->
+                    _statusMessage.value = if (saved.isBlank()) {
+                        "Phone number removed from lookup directory"
+                    } else {
+                        "Phone number $saved is now discoverable (friends will see a green tick)"
+                    }
+                }
+                .onFailure { err ->
+                    _statusMessage.value = err.localizedMessage ?: "Could not update lookup phone"
+                }
+        }
+    }
+
+    fun recheckSavedContactsRegistration() {
+        viewModelScope.launch {
+            val snapshotContacts = contacts.value
+            val snapshotLookup = userLookupEntries.value
+            val snapshotPeople = people.value
+            val upgraded = snapshotContacts.mapNotNull { c ->
+                UserLookupHelper.upgradeContactIfRegistered(
+                    contact = c,
+                    entries = snapshotLookup,
+                    people = snapshotPeople,
+                    myUid = currentUserId
+                )
+            }
+            if (upgraded.isEmpty()) {
+                val registeredCount = snapshotContacts.count { it.isOnVibeReel }
+                _statusMessage.value = "Lookup checked: $registeredCount of ${snapshotContacts.size} contacts registered"
+                return@launch
+            }
+            var updatedCount = 0
+            upgraded.forEach { u ->
+                if (repository.upsertContact(u).isSuccess) updatedCount++
+            }
+            _statusMessage.value = if (updatedCount == 1) {
+                "1 contact is now registered on VibeReel (green tick updated)"
+            } else {
+                "$updatedCount contacts are now registered on VibeReel (green ticks updated)"
+            }
+        }
+    }
+
+    suspend fun verifyUserLookupLive(query: String): UserLookupResult {
+        val local = UserLookupHelper.lookupQuery(
+            query = query,
+            entries = userLookupEntries.value,
+            people = people.value,
+            myUid = currentUserId
+        )
+        if (local.isRegistered) return local
+        val direct = repository.lookupUserDirect(query) ?: return local
+        val status = if (currentUserId.isNotBlank() && direct.ownerUid == currentUserId) {
+            UserLookupStatus.SELF
+        } else {
+            UserLookupStatus.REGISTERED
+        }
+        return UserLookupResult(
+            query = query.trim(),
+            status = status,
+            matchedBy = direct.kind,
+            entry = direct,
+            matchedPerson = people.value.firstOrNull { !it.isTreasury && it.ownerUid == direct.ownerUid }
+        )
+    }
+
+    fun saveLookupResultAsContact(result: UserLookupResult) {
+        val entry = result.entry ?: return
+        val contact = SavedContact(
+            displayName = entry.displayName.ifBlank { entry.handle.ifBlank { result.query } },
+            phoneNumber = if (result.matchedBy == "PHONE") result.query else entry.accountNumber,
+            handle = entry.handle,
+            accountNumber = entry.accountNumber,
+            linkedUid = entry.ownerUid,
+            about = "On VibeReel • ${entry.handle.ifBlank { "Verified" }}",
+            source = "DIRECTORY"
+        )
+        saveContact(contact)
+    }
+
+    fun startChatWithLookupResult(result: UserLookupResult) {
+        val entry = result.entry ?: return
+        if (entry.ownerUid.isBlank() || entry.ownerUid == currentUserId) return
+        val person = result.matchedPerson ?: PersonAccount(
+            id = entry.ownerUid,
+            ownerUid = entry.ownerUid,
+            name = entry.displayName,
+            handle = entry.handle.ifBlank { "@vibereel" },
+            accountNumber = entry.accountNumber
+        )
+        startChatWithUser(person)
+    }
+
+    fun startCallWithLookupResult(result: UserLookupResult, callType: String) {
+        val entry = result.entry ?: return
+        if (entry.ownerUid.isBlank() || entry.ownerUid == currentUserId) return
+        val tempContact = SavedContact(
+            displayName = entry.displayName,
+            handle = entry.handle,
+            accountNumber = entry.accountNumber,
+            linkedUid = entry.ownerUid
+        )
+        startCallWithContact(tempContact, callType)
     }
 
     fun startChatWithContact(contact: SavedContact) {
@@ -1962,22 +2046,6 @@ class VibeReelViewModel(
             pendingBondAtomId = pendingBondAtomId,
             undoStackSize = moleculeUndoStack.size
         )
-        if (cur.useServerLogic) {
-            viewModelScope.launch {
-                val (fromServer, serverAnalysis) = ElijahScienceClient.analyzeMolecule(
-                    nextMol,
-                    true,
-                    cur.serverUrl,
-                    cur.elements
-                )
-                if (_elijahScienceState.value.molecule == nextMol) {
-                    _elijahScienceState.value = _elijahScienceState.value.copy(
-                        analysis = serverAnalysis,
-                        serverConnected = fromServer
-                    )
-                }
-            }
-        }
     }
 
     private fun findNearestAtom(

@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Biotech
 import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
@@ -57,7 +56,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -101,9 +99,9 @@ import com.example.ui.theme.SuccessMint
 import com.example.ui.theme.WarningAmber
 
 /**
- * Pure UI Screen for Elijah AI, Science & Chemistry Molecule Editing.
- * All chemistry, stoichiometry, and AI logic resides outside this file
- * (`server/elijahScienceAiLogic.js` and `com.example.science.ElijahScienceClient`).
+ * Pure UI Screen for AI, Science & Chemistry Molecule Editing.
+ * All chemistry, stoichiometry, and assistant logic runs instantaneously
+ * on-device inside `com.example.science.ElijahScienceClient`.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -130,7 +128,6 @@ fun ElijahScienceAiScreen(
     onExportMol: () -> Unit,
     onAiPromptChange: (String) -> Unit,
     onRunAi: (String) -> Unit,
-    onSaveServerConfig: (Boolean, String) -> Unit,
     savedMolecules: List<SavedMoleculeRecord> = emptyList(),
     techProjects: List<TechProjectRecord> = emptyList(),
     onSaveMoleculeToCloud: () -> Unit = {},
@@ -146,7 +143,6 @@ fun ElijahScienceAiScreen(
     onSaveTechProject: (String) -> Unit = {},
     onDeleteTechProject: (String) -> Unit = {}
 ) {
-    var showServerDialog by remember { mutableStateOf(false) }
     var showMolPreviewDialog by remember { mutableStateOf(false) }
 
     Column(
@@ -192,9 +188,9 @@ fun ElijahScienceAiScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (state.serverConnected) "Server Logic Active" else if (state.useServerLogic) "Local Bridge (Server Offline)" else "Local Bridge Mode",
+                        text = "On-Device • Instant Solver",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (state.serverConnected) SuccessMint else NeonCyan,
+                        color = SuccessMint,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -207,13 +203,11 @@ fun ElijahScienceAiScreen(
                 modifier = Modifier
                     .border(
                         1.dp,
-                        if (state.serverConnected) SuccessMint else ObsidianOutline,
+                        SuccessMint.copy(alpha = 0.55f),
                         RoundedCornerShape(14.dp)
                     )
                     .clip(RoundedCornerShape(14.dp))
-                    .clickable { showServerDialog = true }
-                    .minimumInteractiveComponentSize()
-                    .testTag("elijah_server_config_button")
+                    .testTag("elijah_on_device_badge")
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -221,13 +215,13 @@ fun ElijahScienceAiScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        imageVector = if (state.serverConnected) Icons.Rounded.CloudDone else Icons.Rounded.CloudQueue,
-                        contentDescription = "Server Settings",
-                        tint = if (state.serverConnected) SuccessMint else NeonCyan,
+                        imageVector = Icons.Rounded.CloudDone,
+                        contentDescription = "On-Device Solver Active",
+                        tint = SuccessMint,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = if (state.serverConnected) "Server" else "Node API",
+                        text = if (savedMolecules.isNotEmpty()) "On-Device (${savedMolecules.size})" else "On-Device",
                         style = MaterialTheme.typography.labelMedium,
                         color = Color.White
                     )
@@ -404,58 +398,6 @@ fun ElijahScienceAiScreen(
                 }
             }
         }
-    }
-
-    if (showServerDialog) {
-        var draftUseServer by remember(state.useServerLogic) { mutableStateOf(state.useServerLogic) }
-        var draftUrl by remember(state.serverUrl) { mutableStateOf(state.serverUrl) }
-        AlertDialog(
-            onDismissRequest = { showServerDialog = false },
-            containerColor = ObsidianSurface,
-            titleContentColor = Color.White,
-            textContentColor = Color.White,
-            title = { Text("Science Server") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Logic runs on the configured backend server when connected, with automatic local fallback if unreachable.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MistGray
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Prefer Server Logic", style = MaterialTheme.typography.titleSmall)
-                        Switch(checked = draftUseServer, onCheckedChange = { draftUseServer = it })
-                    }
-                    OutlinedTextField(
-                        value = draftUrl,
-                        onValueChange = { draftUrl = it },
-                        label = { Text("Server Base URL") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onSaveServerConfig(draftUseServer, draftUrl)
-                        showServerDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = NeonCyan)
-                ) {
-                    Text("Connect", color = Color.Black, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showServerDialog = false }) {
-                    Text("Cancel", color = MistGray)
-                }
-            }
-        )
     }
 
     if (showMolPreviewDialog) {

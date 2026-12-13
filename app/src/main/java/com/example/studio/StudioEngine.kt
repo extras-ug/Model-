@@ -21,14 +21,10 @@ import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
-import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
@@ -40,9 +36,8 @@ import kotlin.math.max
 import kotlin.math.sin
 
 /**
- * Independent Creative & Architecture execution engine.
- * Runs locally on-device from imported module files by default, and supports
- * optional handoff to the standalone Node server (`server/server.js`) when started.
+ * Independent on-device Creative & Architecture execution engine.
+ * Generates PDF, raster, vector, MP4, WAV, and CAD blueprint exports locally.
  */
 object StudioEngine {
 
@@ -948,107 +943,9 @@ object StudioEngine {
         }
     }
 
-    // --- Optional Standalone Server Handoff ---
-
-    suspend fun executeOnServer(
-        context: Context,
-        serverBaseUrl: String,
-        toolId: StudioToolId,
-        payload: Map<String, Any>
-    ): Result<StudioExportRecord> = withContext(Dispatchers.IO) {
-        runCatching {
-            val cleanBase = serverBaseUrl.trim().trimEnd('/')
-            require(cleanBase.startsWith("http://") || cleanBase.startsWith("https://")) {
-                "Server URL must start with http:// or https://"
-            }
-            val url = URL("$cleanBase/api/studio/run")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 5000
-                readTimeout = 10000
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            }
-            val bodyJson = JSONObject().apply {
-                put("toolId", toolId.id)
-                put("payload", toJsonObject(payload))
-            }
-            OutputStreamWriter(conn.outputStream).use { it.write(bodyJson.toString()) }
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val responseText = stream.bufferedReader().use { it.readText() }
-            val respJson = JSONObject(responseText)
-            if (!respJson.optBoolean("ok", false)) {
-                throw IllegalStateException(respJson.optString("error", "Server returned error $code"))
-            }
-            val res = respJson.getJSONObject("result")
-            val fileName = res.optString("fileName", "${toolId.id}_server_output")
-            var localPath = res.optString("downloadUrl", "$cleanBase/api/studio/run")
-
-            // Materialize binary/text payloads returned by the server locally so they can also be previewed/played immediately!
-            val svgText = res.optString("svgContent", "")
-            val pdfB64 = res.optString("pdfBase64", "")
-            val wavB64 = res.optString("wavBase64", "")
-            val edlJson = res.optString("edlContent", "")
-            if (pdfB64.isNotBlank()) {
-                val f = File(exportDir(context), fileName)
-                f.writeBytes(Base64.decode(pdfB64, Base64.DEFAULT))
-                localPath = f.absolutePath
-            } else if (wavB64.isNotBlank()) {
-                val f = File(exportDir(context), fileName)
-                f.writeBytes(Base64.decode(wavB64, Base64.DEFAULT))
-                localPath = f.absolutePath
-            } else if (svgText.isNotBlank()) {
-                val f = File(exportDir(context), fileName)
-                f.writeText(svgText)
-                localPath = f.absolutePath
-            } else if (edlJson.isNotBlank()) {
-                val f = File(exportDir(context), fileName)
-                f.writeText(edlJson)
-                localPath = f.absolutePath
-            }
-
-            StudioExportRecord(
-                id = UUID.randomUUID().toString(),
-                toolId = toolId,
-                fileName = fileName,
-                filePath = localPath,
-                summary = res.optString("summary", "Executed on server"),
-                executedOnServer = true
-            )
-        }
-    }
-
     private fun escapeXml(str: String): String =
         str.replace("&", "&amp;")
             .replace("<", "&lt;")
             .replace(">", "&gt;")
             .replace("\"", "&quot;")
-
-    private fun toJsonObject(map: Map<String, Any>): JSONObject {
-        val obj = JSONObject()
-        for ((k, v) in map) {
-            when (v) {
-                is List<*> -> {
-                    val arr = JSONArray()
-                    for (item in v) {
-                        if (item is ArchitectureRoom) {
-                            arr.put(JSONObject().apply {
-                                put("name", item.name)
-                                put("widthM", item.widthMeters.toDouble())
-                                put("lengthM", item.lengthMeters.toDouble())
-                                put("doors", item.doors)
-                                put("windows", item.windows)
-                            })
-                        } else {
-                            arr.put(item)
-                        }
-                    }
-                    obj.put(k, arr)
-                }
-                else -> obj.put(k, v)
-            }
-        }
-        return obj
-    }
 }

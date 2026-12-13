@@ -6,9 +6,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.io.OutputStreamWriter
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.UUID
 import kotlin.math.PI
 import kotlin.math.exp
@@ -16,10 +13,8 @@ import kotlin.math.max
 import kotlin.math.sin
 
 /**
- * Logic & Server Connector for the AI & Chemistry Lab.
- * Keeps `ElijahScienceAiScreen.kt` 100% pure UI.
- * Calls `server/elijahScienceAiLogic.js` over HTTP when Server Mode is reachable,
- * and falls back cleanly to local solver execution so every editing & AI action works immediately.
+ * On-device Chemistry, Biochemistry & Tech Dev solver for the AI & Chemistry Lab.
+ * Runs instantaneously locally with zero external Node API dependency.
  */
 object ElijahScienceClient {
 
@@ -379,108 +374,26 @@ object ElijahScienceClient {
         }
     }
 
-    // --- Analysis & Server Calls ---
-
-    suspend fun fetchServerPresets(serverBaseUrl: String): Pair<Boolean, List<MoleculeGraph>> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val url = URL("${serverBaseUrl.trim().trimEnd('/')}/api/elijah/science/presets")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 2500
-                    readTimeout = 3500
-                }
-                val code = conn.responseCode
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                conn.disconnect()
-                require(code in 200..299)
-                val json = JSONObject(body)
-                val arr = json.optJSONArray("presets") ?: JSONArray()
-                val parsed = buildList {
-                    for (i in 0 until arr.length()) {
-                        add(parseMoleculeJson(arr.getJSONObject(i)))
-                    }
-                }
-                true to parsed.ifEmpty { defaultPresets }
-            }.getOrDefault(false to defaultPresets)
-        }
+    // --- On-Device Analysis & Assistant Solver ---
 
     suspend fun analyzeMolecule(
         molecule: MoleculeGraph,
-        useServer: Boolean,
-        serverBaseUrl: String,
         elements: List<ChemElementSpec> = defaultElements
-    ): Pair<Boolean, MoleculeAnalysis> = withContext(Dispatchers.IO) {
-        if (useServer) {
-            val remote = runCatching {
-                val url = URL("${serverBaseUrl.trim().trimEnd('/')}/api/elijah/science/analyze")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    connectTimeout = 2500
-                    readTimeout = 4000
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                }
-                OutputStreamWriter(conn.outputStream).use {
-                    it.write(JSONObject().put("molecule", moleculeToJson(molecule)).toString())
-                }
-                val code = conn.responseCode
-                val text = (if (code in 200..299) conn.inputStream else conn.errorStream).bufferedReader().use { it.readText() }
-                conn.disconnect()
-                val json = JSONObject(text)
-                require(json.optBoolean("ok", false))
-                parseAnalysisJson(json.getJSONObject("analysis"), json.optString("molV2000", ""))
-            }.getOrNull()
-            if (remote != null) return@withContext true to remote
-        }
-        false to analyzeLocally(molecule, elements)
+    ): MoleculeAnalysis = withContext(Dispatchers.Default) {
+        analyzeLocally(molecule, elements)
     }
 
     suspend fun runAiScienceQuery(
         prompt: String,
         molecule: MoleculeGraph,
         domain: ScienceDomain,
-        useServer: Boolean,
-        serverBaseUrl: String,
         elements: List<ChemElementSpec> = defaultElements,
         presets: List<MoleculeGraph> = defaultPresets
-    ): Triple<Boolean, MoleculeGraph, Pair<MoleculeAnalysis, Pair<String, String>>> =
-        withContext(Dispatchers.IO) {
-            if (useServer) {
-                val remote = runCatching {
-                    val url = URL("${serverBaseUrl.trim().trimEnd('/')}/api/elijah/science/ai")
-                    val conn = (url.openConnection() as HttpURLConnection).apply {
-                        requestMethod = "POST"
-                        connectTimeout = 3000
-                        readTimeout = 6000
-                        doOutput = true
-                        setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                    }
-                    val payload = JSONObject().apply {
-                        put("prompt", prompt)
-                        put("molecule", moleculeToJson(molecule))
-                        put("domain", domain.label)
-                    }
-                    OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
-                    val code = conn.responseCode
-                    val text = (if (code in 200..299) conn.inputStream else conn.errorStream).bufferedReader().use { it.readText() }
-                    conn.disconnect()
-                    val json = JSONObject(text)
-                    require(json.optBoolean("ok", false))
-                    val res = json.getJSONObject("result")
-                    val nextMol = parseMoleculeJson(res.getJSONObject("molecule"))
-                    val analysis = parseAnalysisJson(res.getJSONObject("analysis"), res.optString("molV2000", ""))
-                    val action = res.optString("actionSummary", "Evaluated")
-                    val explanation = res.optString("explanation", "")
-                    Triple(true, nextMol, analysis to (action to explanation))
-                }.getOrNull()
-                if (remote != null) return@withContext remote
-            }
-
+    ): Pair<MoleculeGraph, Pair<MoleculeAnalysis, Pair<String, String>>> =
+        withContext(Dispatchers.Default) {
             val activeElements = elements.ifEmpty { defaultElements }
             val activePresets = presets.ifEmpty { defaultPresets }
 
-            // Local deterministic mirror of `elijahScienceAiLogic.js` when server is offline
             val lower = prompt.trim().lowercase()
             var nextMol = molecule
             var actionSummary = ""
@@ -563,49 +476,14 @@ object ElijahScienceClient {
                     "Lipinski & Bioavailability for ${nextMol.name} (${analysis.formula}): ${analysis.molarMass} g/mol, TPSA ${analysis.tpsaEstimate} Å², Membrane Rule: ${if (pass) "PASS" else "HIGH MW/PSA"}."
                 }
                 domain == ScienceDomain.AI_SCIENCE && (lower.contains("physics") || lower.contains("quantum")) -> {
-                    "${nextMol.name} (${analysis.formula}): DBE = ${analysis.degreeOfUnsaturation} (pi conjugation index), ${analysis.heavyAtomCount} heavy atoms. Start `node server/server.js` for live server offloading."
+                    "${nextMol.name} (${analysis.formula}): DBE = ${analysis.degreeOfUnsaturation} (pi conjugation index), ${analysis.heavyAtomCount} heavy atoms, TPSA = ${analysis.tpsaEstimate} Å² (computed instantly on-device)."
                 }
                 else -> {
                     val valTxt = if (analysis.isValenceValid) "All Octets Satisfied" else analysis.warnings.joinToString("; ")
                     "${if (actionSummary.isNotBlank()) "$actionSummary " else ""}${nextMol.name} (${analysis.formula}): Molar Mass = ${analysis.molarMass} g/mol, DBE = ${analysis.degreeOfUnsaturation}, TPSA = ${analysis.tpsaEstimate} Å², Valence = $valTxt."
                 }
             }
-            Triple(false, nextMol, analysis to (actionSummary.ifBlank { "Evaluated ${analysis.formula}" } to explanation))
-        }
-
-    suspend fun mutateViaServerIfAvailable(
-        molecule: MoleculeGraph,
-        params: JSONObject,
-        useServer: Boolean,
-        serverBaseUrl: String
-    ): Pair<Boolean, Pair<MoleculeGraph, Pair<MoleculeAnalysis, String>>>? =
-        withContext(Dispatchers.IO) {
-            if (!useServer) return@withContext null
-            runCatching {
-                val url = URL("${serverBaseUrl.trim().trimEnd('/')}/api/elijah/science/mutate")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    connectTimeout = 2000
-                    readTimeout = 3500
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                }
-                val payload = JSONObject().apply {
-                    put("molecule", moleculeToJson(molecule))
-                    put("params", params)
-                }
-                OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
-                val code = conn.responseCode
-                val text = (if (code in 200..299) conn.inputStream else conn.errorStream).bufferedReader().use { it.readText() }
-                conn.disconnect()
-                val json = JSONObject(text)
-                require(json.optBoolean("ok", false))
-                val res = json.getJSONObject("result")
-                val nextMol = parseMoleculeJson(res.getJSONObject("molecule"))
-                val analysis = parseAnalysisJson(res.getJSONObject("analysis"), res.optString("molV2000", ""))
-                val summary = res.optString("actionSummary", "Updated")
-                true to (nextMol to (analysis to summary))
-            }.getOrNull()
+            nextMol to (analysis to (actionSummary.ifBlank { "Evaluated ${analysis.formula}" } to explanation))
         }
 
     suspend fun exportMolV2000File(context: Context, molecule: MoleculeGraph): Result<File> =
@@ -838,7 +716,7 @@ object ElijahScienceClient {
         )
     }
 
-    // --- Technology Development Tools Logic (mirrors `server/elijahScienceAiLogic.js`) ---
+    // --- Technology Development Tools Logic (on-device) ---
 
     fun evaluateLogicGate(gate: LogicGateType, a: Boolean, b: Boolean): Boolean = when (gate) {
         LogicGateType.AND -> a && b
@@ -946,63 +824,4 @@ object ElijahScienceClient {
         )
     }
 
-    suspend fun evaluateTechDevWithServer(
-        state: TechDevUiState,
-        useServer: Boolean,
-        serverBaseUrl: String
-    ): Pair<Boolean, TechDevUiState> = withContext(Dispatchers.IO) {
-        val localEvaluated = evaluateTechDevLocally(state)
-        if (!useServer) return@withContext false to localEvaluated
-        val toolType = when (state.activeToolTab) {
-            1 -> "IOT_FIRMWARE"
-            2 -> "API_SCHEMA"
-            else -> "LOGIC_CIRCUIT"
-        }
-        val remote = runCatching {
-            val url = URL("${serverBaseUrl.trim().trimEnd('/')}/api/elijah/tech/evaluate")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 2000
-                readTimeout = 3500
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            }
-            val paramsObj = JSONObject().apply {
-                put("gate1", state.gate1.symbol)
-                put("gate2", state.gate2.symbol)
-                put("inA", state.inA)
-                put("inB", state.inB)
-                put("inC", state.inC)
-                put("board", state.iotBoard)
-                put("sensor", state.iotSensor)
-                put("pin", state.iotPin)
-                put("intervalMs", state.iotIntervalMs)
-                put("resourceName", state.apiResourceName)
-                put("endpointPath", state.apiEndpointPath)
-                put("httpMethod", state.apiMethod)
-                put("fieldsCsv", state.apiFieldsCsv)
-            }
-            val payload = JSONObject().put("toolType", toolType).put("params", paramsObj)
-            OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
-            val code = conn.responseCode
-            val text = (if (code in 200..299) conn.inputStream else conn.errorStream).bufferedReader().use { it.readText() }
-            conn.disconnect()
-            val json = JSONObject(text)
-            require(json.optBoolean("ok", false))
-            val res = json.getJSONObject("result")
-            val artifact = res.optString("generatedArtifact", "")
-            val summary = res.optString("summary", localEvaluated.lastTechSummary)
-            when (toolType) {
-                "IOT_FIRMWARE" -> localEvaluated.copy(iotFirmwareCode = artifact.ifBlank { localEvaluated.iotFirmwareCode }, lastTechSummary = summary)
-                "API_SCHEMA" -> localEvaluated.copy(apiSchemaJson = artifact.ifBlank { localEvaluated.apiSchemaJson }, lastTechSummary = summary)
-                else -> localEvaluated.copy(
-                    stage1Output = res.optBoolean("stage1Output", localEvaluated.stage1Output),
-                    finalOutput = res.optBoolean("finalOutput", localEvaluated.finalOutput),
-                    logicVerilogCode = artifact.ifBlank { localEvaluated.logicVerilogCode },
-                    lastTechSummary = summary
-                )
-            }
-        }.getOrNull()
-        if (remote != null) true to remote else false to localEvaluated
-    }
 }

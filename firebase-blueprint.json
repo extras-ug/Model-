@@ -321,6 +321,22 @@
         "defaultArchitectureRooms": { "type": "array", "items": { "type": "object" } }
       },
       "required": ["psPresets", "premiereAspectRatios", "premiereLuts", "auditionEqPresets", "defaultArchitectureRooms"]
+    },
+    "UserLookupEntry": {
+      "title": "UserLookupEntry",
+      "description": "Normalized directory lookup entry (handle, account ID, or phone tail) used to verify registered users with green/red ticks.",
+      "type": "object",
+      "properties": {
+        "lookupKey": { "type": "string", "description": "Deterministic normalized key (h_*, a_*, p_*)." },
+        "kind": { "type": "string", "enum": ["HANDLE", "ACCOUNT_ID", "PHONE"] },
+        "ownerUid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "handle": { "type": "string" },
+        "accountNumber": { "type": "string" },
+        "verified": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["lookupKey", "kind", "ownerUid", "displayName", "handle", "accountNumber", "verified", "updatedAt"]
     }
   },
   "firestore": {
@@ -345,6 +361,7 @@
     "/app_hashtags/{tagId}": { "schema": { "$ref": "#/entities/HashtagItem" }, "description": "Firestore catalog of trending hashtags." },
     "/science_elements/{symbol}": { "schema": { "$ref": "#/entities/ChemElementItem" }, "description": "Firestore catalog of chemistry elements." },
     "/science_presets/{presetId}": { "schema": { "$ref": "#/entities/SciencePresetItem" }, "description": "Firestore catalog of preset molecule graphs." },
-    "/studio_presets/{presetId}": { "schema": { "$ref": "#/entities/StudioPresetConfig" }, "description": "Firestore catalog of Creative Studio presets and CAD defaults." }
+    "/studio_presets/{presetId}": { "schema": { "$ref": "#/entities/StudioPresetConfig" }, "description": "Firestore catalog of Creative Studio presets and CAD defaults." },
+    "/user_lookup/{lookupKey}": { "schema": { "$ref": "#/entities/UserLookupEntry" }, "description": "Registered user lookup table for handle, account ID, and phone verification." }
   }
 }

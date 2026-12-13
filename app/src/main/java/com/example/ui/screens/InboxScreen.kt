@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,7 +33,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.DoneAll
@@ -43,8 +46,12 @@ import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,6 +66,7 @@ import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -86,12 +94,20 @@ import com.example.data.model.PersonAccount
 import com.example.data.model.Reel
 import com.example.data.model.SavedContact
 import com.example.data.model.UiState
+import com.example.data.model.UserLookupEntry
+import com.example.data.model.UserLookupResult
+import com.example.data.model.UserLookupStatus
 import com.example.data.repository.ContactsHelper
+import com.example.data.repository.UserLookupHelper
 import com.example.ui.components.AddEditContactSheet
 import com.example.ui.components.ContactsDirectoryMemberRow
+import com.example.ui.components.LookupResultCard
+import com.example.ui.components.MyDiscoverabilitySheet
 import com.example.ui.components.QuickContactActionRow
+import com.example.ui.components.RegistrationTickBadge
 import com.example.ui.components.SavedContactRow
 import com.example.ui.theme.ElectricViolet
+import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.MistGray
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.ObsidianBlack
@@ -102,6 +118,7 @@ import com.example.ui.theme.PulseCoral
 import com.example.ui.theme.SuccessMint
 import com.example.ui.theme.WarningAmber
 import com.example.ui.viewmodel.creatorFollowKey
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -122,8 +139,13 @@ fun InboxScreen(
     savedReelIds: Set<String>,
     followingIds: Set<String>,
     currentUserId: String = "",
+    myDisplayName: String = "",
+    myHandle: String = "",
+    myAccountNumber: String = "",
+    myLookupPhone: String = "",
     people: List<PersonAccount> = emptyList(),
     contacts: List<SavedContact> = emptyList(),
+    userLookupEntries: List<UserLookupEntry> = emptyList(),
     conversations: List<ChatConversation> = emptyList(),
     notifications: List<AppNotification> = emptyList(),
     onSelectReel: (Reel) -> Unit,
@@ -133,6 +155,12 @@ fun InboxScreen(
     onStartCallWithContact: (SavedContact, String) -> Unit = { _, _ -> },
     onSaveContact: (SavedContact) -> Unit = {},
     onSavePersonAsContact: (PersonAccount) -> Unit = {},
+    onSaveLookupResult: (UserLookupResult) -> Unit = {},
+    onStartChatWithLookupResult: (UserLookupResult) -> Unit = {},
+    onStartCallWithLookupResult: (UserLookupResult, String) -> Unit = { _, _ -> },
+    onVerifyLookupLive: (suspend (String) -> UserLookupResult)? = null,
+    onRegisterLookupPhone: (String) -> Unit = {},
+    onRecheckContacts: () -> Unit = {},
     onToggleContactFavorite: (SavedContact) -> Unit = {},
     onDeleteContact: (String) -> Unit = {},
     onImportPickedContact: (Uri, Boolean) -> Unit = { _, _ -> },
@@ -148,8 +176,10 @@ fun InboxScreen(
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
     var searchQuery by remember { mutableStateOf("") }
     var contactSearchQuery by remember { mutableStateOf("") }
+    var contactFilterMode by remember { mutableIntStateOf(0) } // 0=All, 1=Registered, 2=Not registered, 3=Favorites
     var showNewChatPicker by remember { mutableStateOf(false) }
     var showAddContactSheet by remember { mutableStateOf(false) }
+    var showMyLookupSheet by remember { mutableStateOf(false) }
     var editingContact by remember { mutableStateOf<SavedContact?>(null) }
     var openChatAfterContactPick by remember { mutableStateOf(false) }
 
@@ -220,16 +250,53 @@ fun InboxScreen(
         contacts.mapNotNull { it.linkedUid.takeIf { id -> id.isNotBlank() } }.toSet()
     }
 
-    val filteredContacts = remember(contacts, contactSearchQuery) {
+    val totalRegisteredCount = remember(contacts) { contacts.count { it.isOnVibeReel } }
+    val totalUnregisteredCount = remember(contacts) { contacts.count { !it.isOnVibeReel } }
+    val totalFavoritesCount = remember(contacts) { contacts.count { it.isFavorite } }
+
+    val filteredContacts = remember(contacts, contactSearchQuery, contactFilterMode) {
         val q = contactSearchQuery.trim().lowercase()
-        if (q.isEmpty()) contacts
-        else contacts.filter { c ->
-            c.displayName.lowercase().contains(q) ||
-                c.phoneNumber.lowercase().contains(q) ||
-                c.handle.lowercase().contains(q) ||
-                c.accountNumber.lowercase().contains(q)
+        contacts
+            .filter { c ->
+                when (contactFilterMode) {
+                    1 -> c.isOnVibeReel
+                    2 -> !c.isOnVibeReel
+                    3 -> c.isFavorite
+                    else -> true
+                }
+            }
+            .filter { c ->
+                q.isEmpty() ||
+                    c.displayName.lowercase().contains(q) ||
+                    c.phoneNumber.lowercase().contains(q) ||
+                    c.handle.lowercase().contains(q) ||
+                    c.accountNumber.lowercase().contains(q)
+            }
+    }
+
+    val contactLookupLocal = remember(contactSearchQuery, userLookupEntries, people, currentUserId) {
+        val q = contactSearchQuery.trim()
+        if (!UserLookupHelper.isLookupStyleQuery(q)) null
+        else UserLookupHelper.lookupQuery(q, userLookupEntries, people, currentUserId)
+    }
+    var contactLookupLive by remember { mutableStateOf<UserLookupResult?>(null) }
+    var isContactLookupChecking by remember { mutableStateOf(false) }
+    LaunchedEffect(contactSearchQuery, contactLookupLocal?.status) {
+        contactLookupLive = null
+        val q = contactSearchQuery.trim()
+        if (onVerifyLookupLive != null && UserLookupHelper.isLookupStyleQuery(q) && contactLookupLocal?.isRegistered != true) {
+            isContactLookupChecking = true
+            delay(300L)
+            val checked = runCatching { onVerifyLookupLive(q) }.getOrNull()
+            if (checked != null && checked.isRegistered) {
+                contactLookupLive = checked
+            }
+            isContactLookupChecking = false
+        } else {
+            isContactLookupChecking = false
         }
     }
+    val effectiveContactLookup = if (contactLookupLive?.isRegistered == true) contactLookupLive else contactLookupLocal
 
     val unsavedDirectoryUsers = remember(chattableUsers, savedLinkedUids, contactSearchQuery) {
         val q = contactSearchQuery.trim().lowercase()
@@ -456,7 +523,7 @@ fun InboxScreen(
                             OutlinedTextField(
                                 value = contactSearchQuery,
                                 onValueChange = { contactSearchQuery = it },
-                                placeholder = { Text("Search name, phone, or @handle…", color = MistGray) },
+                                placeholder = { Text("Check phone, Account ID, or @handle…", color = MistGray) },
                                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MistGray) },
                                 trailingIcon = {
                                     if (contactSearchQuery.isNotEmpty()) {
@@ -481,6 +548,113 @@ fun InboxScreen(
                             )
                         }
 
+                        if (effectiveContactLookup != null) {
+                            item(key = "contacts_live_lookup_card") {
+                                val hitUid = effectiveContactLookup.entry?.ownerUid.orEmpty()
+                                LookupResultCard(
+                                    result = effectiveContactLookup,
+                                    isAlreadySaved = hitUid.isNotBlank() && savedLinkedUids.contains(hitUid),
+                                    isChecking = isContactLookupChecking,
+                                    onAddRegistered = {
+                                        onSaveLookupResult(effectiveContactLookup)
+                                    },
+                                    onChat = {
+                                        onStartChatWithLookupResult(effectiveContactLookup)
+                                    },
+                                    onAudioCall = {
+                                        onStartCallWithLookupResult(effectiveContactLookup, "AUDIO")
+                                    },
+                                    onVideoCall = {
+                                        onStartCallWithLookupResult(effectiveContactLookup, "VIDEO")
+                                    },
+                                    onSaveUnregistered = {
+                                        editingContact = SavedContact(
+                                            displayName = "",
+                                            phoneNumber = if (effectiveContactLookup.query.startsWith("@")) "" else effectiveContactLookup.query,
+                                            handle = if (effectiveContactLookup.query.startsWith("@")) effectiveContactLookup.query else ""
+                                        )
+                                        showAddContactSheet = true
+                                    },
+                                    onInvite = {
+                                        ContactsHelper.shareInvite(context, effectiveContactLookup.query)
+                                    }
+                                )
+                            }
+                        }
+
+                        item(key = "contacts_filter_chips") {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                item {
+                                    FilterChip(
+                                        selected = contactFilterMode == 0,
+                                        onClick = { contactFilterMode = 0 },
+                                        label = { Text("All (${contacts.size})") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = NeonCyan.copy(alpha = 0.2f),
+                                            selectedLabelColor = Color.White,
+                                            containerColor = ObsidianSurface,
+                                            labelColor = MistGray
+                                        ),
+                                        modifier = Modifier.testTag("contacts_filter_all")
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = contactFilterMode == 1,
+                                        onClick = { contactFilterMode = 1 },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = SuccessMint, modifier = Modifier.size(16.dp))
+                                        },
+                                        label = { Text("Registered ($totalRegisteredCount)") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = SuccessMint.copy(alpha = 0.22f),
+                                            selectedLabelColor = Color.White,
+                                            containerColor = ObsidianSurface,
+                                            labelColor = SuccessMint
+                                        ),
+                                        modifier = Modifier.testTag("contacts_filter_registered")
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = contactFilterMode == 2,
+                                        onClick = { contactFilterMode = 2 },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.Cancel, contentDescription = null, tint = ErrorRed, modifier = Modifier.size(16.dp))
+                                        },
+                                        label = { Text("Not registered ($totalUnregisteredCount)") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = ErrorRed.copy(alpha = 0.22f),
+                                            selectedLabelColor = Color.White,
+                                            containerColor = ObsidianSurface,
+                                            labelColor = ErrorRed
+                                        ),
+                                        modifier = Modifier.testTag("contacts_filter_unregistered")
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = contactFilterMode == 3,
+                                        onClick = { contactFilterMode = 3 },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.Star, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(16.dp))
+                                        },
+                                        label = { Text("Favorites ($totalFavoritesCount)") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = WarningAmber.copy(alpha = 0.22f),
+                                            selectedLabelColor = Color.White,
+                                            containerColor = ObsidianSurface,
+                                            labelColor = WarningAmber
+                                        ),
+                                        modifier = Modifier.testTag("contacts_filter_favorites")
+                                    )
+                                }
+                            }
+                        }
+
                         item(key = "contacts_quick_actions") {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
@@ -494,7 +668,7 @@ fun InboxScreen(
                                         icon = Icons.Rounded.Contacts,
                                         tint = SuccessMint,
                                         title = "Pick from Contacts app",
-                                        subtitle = "Choose someone directly from your phone Contacts",
+                                        subtitle = "Choose someone and see green/red registration tick",
                                         testTag = "quick_pick_contact_row",
                                         onClick = { launchSystemContactPicker(false) }
                                     )
@@ -502,7 +676,7 @@ fun InboxScreen(
                                         icon = Icons.Rounded.PersonAdd,
                                         tint = NeonCyan,
                                         title = "New contact",
-                                        subtitle = "Add by phone number, Account ID, or @handle",
+                                        subtitle = "Live lookup by phone number, Account ID, or @handle",
                                         testTag = "quick_new_contact_row",
                                         onClick = {
                                             editingContact = null
@@ -510,10 +684,26 @@ fun InboxScreen(
                                         }
                                     )
                                     QuickContactActionRow(
+                                        icon = Icons.Rounded.VerifiedUser,
+                                        tint = SuccessMint,
+                                        title = "My lookup number",
+                                        subtitle = if (myLookupPhone.isNotBlank()) "Registered: $myLookupPhone (friends see green tick)" else "Register your phone so friends see a green tick",
+                                        testTag = "quick_my_lookup_row",
+                                        onClick = { showMyLookupSheet = true }
+                                    )
+                                    QuickContactActionRow(
                                         icon = Icons.Rounded.Sync,
                                         tint = ElectricViolet,
+                                        title = "Re-check & sync registration",
+                                        subtitle = "Update red ticks to green when saved friends join",
+                                        testTag = "quick_recheck_lookup_row",
+                                        onClick = { onRecheckContacts() }
+                                    )
+                                    QuickContactActionRow(
+                                        icon = Icons.Rounded.Contacts,
+                                        tint = WarningAmber,
                                         title = "Sync all phone contacts",
-                                        subtitle = "Import your address book and find friends automatically",
+                                        subtitle = "Import your address book and match registered users",
                                         testTag = "quick_sync_contacts_row",
                                         onClick = triggerPhoneSync
                                     )
@@ -771,8 +961,10 @@ fun InboxScreen(
     if (showAddContactSheet) {
         AddEditContactSheet(
             people = people,
+            lookupEntries = userLookupEntries,
             currentUserId = currentUserId,
             editingContact = editingContact,
+            onVerifyLive = onVerifyLookupLive,
             onDismiss = {
                 showAddContactSheet = false
                 editingContact = null
@@ -780,6 +972,17 @@ fun InboxScreen(
             onSave = { saved ->
                 onSaveContact(saved)
             }
+        )
+    }
+
+    if (showMyLookupSheet) {
+        MyDiscoverabilitySheet(
+            myName = myDisplayName,
+            myHandle = myHandle,
+            myAccountNumber = myAccountNumber,
+            currentLookupPhone = myLookupPhone,
+            onSavePhone = onRegisterLookupPhone,
+            onDismiss = { showMyLookupSheet = false }
         )
     }
 
@@ -886,14 +1089,49 @@ fun InboxScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    if (matchingSaved.isEmpty() && filteredUsers.isEmpty()) {
+                    val pickerLookupResult = remember(userSearch, userLookupEntries, people, currentUserId) {
+                        val q = userSearch.trim()
+                        if (!UserLookupHelper.isLookupStyleQuery(q)) null
+                        else UserLookupHelper.lookupQuery(q, userLookupEntries, people, currentUserId)
+                    }
+                    if (pickerLookupResult != null) {
+                        val hitUid = pickerLookupResult.entry?.ownerUid.orEmpty()
+                        LookupResultCard(
+                            result = pickerLookupResult,
+                            isAlreadySaved = hitUid.isNotBlank() && savedLinkedUids.contains(hitUid),
+                            onAddRegistered = { onSaveLookupResult(pickerLookupResult) },
+                            onChat = {
+                                showNewChatPicker = false
+                                onStartChatWithLookupResult(pickerLookupResult)
+                            },
+                            onAudioCall = {
+                                showNewChatPicker = false
+                                onStartCallWithLookupResult(pickerLookupResult, "AUDIO")
+                            },
+                            onVideoCall = {
+                                showNewChatPicker = false
+                                onStartCallWithLookupResult(pickerLookupResult, "VIDEO")
+                            },
+                            onSaveUnregistered = {
+                                showNewChatPicker = false
+                                editingContact = SavedContact(
+                                    displayName = "",
+                                    phoneNumber = if (pickerLookupResult.query.startsWith("@")) "" else pickerLookupResult.query,
+                                    handle = if (pickerLookupResult.query.startsWith("@")) pickerLookupResult.query else ""
+                                )
+                                showAddContactSheet = true
+                            },
+                            onInvite = { ContactsHelper.shareInvite(context, pickerLookupResult.query) }
+                        )
+                    }
+                    if (matchingSaved.isEmpty() && filteredUsers.isEmpty() && pickerLookupResult == null) {
                         Text(
                             text = "No contacts on VibeReel yet. Tap New contact or invite friends to join.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MistGray,
                             modifier = Modifier.padding(vertical = 8.dp)
                         )
-                    } else {
+                    } else if (matchingSaved.isNotEmpty() || filteredUsers.isNotEmpty()) {
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -924,17 +1162,25 @@ fun InboxScreen(
                                             modifier = Modifier.padding(10.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(38.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Brush.linearGradient(listOf(SuccessMint, NeonCyan))),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = contact.displayName.firstOrNull()?.uppercaseChar()?.toString() ?: "C",
-                                                    color = Color.Black,
-                                                    fontWeight = FontWeight.Bold
+                                            Box {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(38.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Brush.linearGradient(listOf(SuccessMint, NeonCyan))),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = contact.displayName.firstOrNull()?.uppercaseChar()?.toString() ?: "C",
+                                                        color = Color.Black,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                                RegistrationTickBadge(
+                                                    isRegistered = true,
+                                                    size = 15.dp,
+                                                    borderColor = ObsidianElevated,
+                                                    modifier = Modifier.align(Alignment.BottomEnd)
                                                 )
                                             }
                                             Spacer(modifier = Modifier.width(10.dp))
@@ -983,17 +1229,25 @@ fun InboxScreen(
                                             modifier = Modifier.padding(10.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(38.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Brush.linearGradient(listOf(NeonCyan, SuccessMint))),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = user.name.firstOrNull()?.uppercaseChar()?.toString() ?: "U",
-                                                    color = Color.Black,
-                                                    fontWeight = FontWeight.Bold
+                                            Box {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(38.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Brush.linearGradient(listOf(NeonCyan, SuccessMint))),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = user.name.firstOrNull()?.uppercaseChar()?.toString() ?: "U",
+                                                        color = Color.Black,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                                RegistrationTickBadge(
+                                                    isRegistered = true,
+                                                    size = 15.dp,
+                                                    borderColor = ObsidianElevated,
+                                                    modifier = Modifier.align(Alignment.BottomEnd)
                                                 )
                                             }
                                             Spacer(modifier = Modifier.width(10.dp))

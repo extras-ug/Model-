@@ -314,6 +314,34 @@ data class SavedContact(
         get() = linkedUid.isNotBlank()
 }
 
+enum class UserLookupStatus {
+    REGISTERED,
+    NOT_REGISTERED,
+    SELF
+}
+
+data class UserLookupEntry(
+    val lookupKey: String = "",
+    val kind: String = "HANDLE", // HANDLE, ACCOUNT_ID, PHONE
+    val ownerUid: String = "",
+    val displayName: String = "",
+    val handle: String = "",
+    val accountNumber: String = "",
+    val verified: Boolean = true,
+    val updatedAt: Long = 0L
+)
+
+data class UserLookupResult(
+    val query: String,
+    val status: UserLookupStatus,
+    val matchedBy: String = "", // HANDLE, ACCOUNT_ID, PHONE, NAME
+    val entry: UserLookupEntry? = null,
+    val matchedPerson: PersonAccount? = null
+) {
+    val isRegistered: Boolean
+        get() = status == UserLookupStatus.REGISTERED || status == UserLookupStatus.SELF
+}
+
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
     data class Success<T>(val data: T) : UiState<T>

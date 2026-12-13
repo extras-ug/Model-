@@ -29,7 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Architecture
 import androidx.compose.material.icons.rounded.Brush
-import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -46,9 +45,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -111,9 +108,6 @@ fun CreativeStudioScreen(
     val scope = rememberCoroutineScope()
 
     var selectedTool by remember { mutableStateOf(initialTool) }
-    var useServerMode by remember { mutableStateOf(false) }
-    var serverUrl by remember { mutableStateOf("http://10.0.2.2:8787") }
-    var showServerDialog by remember { mutableStateOf(false) }
     var isExportingPremiere by remember { mutableStateOf(false) }
 
     // Previews for every file type
@@ -249,9 +243,9 @@ fun CreativeStudioScreen(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (useServerMode) "Server mode" else "Local files",
+                    text = "Instant on-device engine",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (useServerMode) NeonCyan else SuccessMint,
+                    color = SuccessMint,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -263,13 +257,11 @@ fun CreativeStudioScreen(
                 modifier = Modifier
                     .border(
                         1.dp,
-                        if (useServerMode) NeonCyan else ObsidianOutline,
+                        SuccessMint.copy(alpha = 0.5f),
                         RoundedCornerShape(14.dp)
                     )
                     .clip(RoundedCornerShape(14.dp))
-                    .clickable { showServerDialog = true }
-                    .minimumInteractiveComponentSize()
-                    .testTag("studio_engine_mode_button")
+                    .testTag("studio_engine_mode_badge")
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -277,13 +269,13 @@ fun CreativeStudioScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        imageVector = if (useServerMode) Icons.Rounded.CloudQueue else Icons.Rounded.FolderCopy,
-                        contentDescription = "Execution Mode",
-                        tint = if (useServerMode) NeonCyan else SuccessMint,
+                        imageVector = Icons.Rounded.FolderCopy,
+                        contentDescription = "Instant Local Engine",
+                        tint = SuccessMint,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = if (useServerMode) "Server" else "Local",
+                        text = "Instant Local",
                         style = MaterialTheme.typography.labelMedium,
                         color = Color.White,
                         maxLines = 1,
@@ -353,17 +345,7 @@ fun CreativeStudioScreen(
                     StudioToolId.PDF -> PdfWorkspaceCard(
                         onExportPdf = { title, subtitle, body ->
                             scope.launch {
-                                val res = if (useServerMode) {
-                                    StudioEngine.executeOnServer(
-                                        context,
-                                        serverUrl,
-                                        StudioToolId.PDF,
-                                        mapOf("title" to title, "subtitle" to subtitle, "body" to body, "pageCount" to 1)
-                                    )
-                                } else {
-                                    StudioEngine.exportPdfDocument(context, title, subtitle, body)
-                                }
-                                recordResult(res)
+                                recordResult(StudioEngine.exportPdfDocument(context, title, subtitle, body))
                             }
                         },
                         onImportPdf = { uri ->
@@ -377,22 +359,7 @@ fun CreativeStudioScreen(
                         psPresets = studioCatalog.psPresets,
                         onExportImage = { bmp, preset, brightness, contrast, saturation, rotation, flipX, format ->
                             scope.launch {
-                                val res = if (useServerMode) {
-                                    StudioEngine.executeOnServer(
-                                        context,
-                                        serverUrl,
-                                        StudioToolId.PHOTOSHOP,
-                                        mapOf(
-                                            "preset" to preset,
-                                            "brightness" to brightness,
-                                            "contrast" to contrast,
-                                            "saturation" to saturation,
-                                            "rotationDegrees" to rotation,
-                                            "flipHorizontal" to flipX,
-                                            "format" to format
-                                        )
-                                    )
-                                } else {
+                                recordResult(
                                     StudioEngine.exportPhotoshopImage(
                                         context,
                                         bmp,
@@ -404,8 +371,7 @@ fun CreativeStudioScreen(
                                         flipX,
                                         format
                                     )
-                                }
-                                recordResult(res)
+                                )
                             }
                         }
                     )
@@ -413,23 +379,9 @@ fun CreativeStudioScreen(
                     StudioToolId.ILLUSTRATOR -> IllustratorWorkspaceCard(
                         onExportSvg = { shape, label, fillHex, strokeHex, strokeWidth ->
                             scope.launch {
-                                val res = if (useServerMode) {
-                                    StudioEngine.executeOnServer(
-                                        context,
-                                        serverUrl,
-                                        StudioToolId.ILLUSTRATOR,
-                                        mapOf(
-                                            "shape" to shape.key,
-                                            "label" to label,
-                                            "fillHex" to fillHex,
-                                            "strokeHex" to strokeHex,
-                                            "strokeWidth" to strokeWidth
-                                        )
-                                    )
-                                } else {
+                                recordResult(
                                     StudioEngine.exportIllustratorSvg(context, shape, label, fillHex, strokeHex, strokeWidth)
-                                }
-                                recordResult(res)
+                                )
                             }
                         }
                     )
@@ -444,21 +396,7 @@ fun CreativeStudioScreen(
                             scope.launch {
                                 isExportingPremiere = true
                                 try {
-                                    val res = if (useServerMode) {
-                                        StudioEngine.executeOnServer(
-                                            context,
-                                            serverUrl,
-                                            StudioToolId.PREMIERE,
-                                            mapOf(
-                                                "clipName" to title,
-                                                "trimStart" to startPct,
-                                                "trimEnd" to endPct,
-                                                "speed" to speed,
-                                                "aspectRatio" to ratio,
-                                                "lut" to lut
-                                            )
-                                        )
-                                    } else {
+                                    recordResult(
                                         StudioEngine.exportPremiereVideo(
                                             context,
                                             source,
@@ -469,8 +407,7 @@ fun CreativeStudioScreen(
                                             ratio,
                                             lut
                                         )
-                                    }
-                                    recordResult(res)
+                                    )
                                 } finally {
                                     isExportingPremiere = false
                                 }
@@ -484,24 +421,7 @@ fun CreativeStudioScreen(
                         eqPresets = studioCatalog.auditionEqPresets,
                         onExportMix = { title, vocal, beat, sfx, nr, eq ->
                             scope.launch {
-                                val res = if (useServerMode) {
-                                    StudioEngine.executeOnServer(
-                                        context,
-                                        serverUrl,
-                                        StudioToolId.AUDITION,
-                                        mapOf(
-                                            "mixTitle" to title,
-                                            "vocalGain" to vocal,
-                                            "beatGain" to beat,
-                                            "sfxGain" to sfx,
-                                            "noiseReduction" to nr,
-                                            "eqPreset" to eq
-                                        )
-                                    )
-                                } else {
-                                    StudioEngine.exportAuditionWav(context, title, vocal, beat, sfx, nr, eq)
-                                }
-                                recordResult(res)
+                                recordResult(StudioEngine.exportAuditionWav(context, title, vocal, beat, sfx, nr, eq))
                             }
                         },
                         onRecordingSaved = { rec ->
@@ -526,22 +446,9 @@ fun CreativeStudioScreen(
                         onProjectChanged = onSaveArchitectureProject,
                         onExportBlueprintPdf = { projectName, rooms, ceilingMeters, costPerSqM ->
                             scope.launch {
-                                val res = if (useServerMode) {
-                                    StudioEngine.executeOnServer(
-                                        context,
-                                        serverUrl,
-                                        StudioToolId.ARCHITECTURE,
-                                        mapOf(
-                                            "projectName" to projectName,
-                                            "rooms" to rooms,
-                                            "ceilingHeightM" to ceilingMeters,
-                                            "costPerSqM" to costPerSqM
-                                        )
-                                    )
-                                } else {
+                                recordResult(
                                     StudioEngine.exportArchitectureBlueprintPdf(context, projectName, rooms, ceilingMeters, costPerSqM)
-                                }
-                                recordResult(res)
+                                )
                             }
                         },
                         onExportCadSvg = { projectName, rooms, ceilingMeters, costPerSqM ->
@@ -602,7 +509,7 @@ fun CreativeStudioScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${rec.summary} • ${if (rec.executedOnServer) "Server" else "Saved File"}",
+                                    text = "${rec.summary} • Saved File",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MistGray,
                                     maxLines = 2,
@@ -666,48 +573,6 @@ fun CreativeStudioScreen(
                 }
             }
         }
-    }
-
-    if (showServerDialog) {
-        AlertDialog(
-            onDismissRequest = { showServerDialog = false },
-            containerColor = ObsidianSurface,
-            titleContentColor = Color.White,
-            textContentColor = Color.White,
-            title = { Text("Studio Execution Architecture") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = "Currently importing standalone module files locally. Toggle Server Mode once you start `node server/server.js`.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MistGray
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Run tasks on Node Server", style = MaterialTheme.typography.titleSmall)
-                        Switch(checked = useServerMode, onCheckedChange = { useServerMode = it })
-                    }
-                    OutlinedTextField(
-                        value = serverUrl,
-                        onValueChange = { serverUrl = it },
-                        label = { Text("Server Base URL") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = { showServerDialog = false },
-                    colors = ButtonDefaults.buttonColors(containerColor = PulseCoral)
-                ) {
-                    Text("Done")
-                }
-            }
-        )
     }
 
     // Unified Multi-Type File Viewer Dialog

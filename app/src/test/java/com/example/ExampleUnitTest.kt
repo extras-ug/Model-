@@ -5,10 +5,12 @@ import com.example.data.model.CallSession
 import com.example.data.model.PersonAccount
 import com.example.data.model.Reel
 import com.example.data.model.SavedContact
+import com.example.data.model.UserLookupStatus
 import com.example.data.repository.AudioToneSynthesizer
 import com.example.data.repository.ChatMediaHelper
 import com.example.data.repository.ContactsHelper
 import com.example.data.repository.GuestLocalStore
+import com.example.data.repository.UserLookupHelper
 import com.example.data.repository.VibeReelRepository
 import com.example.science.BiochemTools
 import com.example.science.ElijahScienceClient
@@ -236,5 +238,62 @@ class ExampleUnitTest {
         assertFalse(pickedUnregistered.isOnVibeReel)
         assertEquals("CONTACTS_APP_PICK", pickedUnregistered.source)
         assertEquals("p_15550109999", pickedUnregistered.id)
+    }
+
+    @Test
+    fun userLookupHelperVerifiesRegisteredUnregisteredAndSelf() = runBlocking {
+        assertEquals("h_mayadesign", UserLookupHelper.handleKey("@Maya_Design"))
+        assertEquals("a_0732884216", UserLookupHelper.accountKey("0732-884-216"))
+        assertEquals("p_732884216", UserLookupHelper.phoneKey("+256 732 884 216"))
+
+        val mayaEntries = UserLookupHelper.buildEntriesForUser(
+            uid = "uid_maya",
+            displayName = "Maya Lin",
+            handle = "@maya_design",
+            accountNumber = "0732884216",
+            phoneNumber = "+256 732 884 216"
+        )
+        assertTrue(mayaEntries.any { it.lookupKey == "h_mayadesign" && it.kind == "HANDLE" })
+        assertTrue(mayaEntries.any { it.lookupKey == "a_0732884216" && it.kind == "ACCOUNT_ID" })
+        assertTrue(mayaEntries.any { it.lookupKey == "p_732884216" && it.kind == "PHONE" })
+
+        val byPhone = UserLookupHelper.lookupQuery("+256 732 884 216", mayaEntries, emptyList(), "me")
+        assertEquals(UserLookupStatus.REGISTERED, byPhone.status)
+        assertTrue(byPhone.isRegistered)
+        assertEquals("uid_maya", byPhone.entry?.ownerUid)
+
+        val byHandle = UserLookupHelper.lookupQuery("@MAYA_DESIGN", mayaEntries, emptyList(), "me")
+        assertEquals(UserLookupStatus.REGISTERED, byHandle.status)
+        assertEquals("HANDLE", byHandle.matchedBy)
+
+        val selfHit = UserLookupHelper.lookupQuery("@maya_design", mayaEntries, emptyList(), "uid_maya")
+        assertEquals(UserLookupStatus.SELF, selfHit.status)
+        assertTrue(selfHit.isRegistered)
+
+        val unregistered = UserLookupHelper.lookupQuery("+1 555 010 9999", mayaEntries, emptyList(), "me")
+        assertEquals(UserLookupStatus.NOT_REGISTERED, unregistered.status)
+        assertFalse(unregistered.isRegistered)
+
+        // Saved unregistered contact upgrades automatically once lookup table includes them
+        val oldContact = SavedContact(
+            id = "p_256732884216",
+            displayName = "Maya Phone",
+            phoneNumber = "+256 732 884 216",
+            linkedUid = ""
+        )
+        val upgraded = UserLookupHelper.upgradeContactIfRegistered(oldContact, mayaEntries, emptyList(), "me")
+        assertNotNull(upgraded)
+        assertTrue(upgraded!!.isOnVibeReel)
+        assertEquals("uid_maya", upgraded.linkedUid)
+        assertEquals("@maya_design", upgraded.handle)
+
+        // GuestLocalStore registers phone number into lookup directory immediately
+        val store = GuestLocalStore()
+        store.registerMyLookupPhone("+1 555 222 3344").getOrThrow()
+        assertEquals("+1 555 222 3344", store.observeMyLookupPhone().first())
+        val entries = store.observeUserLookup().first()
+        val guestHit = UserLookupHelper.lookupQuery("+1 555 222 3344", entries, emptyList(), "other_user")
+        assertEquals(UserLookupStatus.REGISTERED, guestHit.status)
+        assertEquals(GuestLocalStore.GUEST_USER_ID, guestHit.entry?.ownerUid)
     }
 }

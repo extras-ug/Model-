@@ -22,6 +22,7 @@ import com.example.data.model.StudioCatalogConfig
 import com.example.data.model.TechProjectRecord
 import com.example.data.model.TechProjectType
 import com.example.data.model.TransactionCategory
+import com.example.data.model.UserLookupEntry
 import com.example.data.model.UserProfile
 import com.example.data.model.VibeReelCatalog
 import com.example.science.ChemElementSpec
@@ -88,6 +89,17 @@ class GuestLocalStore {
     private val _calls = MutableStateFlow<List<CallSession>>(emptyList())
     private val _callClipsByCall = MutableStateFlow<Map<String, List<CallAudioClip>>>(emptyMap())
     private val _contacts = MutableStateFlow<List<SavedContact>>(emptyList())
+    private val _myLookupPhone = MutableStateFlow("")
+    private val _userLookup = MutableStateFlow<List<UserLookupEntry>>(
+        UserLookupHelper.buildEntriesForUser(
+            uid = GUEST_USER_ID,
+            displayName = "Guest Creator",
+            handle = "@vibereel_guest",
+            accountNumber = "0710884216",
+            phoneNumber = "",
+            updatedAt = now
+        )
+    )
 
     // Single Treasury ($1,000,000 reserve) + Guest Wallet starting strictly at $0.00
     private val _wallets = MutableStateFlow(
@@ -263,6 +275,7 @@ class GuestLocalStore {
         _wallets.update { list ->
             list.map { if (it.id == GUEST_USER_ID) it.copy(name = cleanName, handle = formattedHandle, updatedAt = ts) else it }
         }
+        syncGuestLookup(ts)
         return Result.success(Unit)
     }
 
@@ -401,6 +414,7 @@ class GuestLocalStore {
         _wallets.update { list ->
             list.map { if (it.id == GUEST_USER_ID) it.copy(accountNumber = cleanId, updatedAt = ts) else it }
         }
+        syncGuestLookup(ts)
         return Result.success(cleanId)
     }
 
@@ -1420,6 +1434,38 @@ class GuestLocalStore {
             if (upsertContact(c).isSuccess) count++
         }
         return Result.success(count)
+    }
+
+    // --- Guest User Lookup Table ---
+
+    fun observeUserLookup(): Flow<List<UserLookupEntry>> = _userLookup.asStateFlow()
+
+    fun observeMyLookupPhone(): Flow<String> = _myLookupPhone.asStateFlow()
+
+    fun registerMyLookupPhone(phone: String): Result<String> {
+        val cleanPhone = phone.trim().take(32)
+        if (cleanPhone.isNotEmpty() && ContactsHelper.normalizePhoneDigits(cleanPhone).length < 6) {
+            return Result.failure(IllegalArgumentException("Enter a valid phone number (at least 6 digits)"))
+        }
+        _myLookupPhone.value = cleanPhone
+        syncGuestLookup(System.currentTimeMillis())
+        return Result.success(cleanPhone)
+    }
+
+    private fun syncGuestLookup(ts: Long) {
+        val prof = _userProfile.value
+        val wallet = _wallets.value.firstOrNull { it.id == GUEST_USER_ID }
+        val entries = UserLookupHelper.buildEntriesForUser(
+            uid = GUEST_USER_ID,
+            displayName = prof?.displayName ?: wallet?.name ?: "Guest Creator",
+            handle = prof?.handle ?: wallet?.handle ?: "@vibereel_guest",
+            accountNumber = wallet?.accountNumber ?: "",
+            phoneNumber = _myLookupPhone.value,
+            updatedAt = ts
+        )
+        _userLookup.update { existing ->
+            existing.filterNot { it.ownerUid == GUEST_USER_ID } + entries
+        }
     }
 
     private fun roundCents(value: Double): Double = (value * 100.0).roundToLong() / 100.0

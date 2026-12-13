@@ -127,9 +127,6 @@ data class ElijahScienceUiState(
     val aiLastAction: String = "",
     val aiExplanation: String = "Select a preset molecule, use hand tools to add/move/replace/remove atoms, or switch to Tech Dev Lab.",
     val isProcessing: Boolean = false,
-    val useServerLogic: Boolean = true,
-    val serverUrl: String = "http://10.0.2.2:8787",
-    val serverConnected: Boolean = false,
     val lastMolExportPath: String? = null,
     val techDev: TechDevUiState = TechDevUiState()
 )
