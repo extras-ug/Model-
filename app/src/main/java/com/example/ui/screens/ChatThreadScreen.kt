@@ -27,7 +27,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,6 +47,8 @@ import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -133,6 +136,7 @@ fun ChatThreadScreen(
     val context = LocalContext.current
     var draftText by remember { mutableStateOf("") }
     var replyQuote by remember { mutableStateOf("") }
+    var messageFilter by remember { mutableIntStateOf(0) } // 0=All, 1=Sent, 2=Received
     var showAttachmentSheet by remember { mutableStateOf(false) }
     var showVideoLinkDialog by remember { mutableStateOf(false) }
     var showToneComposerSheet by remember { mutableStateOf(false) }
@@ -220,10 +224,19 @@ fun ChatThreadScreen(
     val otherUid = remember(conversation, currentUserId) { conversation.otherUid(currentUserId) }
     val otherName = remember(conversation, currentUserId) { conversation.otherName(currentUserId) }
     val otherHandle = remember(conversation, currentUserId) { conversation.otherHandle(currentUserId) }
+    val sentCount = remember(messages, currentUserId) { messages.count { it.senderId == currentUserId } }
+    val receivedCount = remember(messages, currentUserId) { messages.count { it.senderId != currentUserId } }
+    val displayedMessages = remember(messages, messageFilter, currentUserId) {
+        when (messageFilter) {
+            1 -> messages.filter { it.senderId == currentUserId }
+            2 -> messages.filter { it.senderId != currentUserId }
+            else -> messages
+        }
+    }
 
-    LaunchedEffect(messages.size, conversation.id) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.lastIndex)
+    LaunchedEffect(displayedMessages.size, conversation.id, messageFilter) {
+        if (displayedMessages.isNotEmpty()) {
+            listState.animateScrollToItem(displayedMessages.lastIndex)
         }
         onMarkRead()
     }
@@ -333,6 +346,55 @@ fun ChatThreadScreen(
             }
         }
 
+        // Sent vs Received Filter Strip
+        if (messages.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(ObsidianSurface.copy(alpha = 0.85f))
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChip(
+                    selected = messageFilter == 0,
+                    onClick = { messageFilter = 0 },
+                    label = { Text("All (${messages.size})") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color.White.copy(alpha = 0.16f),
+                        selectedLabelColor = Color.White,
+                        containerColor = ObsidianElevated,
+                        labelColor = MistGray
+                    ),
+                    modifier = Modifier.testTag("chat_filter_all")
+                )
+                FilterChip(
+                    selected = messageFilter == 1,
+                    onClick = { messageFilter = 1 },
+                    label = { Text("Sent ($sentCount)") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = SuccessMint.copy(alpha = 0.24f),
+                        selectedLabelColor = SuccessMint,
+                        containerColor = ObsidianElevated,
+                        labelColor = SuccessMint.copy(alpha = 0.8f)
+                    ),
+                    modifier = Modifier.testTag("chat_filter_sent")
+                )
+                FilterChip(
+                    selected = messageFilter == 2,
+                    onClick = { messageFilter = 2 },
+                    label = { Text("Received ($receivedCount)") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = NeonCyan.copy(alpha = 0.24f),
+                        selectedLabelColor = NeonCyan,
+                        containerColor = ObsidianElevated,
+                        labelColor = NeonCyan.copy(alpha = 0.8f)
+                    ),
+                    modifier = Modifier.testTag("chat_filter_received")
+                )
+            }
+        }
+
         // Messages List
         if (messages.isEmpty()) {
             Box(
@@ -355,6 +417,20 @@ fun ChatThreadScreen(
                     )
                 }
             }
+        } else if (displayedMessages.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(28.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (messageFilter == 1) "No sent messages yet." else "No received messages yet.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MistGray
+                )
+            }
         } else {
             LazyColumn(
                 state = listState,
@@ -362,18 +438,25 @@ fun ChatThreadScreen(
                     .weight(1f)
                     .fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                items(messages, key = { it.id }) { msg ->
+                itemsIndexed(displayedMessages, key = { _, it -> it.id }) { index, msg ->
                     val isMine = msg.senderId == currentUserId
+                    val prevMsg = displayedMessages.getOrNull(index - 1)
+                    val switchedSender = prevMsg != null && prevMsg.senderId != msg.senderId
                     val isReadByOther = msg.readBy.contains(otherUid)
                     val resolvedPath = resolvedMediaPaths[msg.id]
                     val isCached = !resolvedPath.isNullOrBlank() && File(resolvedPath).exists() ||
                         ChatMediaHelper.getCachedMediaFile(context, msg.id, msg.mediaName) != null ||
                         msg.mediaUrl.startsWith("file://")
+                    if (switchedSender) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
                     ChatBubbleItem(
                         message = msg,
                         isMine = isMine,
+                        senderLabel = if (isMine) "You" else msg.senderName.ifBlank { otherName },
+                        showSenderHeader = prevMsg == null || switchedSender,
                         isReadByOther = isReadByOther,
                         resolvedPath = resolvedPath ?: ChatMediaHelper.getCachedMediaFile(context, msg.id, msg.mediaName)?.absolutePath,
                         isLoadingMedia = loadingMediaIds.contains(msg.id),
@@ -634,6 +717,8 @@ fun ChatThreadScreen(
 private fun ChatBubbleItem(
     message: ChatMessage,
     isMine: Boolean,
+    senderLabel: String,
+    showSenderHeader: Boolean,
     isReadByOther: Boolean,
     resolvedPath: String?,
     isLoadingMedia: Boolean,
@@ -656,27 +741,44 @@ private fun ChatBubbleItem(
     } else {
         RoundedCornerShape(topStart = 4.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
     }
-    val bubbleColor = if (isMine) Color(0xFF0A4D43) else ObsidianSurface
+    val bubbleColor = if (isMine) Color(0xFF0E5A46) else Color(0xFF1A2233)
+    val accentBorder = if (isMine) SuccessMint.copy(alpha = 0.55f) else NeonCyan.copy(alpha = 0.45f)
+    val labelTint = if (isMine) SuccessMint else NeonCyan
     val isRichMedia = message.messageType != "TEXT"
 
-    Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = if (isMine) Alignment.CenterEnd else Alignment.CenterStart
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = if (isMine) 52.dp else 0.dp,
+                end = if (isMine) 0.dp else 52.dp
+            ),
+        horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
     ) {
+        if (showSenderHeader) {
+            Text(
+                text = senderLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = labelTint,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
         Box {
             Surface(
                 shape = bubbleShape,
                 color = bubbleColor,
                 modifier = Modifier
-                    .widthIn(min = if (isRichMedia) 230.dp else 0.dp, max = 296.dp)
+                    .widthIn(min = if (isRichMedia) 220.dp else 0.dp, max = 286.dp)
                     .border(
-                        width = 0.5.dp,
-                        color = if (isMine) SuccessMint.copy(alpha = 0.35f) else ObsidianOutline,
+                        width = 1.dp,
+                        color = accentBorder,
                         shape = bubbleShape
                     )
                     .clickable { menuExpanded = true }
+                    .testTag(if (isMine) "chat_bubble_sent_${message.id}" else "chat_bubble_received_${message.id}")
             ) {
-                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)) {
                     if (message.replyToText.isNotBlank()) {
                         Surface(
                             color = Color.Black.copy(alpha = 0.25f),

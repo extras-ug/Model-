@@ -293,6 +293,55 @@ fun FeedScreen(
                 .align(Alignment.TopCenter),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            if (!isOverlayViewer) {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = ObsidianBlack.copy(alpha = 0.62f),
+                    modifier = Modifier
+                        .border(1.dp, SuccessMint.copy(alpha = 0.65f), RoundedCornerShape(22.dp))
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable(onClick = onOpenMessages)
+                        .minimumInteractiveComponentSize()
+                        .testTag("feed_messages_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ChatBubble,
+                            contentDescription = "Messaging",
+                            tint = SuccessMint,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Messages",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                        val badgeCountText = if (unreadMessagesCount > 99) "99+" else unreadMessagesCount.toString()
+                        val hasUnread = unreadMessagesCount > 0
+                        Surface(
+                            shape = CircleShape,
+                            color = if (hasUnread) SuccessMint else Color.White.copy(alpha = 0.14f),
+                            modifier = Modifier.testTag("feed_messages_count_badge")
+                        ) {
+                            Text(
+                                text = badgeCountText,
+                                color = if (hasUnread) Color.Black else Color.White.copy(alpha = 0.9f),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -366,55 +415,6 @@ fun FeedScreen(
                             contentDescription = stringResource(R.string.tab_discover),
                             tint = Color.White
                         )
-                    }
-                }
-            }
-
-            if (!isOverlayViewer) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = ObsidianBlack.copy(alpha = 0.58f),
-                    modifier = Modifier
-                        .border(1.dp, SuccessMint.copy(alpha = 0.6f), RoundedCornerShape(22.dp))
-                        .clip(RoundedCornerShape(22.dp))
-                        .clickable(onClick = onOpenMessages)
-                        .minimumInteractiveComponentSize()
-                        .testTag("feed_messages_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ChatBubble,
-                            contentDescription = "Messaging",
-                            tint = SuccessMint,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Messages",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                        val badgeCountText = if (unreadMessagesCount > 99) "99+" else unreadMessagesCount.toString()
-                        val hasUnread = unreadMessagesCount > 0
-                        Surface(
-                            shape = CircleShape,
-                            color = if (hasUnread) SuccessMint else Color.White.copy(alpha = 0.14f),
-                            modifier = Modifier.testTag("feed_messages_count_badge")
-                        ) {
-                            Text(
-                                text = badgeCountText,
-                                color = if (hasUnread) Color.Black else Color.White.copy(alpha = 0.9f),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                            )
-                        }
                     }
                 }
             }

@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.Manifest
 import android.content.pm.PackageManager
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -28,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Bookmark
@@ -174,10 +176,18 @@ fun InboxScreen(
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
     var searchQuery by remember { mutableStateOf("") }
     var contactFilterMode by remember { mutableIntStateOf(0) } // 0=All, 1=Registered, 2=Not registered, 3=Favorites
+    var showAddUserDirectory by remember { mutableStateOf(false) }
     var showNewChatPicker by remember { mutableStateOf(false) }
     var showAddContactSheet by remember { mutableStateOf(false) }
     var showMyLookupSheet by remember { mutableStateOf(false) }
     var editingContact by remember { mutableStateOf<SavedContact?>(null) }
+
+    if (showAddUserDirectory && selectedTab == 0) {
+        BackHandler {
+            showAddUserDirectory = false
+            contactFilterMode = 0
+        }
+    }
     var hasContactsPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(
@@ -402,12 +412,71 @@ fun InboxScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = if (selectedTab == 0) "Chats" else "Activity",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (selectedTab == 0 && showAddUserDirectory) {
+                        IconButton(
+                            onClick = {
+                                showAddUserDirectory = false
+                                contactFilterMode = 0
+                            },
+                            modifier = Modifier
+                                .size(40.dp)
+                                .testTag("close_add_user_directory_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back to chats",
+                                tint = Color.White
+                            )
+                        }
+                    }
+                    Text(
+                        text = when {
+                            selectedTab == 0 && showAddUserDirectory -> "Add user"
+                            selectedTab == 0 -> "Chats"
+                            else -> "Activity"
+                        },
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (selectedTab == 0 && !showAddUserDirectory) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = SuccessMint.copy(alpha = 0.16f),
+                        modifier = Modifier
+                            .border(1.dp, SuccessMint.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable {
+                                showAddUserDirectory = true
+                                contactFilterMode = 0
+                            }
+                            .testTag("open_add_user_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PersonAdd,
+                                contentDescription = null,
+                                tint = SuccessMint,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Add user",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = SuccessMint,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
             }
 
             // Tabs: Chats / Activity (Contacts and Alerts removed; all contacts live right in Chats)
@@ -448,19 +517,13 @@ fun InboxScreen(
 
             when (selectedTab) {
                 0 -> {
-                    // Unified WhatsApp-style Chats Tab containing all conversations & all contacts
-                    val savedOnApp = remember(filteredContacts) { filteredContacts.filter { it.isOnVibeReel } }
-                    val savedToInvite = remember(filteredContacts) { filteredContacts.filter { !it.isOnVibeReel } }
-                    val showConversationsSection = (contactFilterMode == 0 || contactFilterMode == 1) && filteredConversations.isNotEmpty()
-                    LazyColumn(
-                        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 96.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        item(key = "chats_unified_search") {
+                    if (!showAddUserDirectory) {
+                        // Clean Chats view: conversations only; registered/unregistered list appears when adding a user
+                        Column(modifier = Modifier.fillMaxSize()) {
                             OutlinedTextField(
                                 value = searchQuery,
                                 onValueChange = { searchQuery = it },
-                                placeholder = { Text("Search chats, name, phone, ID, or @handle…", color = MistGray) },
+                                placeholder = { Text("Search chats…", color = MistGray) },
                                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MistGray) },
                                 trailingIcon = {
                                     if (searchQuery.isNotEmpty()) {
@@ -481,266 +544,392 @@ fun InboxScreen(
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
                                     .testTag("chats_search_input")
                             )
-                        }
 
-                        if (effectiveContactLookup != null) {
-                            item(key = "contacts_live_lookup_card") {
-                                val hitUid = effectiveContactLookup.entry?.ownerUid.orEmpty()
-                                LookupResultCard(
-                                    result = effectiveContactLookup,
-                                    isAlreadySaved = hitUid.isNotBlank() && savedLinkedUids.contains(hitUid),
-                                    isChecking = isContactLookupChecking,
-                                    onAddRegistered = {
-                                        onSaveLookupResult(effectiveContactLookup)
-                                    },
-                                    onChat = {
-                                        onStartChatWithLookupResult(effectiveContactLookup)
-                                    },
-                                    onAudioCall = {
-                                        onStartCallWithLookupResult(effectiveContactLookup, "AUDIO")
-                                    },
-                                    onVideoCall = {
-                                        onStartCallWithLookupResult(effectiveContactLookup, "VIDEO")
-                                    },
-                                    onSaveUnregistered = {
-                                        editingContact = SavedContact(
-                                            displayName = "",
-                                            phoneNumber = if (effectiveContactLookup.query.startsWith("@")) "" else effectiveContactLookup.query,
-                                            handle = if (effectiveContactLookup.query.startsWith("@")) effectiveContactLookup.query else ""
+                            if (filteredConversations.isEmpty()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(32.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(64.dp)
+                                            .clip(CircleShape)
+                                            .background(SuccessMint.copy(alpha = 0.14f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ChatBubble,
+                                            contentDescription = null,
+                                            tint = SuccessMint,
+                                            modifier = Modifier.size(30.dp)
                                         )
-                                        showAddContactSheet = true
-                                    },
-                                    onInvite = {
-                                        ContactsHelper.shareInvite(context, effectiveContactLookup.query)
                                     }
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                    Text(
+                                        text = "No messages yet",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = "Tap Add user to view registered and unregistered contacts and start chatting.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MistGray,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Spacer(modifier = Modifier.height(16.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = SuccessMint,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .clickable {
+                                                showAddUserDirectory = true
+                                                contactFilterMode = 0
+                                            }
+                                            .testTag("empty_chats_add_user_button")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PersonAdd,
+                                                contentDescription = null,
+                                                tint = Color.Black,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = "Add user",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = Color.Black,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                LazyColumn(
+                                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 96.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    items(filteredConversations, key = { "conv_${it.id}" }) { conv ->
+                                        ConversationRow(
+                                            conversation = conv,
+                                            currentUserId = currentUserId,
+                                            onClick = { onOpenConversation(conv) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        // Add User view: shows registered (green) and unregistered (red) lists only when adding a user
+                        val savedOnApp = remember(filteredContacts) { filteredContacts.filter { it.isOnVibeReel } }
+                        val savedToInvite = remember(filteredContacts) { filteredContacts.filter { !it.isOnVibeReel } }
+                        LazyColumn(
+                            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 96.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            item(key = "add_user_search") {
+                                OutlinedTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    placeholder = { Text("Check name, phone, ID, or @handle…", color = MistGray) },
+                                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MistGray) },
+                                    trailingIcon = {
+                                        if (searchQuery.isNotEmpty()) {
+                                            IconButton(onClick = { searchQuery = "" }) {
+                                                Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = MistGray)
+                                            }
+                                        }
+                                    },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = ObsidianSurface,
+                                        unfocusedContainerColor = ObsidianSurface,
+                                        focusedBorderColor = SuccessMint,
+                                        unfocusedBorderColor = ObsidianOutline,
+                                        focusedTextColor = Color.White,
+                                        unfocusedTextColor = Color.White
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("add_user_search_input")
                                 )
                             }
-                        }
 
-                        item(key = "contacts_filter_chips") {
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                item {
-                                    FilterChip(
-                                        selected = contactFilterMode == 0,
-                                        onClick = { contactFilterMode = 0 },
-                                        label = { Text("All ($totalAllContactsCount)") },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = NeonCyan.copy(alpha = 0.2f),
-                                            selectedLabelColor = Color.White,
-                                            containerColor = ObsidianSurface,
-                                            labelColor = MistGray
-                                        ),
-                                        modifier = Modifier.testTag("contacts_filter_all")
-                                    )
-                                }
-                                item {
-                                    FilterChip(
-                                        selected = contactFilterMode == 1,
-                                        onClick = { contactFilterMode = 1 },
-                                        leadingIcon = {
-                                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = SuccessMint, modifier = Modifier.size(16.dp))
+                            if (effectiveContactLookup != null) {
+                                item(key = "contacts_live_lookup_card") {
+                                    val hitUid = effectiveContactLookup.entry?.ownerUid.orEmpty()
+                                    LookupResultCard(
+                                        result = effectiveContactLookup,
+                                        isAlreadySaved = hitUid.isNotBlank() && savedLinkedUids.contains(hitUid),
+                                        isChecking = isContactLookupChecking,
+                                        onAddRegistered = {
+                                            onSaveLookupResult(effectiveContactLookup)
                                         },
-                                        label = { Text("Registered ($totalRegisteredCount)") },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = SuccessMint.copy(alpha = 0.22f),
-                                            selectedLabelColor = Color.White,
-                                            containerColor = ObsidianSurface,
-                                            labelColor = SuccessMint
-                                        ),
-                                        modifier = Modifier.testTag("contacts_filter_registered")
-                                    )
-                                }
-                                item {
-                                    FilterChip(
-                                        selected = contactFilterMode == 2,
-                                        onClick = { contactFilterMode = 2 },
-                                        leadingIcon = {
-                                            Icon(Icons.Rounded.Cancel, contentDescription = null, tint = ErrorRed, modifier = Modifier.size(16.dp))
+                                        onChat = {
+                                            showAddUserDirectory = false
+                                            onStartChatWithLookupResult(effectiveContactLookup)
                                         },
-                                        label = { Text("Not registered ($totalUnregisteredCount)") },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = ErrorRed.copy(alpha = 0.22f),
-                                            selectedLabelColor = Color.White,
-                                            containerColor = ObsidianSurface,
-                                            labelColor = ErrorRed
-                                        ),
-                                        modifier = Modifier.testTag("contacts_filter_unregistered")
-                                    )
-                                }
-                                item {
-                                    FilterChip(
-                                        selected = contactFilterMode == 3,
-                                        onClick = { contactFilterMode = 3 },
-                                        leadingIcon = {
-                                            Icon(Icons.Rounded.Star, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(16.dp))
+                                        onAudioCall = {
+                                            showAddUserDirectory = false
+                                            onStartCallWithLookupResult(effectiveContactLookup, "AUDIO")
                                         },
-                                        label = { Text("Favorites ($totalFavoritesCount)") },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = WarningAmber.copy(alpha = 0.22f),
-                                            selectedLabelColor = Color.White,
-                                            containerColor = ObsidianSurface,
-                                            labelColor = WarningAmber
-                                        ),
-                                        modifier = Modifier.testTag("contacts_filter_favorites")
-                                    )
-                                }
-                            }
-                        }
-
-                        item(key = "contacts_auto_status") {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = ObsidianSurface,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(0.8.dp, ObsidianOutline, RoundedCornerShape(16.dp))
-                            ) {
-                                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-                                    QuickContactActionRow(
-                                        icon = Icons.Rounded.VerifiedUser,
-                                        tint = SuccessMint,
-                                        title = if (myAccountNumber.isNotBlank()) "My ID: $myAccountNumber" else "My VibeReel ID & phone",
-                                        subtitle = if (myLookupPhone.isNotBlank()) {
-                                            "Phone: $myLookupPhone • Friends see green tick"
-                                        } else {
-                                            "Tap to set your phone number for green-tick lookup"
+                                        onVideoCall = {
+                                            showAddUserDirectory = false
+                                            onStartCallWithLookupResult(effectiveContactLookup, "VIDEO")
                                         },
-                                        testTag = "quick_my_lookup_row",
-                                        onClick = { showMyLookupSheet = true }
-                                    )
-                                    QuickContactActionRow(
-                                        icon = Icons.Rounded.Sync,
-                                        tint = if (hasContactsPermission) NeonCyan else WarningAmber,
-                                        title = when {
-                                            isAutoSyncingContacts -> "Auto-syncing contacts…"
-                                            hasContactsPermission -> "Automatic sync active"
-                                            else -> "Enable automatic contact sync"
+                                        onSaveUnregistered = {
+                                            editingContact = SavedContact(
+                                                displayName = "",
+                                                phoneNumber = if (effectiveContactLookup.query.startsWith("@")) "" else effectiveContactLookup.query,
+                                                handle = if (effectiveContactLookup.query.startsWith("@")) effectiveContactLookup.query else ""
+                                            )
+                                            showAddContactSheet = true
                                         },
-                                        subtitle = when {
-                                            autoSyncSummary.isNotBlank() -> autoSyncSummary
-                                            hasContactsPermission -> "Phone contacts & green/red ticks update automatically"
-                                            else -> "Tap to grant permission for automatic matching"
-                                        },
-                                        testTag = "auto_sync_status_row",
-                                        onClick = {
-                                            if (!hasContactsPermission) {
-                                                contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
-                                            }
+                                        onInvite = {
+                                            ContactsHelper.shareInvite(context, effectiveContactLookup.query)
                                         }
                                     )
                                 }
                             }
-                        }
 
-                        if (showConversationsSection) {
-                            item(key = "section_recent_chats") {
-                                Text(
-                                    text = "Recent Chats (${filteredConversations.size})",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = NeonCyan,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(top = 4.dp, start = 4.dp)
-                                )
-                            }
-                            items(filteredConversations, key = { "conv_${it.id}" }) { conv ->
-                                ConversationRow(
-                                    conversation = conv,
-                                    currentUserId = currentUserId,
-                                    onClick = { onOpenConversation(conv) }
-                                )
-                            }
-                        }
-
-                        if (savedOnApp.isNotEmpty()) {
-                            item(key = "section_saved_on_app") {
-                                Text(
-                                    text = "Contacts on VibeReel (${savedOnApp.size})",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = SuccessMint,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(top = 6.dp, start = 4.dp)
-                                )
-                            }
-                            items(savedOnApp, key = { "saved_${it.id}" }) { contact ->
-                                SavedContactRow(
-                                    contact = contact,
-                                    onChat = { onStartChatWithContact(contact) },
-                                    onAudioCall = { onStartCallWithContact(contact, "AUDIO") },
-                                    onVideoCall = { onStartCallWithContact(contact, "VIDEO") },
-                                    onInvite = { ContactsHelper.shareInvite(context, contact.displayName) },
-                                    onEdit = {
-                                        editingContact = contact
-                                        showAddContactSheet = true
-                                    },
-                                    onToggleFavorite = { onToggleContactFavorite(contact) },
-                                    onDelete = { onDeleteContact(contact.id) }
-                                )
-                            }
-                        }
-
-                        if (unsavedDirectoryUsers.isNotEmpty()) {
-                            item(key = "section_directory") {
-                                Text(
-                                    text = "Registered Members (${unsavedDirectoryUsers.size})",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = SuccessMint,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(top = 8.dp, start = 4.dp)
-                                )
-                            }
-                            items(unsavedDirectoryUsers, key = { "dir_${it.ownerUid}" }) { user ->
-                                ContactsDirectoryMemberRow(
-                                    person = user,
-                                    onChat = { onStartChatWithUser(user) },
-                                    onAddContact = { onSavePersonAsContact(user) }
-                                )
-                            }
-                        }
-
-                        if (savedToInvite.isNotEmpty()) {
-                            item(key = "section_invite") {
-                                Text(
-                                    text = "Not Registered (${savedToInvite.size})",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = ErrorRed,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(top = 8.dp, start = 4.dp)
-                                )
-                            }
-                            items(savedToInvite, key = { "inv_${it.id}" }) { contact ->
-                                SavedContactRow(
-                                    contact = contact,
-                                    onChat = { onStartChatWithContact(contact) },
-                                    onAudioCall = { onStartCallWithContact(contact, "AUDIO") },
-                                    onVideoCall = { onStartCallWithContact(contact, "VIDEO") },
-                                    onInvite = { ContactsHelper.shareInvite(context, contact.displayName) },
-                                    onEdit = {
-                                        editingContact = contact
-                                        showAddContactSheet = true
-                                    },
-                                    onToggleFavorite = { onToggleContactFavorite(contact) },
-                                    onDelete = { onDeleteContact(contact.id) }
-                                )
-                            }
-                        }
-
-                        if (!showConversationsSection && savedOnApp.isEmpty() && savedToInvite.isEmpty() && unsavedDirectoryUsers.isEmpty()) {
-                            item(key = "chats_empty") {
-                                EmptyTabState(
-                                    icon = Icons.Rounded.ChatBubble,
-                                    tint = SuccessMint,
-                                    title = "No chats or contacts yet",
-                                    subtitle = if (hasContactsPermission) {
-                                        "Contacts from your phone sync automatically right here with green/red ticks so you can tap and message immediately."
-                                    } else {
-                                        "Allow contacts access above so VibeReel puts all your contacts straight into Chats."
+                            item(key = "contacts_filter_chips") {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    item {
+                                        FilterChip(
+                                            selected = contactFilterMode == 0,
+                                            onClick = { contactFilterMode = 0 },
+                                            label = { Text("All ($totalAllContactsCount)") },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = NeonCyan.copy(alpha = 0.2f),
+                                                selectedLabelColor = Color.White,
+                                                containerColor = ObsidianSurface,
+                                                labelColor = MistGray
+                                            ),
+                                            modifier = Modifier.testTag("contacts_filter_all")
+                                        )
                                     }
-                                )
+                                    item {
+                                        FilterChip(
+                                            selected = contactFilterMode == 1,
+                                            onClick = { contactFilterMode = 1 },
+                                            leadingIcon = {
+                                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = SuccessMint, modifier = Modifier.size(16.dp))
+                                            },
+                                            label = { Text("Registered ($totalRegisteredCount)") },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = SuccessMint.copy(alpha = 0.22f),
+                                                selectedLabelColor = Color.White,
+                                                containerColor = ObsidianSurface,
+                                                labelColor = SuccessMint
+                                            ),
+                                            modifier = Modifier.testTag("contacts_filter_registered")
+                                        )
+                                    }
+                                    item {
+                                        FilterChip(
+                                            selected = contactFilterMode == 2,
+                                            onClick = { contactFilterMode = 2 },
+                                            leadingIcon = {
+                                                Icon(Icons.Rounded.Cancel, contentDescription = null, tint = ErrorRed, modifier = Modifier.size(16.dp))
+                                            },
+                                            label = { Text("Not registered ($totalUnregisteredCount)") },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = ErrorRed.copy(alpha = 0.22f),
+                                                selectedLabelColor = Color.White,
+                                                containerColor = ObsidianSurface,
+                                                labelColor = ErrorRed
+                                            ),
+                                            modifier = Modifier.testTag("contacts_filter_unregistered")
+                                        )
+                                    }
+                                    item {
+                                        FilterChip(
+                                            selected = contactFilterMode == 3,
+                                            onClick = { contactFilterMode = 3 },
+                                            leadingIcon = {
+                                                Icon(Icons.Rounded.Star, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(16.dp))
+                                            },
+                                            label = { Text("Favorites ($totalFavoritesCount)") },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = WarningAmber.copy(alpha = 0.22f),
+                                                selectedLabelColor = Color.White,
+                                                containerColor = ObsidianSurface,
+                                                labelColor = WarningAmber
+                                            ),
+                                            modifier = Modifier.testTag("contacts_filter_favorites")
+                                        )
+                                    }
+                                }
+                            }
+
+                            item(key = "contacts_auto_status") {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = ObsidianSurface,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(0.8.dp, ObsidianOutline, RoundedCornerShape(16.dp))
+                                ) {
+                                    Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                                        QuickContactActionRow(
+                                            icon = Icons.Rounded.VerifiedUser,
+                                            tint = SuccessMint,
+                                            title = if (myAccountNumber.isNotBlank()) "My ID: $myAccountNumber" else "My VibeReel ID & phone",
+                                            subtitle = if (myLookupPhone.isNotBlank()) {
+                                                "Phone: $myLookupPhone • Friends see green tick"
+                                            } else {
+                                                "Tap to set your phone number for green-tick lookup"
+                                            },
+                                            testTag = "quick_my_lookup_row",
+                                            onClick = { showMyLookupSheet = true }
+                                        )
+                                        QuickContactActionRow(
+                                            icon = Icons.Rounded.Sync,
+                                            tint = if (hasContactsPermission) NeonCyan else WarningAmber,
+                                            title = when {
+                                                isAutoSyncingContacts -> "Auto-syncing contacts…"
+                                                hasContactsPermission -> "Automatic sync active"
+                                                else -> "Enable automatic contact sync"
+                                            },
+                                            subtitle = when {
+                                                autoSyncSummary.isNotBlank() -> autoSyncSummary
+                                                hasContactsPermission -> "Phone contacts & green/red ticks update automatically"
+                                                else -> "Tap to grant permission for automatic matching"
+                                            },
+                                            testTag = "auto_sync_status_row",
+                                            onClick = {
+                                                if (!hasContactsPermission) {
+                                                    contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (savedOnApp.isNotEmpty()) {
+                                item(key = "section_saved_on_app") {
+                                    Text(
+                                        text = "Contacts on VibeReel (${savedOnApp.size})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = SuccessMint,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(top = 6.dp, start = 4.dp)
+                                    )
+                                }
+                                items(savedOnApp, key = { "saved_${it.id}" }) { contact ->
+                                    SavedContactRow(
+                                        contact = contact,
+                                        onChat = {
+                                            showAddUserDirectory = false
+                                            onStartChatWithContact(contact)
+                                        },
+                                        onAudioCall = {
+                                            showAddUserDirectory = false
+                                            onStartCallWithContact(contact, "AUDIO")
+                                        },
+                                        onVideoCall = {
+                                            showAddUserDirectory = false
+                                            onStartCallWithContact(contact, "VIDEO")
+                                        },
+                                        onInvite = { ContactsHelper.shareInvite(context, contact.displayName) },
+                                        onEdit = {
+                                            editingContact = contact
+                                            showAddContactSheet = true
+                                        },
+                                        onToggleFavorite = { onToggleContactFavorite(contact) },
+                                        onDelete = { onDeleteContact(contact.id) }
+                                    )
+                                }
+                            }
+
+                            if (unsavedDirectoryUsers.isNotEmpty()) {
+                                item(key = "section_directory") {
+                                    Text(
+                                        text = "Registered Members (${unsavedDirectoryUsers.size})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = SuccessMint,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(top = 8.dp, start = 4.dp)
+                                    )
+                                }
+                                items(unsavedDirectoryUsers, key = { "dir_${it.ownerUid}" }) { user ->
+                                    ContactsDirectoryMemberRow(
+                                        person = user,
+                                        onChat = {
+                                            showAddUserDirectory = false
+                                            onStartChatWithUser(user)
+                                        },
+                                        onAddContact = { onSavePersonAsContact(user) }
+                                    )
+                                }
+                            }
+
+                            if (savedToInvite.isNotEmpty()) {
+                                item(key = "section_invite") {
+                                    Text(
+                                        text = "Not Registered (${savedToInvite.size})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = ErrorRed,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(top = 8.dp, start = 4.dp)
+                                    )
+                                }
+                                items(savedToInvite, key = { "inv_${it.id}" }) { contact ->
+                                    SavedContactRow(
+                                        contact = contact,
+                                        onChat = {
+                                            showAddUserDirectory = false
+                                            onStartChatWithContact(contact)
+                                        },
+                                        onAudioCall = {
+                                            showAddUserDirectory = false
+                                            onStartCallWithContact(contact, "AUDIO")
+                                        },
+                                        onVideoCall = {
+                                            showAddUserDirectory = false
+                                            onStartCallWithContact(contact, "VIDEO")
+                                        },
+                                        onInvite = { ContactsHelper.shareInvite(context, contact.displayName) },
+                                        onEdit = {
+                                            editingContact = contact
+                                            showAddContactSheet = true
+                                        },
+                                        onToggleFavorite = { onToggleContactFavorite(contact) },
+                                        onDelete = { onDeleteContact(contact.id) }
+                                    )
+                                }
+                            }
+
+                            if (savedOnApp.isEmpty() && savedToInvite.isEmpty() && unsavedDirectoryUsers.isEmpty()) {
+                                item(key = "add_user_empty") {
+                                    EmptyTabState(
+                                        icon = Icons.Rounded.PersonAdd,
+                                        tint = SuccessMint,
+                                        title = "No users found",
+                                        subtitle = if (hasContactsPermission) {
+                                            "Search by phone number, Account ID, or @handle above to check registration."
+                                        } else {
+                                            "Allow contacts access above to see registered and unregistered contacts automatically."
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -838,10 +1027,13 @@ fun InboxScreen(
             }
         }
 
-        // New Chat FAB (WhatsApp-style)
-        if (selectedTab == 0) {
+        // Add User FAB (opens registered/unregistered list to start chatting or invite)
+        if (selectedTab == 0 && !showAddUserDirectory) {
             FloatingActionButton(
-                onClick = { showNewChatPicker = true },
+                onClick = {
+                    showAddUserDirectory = true
+                    contactFilterMode = 0
+                },
                 containerColor = SuccessMint,
                 contentColor = Color.Black,
                 modifier = Modifier
@@ -850,8 +1042,8 @@ fun InboxScreen(
                     .testTag("new_chat_fab")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.ChatBubble,
-                    contentDescription = "Start new chat"
+                    imageVector = Icons.Rounded.PersonAdd,
+                    contentDescription = "Add user"
                 )
             }
         }
