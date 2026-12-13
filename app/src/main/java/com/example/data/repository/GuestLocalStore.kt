@@ -14,6 +14,7 @@ import com.example.data.model.NotificationType
 import com.example.data.model.PersonAccount
 import com.example.data.model.Reel
 import com.example.data.model.ReelComment
+import com.example.data.model.SavedContact
 import com.example.data.model.SavedMoleculeRecord
 import com.example.data.model.SavingsVault
 import com.example.data.model.SoundTrack
@@ -86,6 +87,7 @@ class GuestLocalStore {
     private val _messagesByConv = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
     private val _calls = MutableStateFlow<List<CallSession>>(emptyList())
     private val _callClipsByCall = MutableStateFlow<Map<String, List<CallAudioClip>>>(emptyMap())
+    private val _contacts = MutableStateFlow<List<SavedContact>>(emptyList())
 
     // Single Treasury ($1,000,000 reserve) + Guest Wallet starting strictly at $0.00
     private val _wallets = MutableStateFlow(
@@ -1357,6 +1359,67 @@ class GuestLocalStore {
             durationSec > 0L -> "$kind • ${ChatMediaHelper.formatDuration(durationSec * 1000L)}"
             else -> "$kind • Ended"
         }
+    }
+
+    // --- Guest Saved Contacts (WhatsApp-style) ---
+
+    fun observeContacts(): Flow<List<SavedContact>> =
+        _contacts.asStateFlow().map { list ->
+            list.sortedWith(
+                compareByDescending<SavedContact> { it.isFavorite }
+                    .thenByDescending { it.isOnVibeReel }
+                    .thenBy { it.displayName.lowercase() }
+            )
+        }
+
+    fun upsertContact(contact: SavedContact): Result<SavedContact> {
+        val cleanName = contact.displayName.trim().take(60)
+        if (cleanName.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Enter a contact name"))
+        }
+        val ts = System.currentTimeMillis()
+        val id = contact.id.ifBlank {
+            ContactsHelper.contactDocId(
+                linkedUid = contact.linkedUid,
+                phoneDigits = ContactsHelper.normalizePhoneDigits(contact.phoneNumber),
+                fallbackName = cleanName
+            )
+        }
+        val existing = _contacts.value.firstOrNull { it.id == id }
+        val saved = contact.copy(
+            id = id,
+            userId = GUEST_USER_ID,
+            displayName = cleanName,
+            phoneNumber = contact.phoneNumber.trim().take(32),
+            handle = contact.handle.trim().take(32),
+            accountNumber = contact.accountNumber.trim().take(24),
+            about = contact.about.trim().ifBlank { "Hey there! I am using VibeReel" }.take(120),
+            createdAt = existing?.createdAt ?: ts,
+            updatedAt = ts
+        )
+        _contacts.update { list -> listOf(saved) + list.filterNot { it.id == id } }
+        return Result.success(saved)
+    }
+
+    fun toggleContactFavorite(contactId: String, nextFavorite: Boolean): Result<Unit> {
+        val ts = System.currentTimeMillis()
+        _contacts.update { list ->
+            list.map { if (it.id == contactId) it.copy(isFavorite = nextFavorite, updatedAt = ts) else it }
+        }
+        return Result.success(Unit)
+    }
+
+    fun deleteContact(contactId: String): Result<Unit> {
+        _contacts.update { list -> list.filterNot { it.id == contactId } }
+        return Result.success(Unit)
+    }
+
+    fun importContacts(contacts: List<SavedContact>): Result<Int> {
+        var count = 0
+        contacts.forEach { c ->
+            if (upsertContact(c).isSuccess) count++
+        }
+        return Result.success(count)
     }
 
     private fun roundCents(value: Double): Double = (value * 100.0).roundToLong() / 100.0

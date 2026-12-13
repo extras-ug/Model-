@@ -235,6 +235,7 @@ fun ElijahMainShell(
     val notifications by viewModel.notifications.collectAsStateWithLifecycle()
     val unreadNotificationsCount by viewModel.unreadNotificationsCount.collectAsStateWithLifecycle()
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
+    val contacts by viewModel.contacts.collectAsStateWithLifecycle()
     val unreadMessagesCount by viewModel.unreadMessagesCount.collectAsStateWithLifecycle()
     val activeConversation by viewModel.activeConversation.collectAsStateWithLifecycle()
     val activeMessages by viewModel.activeMessages.collectAsStateWithLifecycle()
@@ -399,6 +400,11 @@ fun ElijahMainShell(
                             },
                             onStartAudioCall = viewModel::startAudioCall,
                             onStartVideoCall = viewModel::startVideoCall,
+                            isContactSaved = remember(contacts, openConv, currentUserId) {
+                                val peerUid = openConv.otherUid(currentUserId)
+                                contacts.any { it.linkedUid == peerUid }
+                            },
+                            onSaveContact = viewModel::saveActiveConversationAsContact,
                             onLoadMedia = { msg, onReady ->
                                 viewModel.loadChatMedia(context, msg, onReady)
                             },
@@ -471,11 +477,22 @@ fun ElijahMainShell(
                                 followingIds = followingIds,
                                 currentUserId = currentUserId,
                                 people = people,
+                                contacts = contacts,
                                 conversations = conversations,
                                 notifications = notifications,
                                 onSelectReel = { reel -> overlayReelId = reel.id },
                                 onOpenConversation = viewModel::openConversation,
                                 onStartChatWithUser = viewModel::startChatWithUser,
+                                onStartChatWithContact = viewModel::startChatWithContact,
+                                onStartCallWithContact = viewModel::startCallWithContact,
+                                onSaveContact = viewModel::saveContact,
+                                onSavePersonAsContact = viewModel::savePersonAsContact,
+                                onToggleContactFavorite = viewModel::toggleContactFavorite,
+                                onDeleteContact = viewModel::deleteContact,
+                                onImportPickedContact = { uri, openChatIfMatched ->
+                                    viewModel.importPickedDeviceContact(context, uri, openChatIfMatched)
+                                },
+                                onSyncDeviceContacts = { viewModel.syncDeviceContacts(context) },
                                 onMarkNotificationRead = viewModel::markNotificationRead,
                                 onMarkAllNotificationsRead = viewModel::markAllNotificationsRead,
                                 onDeleteNotification = viewModel::deleteNotification,
@@ -561,7 +578,7 @@ fun ElijahMainShell(
                                 onOpenAdsManager = { viewModel.openServicesSection(ServiceSection.ADS) },
                                 unreadInboxCount = totalUnreadInboxCount,
                                 onOpenInbox = {
-                                    inboxInitialTab = 1
+                                    inboxInitialTab = 2
                                     showActivityOverlay = true
                                 },
                                 unreadMessagesCount = unreadMessagesCount,

@@ -73,15 +73,15 @@ service cloud.firestore {
         allow read, delete: if isOwner(userId) && subcol in [
           'liked_reels', 'saved_reels', 'following', 'shared_reels',
           'studio_exports', 'architecture_projects', 'molecules', 'tech_projects',
-          'ad_campaigns'
+          'ad_campaigns', 'contacts'
         ];
         allow create: if isOwner(userId) && request.resource.data.userId == userId && subcol in [
           'liked_reels', 'saved_reels', 'following', 'shared_reels',
           'studio_exports', 'architecture_projects', 'molecules', 'tech_projects',
-          'ad_campaigns'
+          'ad_campaigns', 'contacts'
         ];
         allow update: if isOwner(userId) && request.resource.data.userId == resource.data.userId && subcol in [
-          'architecture_projects', 'molecules', 'tech_projects', 'ad_campaigns'
+          'architecture_projects', 'molecules', 'tech_projects', 'ad_campaigns', 'contacts'
         ];
       }
 

@@ -18,6 +18,7 @@ import com.example.data.model.NotificationType
 import com.example.data.model.PersonAccount
 import com.example.data.model.Reel
 import com.example.data.model.ReelComment
+import com.example.data.model.SavedContact
 import com.example.data.model.SavedMoleculeRecord
 import com.example.data.model.SavingsVault
 import com.example.data.model.SoundTrack
@@ -86,6 +87,7 @@ class VibeReelRepository(
     private fun techProjectsCol() = userDoc().collection("tech_projects")
     private fun notificationsCol(targetUid: String = requireUid()) =
         firestoreDb().collection("users").document(targetUid).collection("notifications")
+    private fun contactsCol() = userDoc().collection("contacts")
     private fun conversationsCol() = firestoreDb().collection("conversations")
     private fun callsCol() = firestoreDb().collection("calls")
 
@@ -3187,6 +3189,155 @@ class VibeReelRepository(
     }
 
     private fun roundCents(value: Double): Double = (value * 100.0).roundToLong() / 100.0
+
+    // --- WhatsApp-Style Saved Contacts (Owner-Only Subcollection) ---
+
+    fun observeContacts(): Flow<List<SavedContact>> =
+        guestStore?.observeContacts() ?: contactsCol()
+            .snapshots()
+            .map { snap ->
+                snap.documents
+                    .mapNotNull { FirestoreMapper.toSavedContact(it) }
+                    .sortedWith(
+                        compareByDescending<SavedContact> { it.isFavorite }
+                            .thenByDescending { it.isOnVibeReel }
+                            .thenBy { it.displayName.lowercase() }
+                    )
+            }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                Log.w(TAG, "Error observing contacts", error)
+                emit(emptyList())
+            }
+
+    suspend fun upsertContact(contact: SavedContact): Result<SavedContact> {
+        guestStore?.let { return it.upsertContact(contact) }
+        return try {
+            val uid = requireUid()
+            val cleanName = contact.displayName.trim().take(60)
+            require(cleanName.isNotEmpty()) { "Enter a contact name" }
+            val docId = contact.id.ifBlank {
+                ContactsHelper.contactDocId(
+                    linkedUid = contact.linkedUid,
+                    phoneDigits = ContactsHelper.normalizePhoneDigits(contact.phoneNumber),
+                    fallbackName = cleanName
+                )
+            }
+            require(isValidDocId(docId)) { "Invalid contact ID" }
+            val ref = contactsCol().document(docId)
+            val existing = ref.get().await()
+            val now = System.currentTimeMillis()
+            val payload = mapOf(
+                "userId" to uid,
+                "displayName" to cleanName,
+                "phoneNumber" to contact.phoneNumber.trim().take(32),
+                "handle" to contact.handle.trim().take(32),
+                "accountNumber" to contact.accountNumber.trim().take(24),
+                "linkedUid" to contact.linkedUid.trim().take(128),
+                "about" to contact.about.trim().ifBlank { "Hey there! I am using VibeReel" }.take(120),
+                "isFavorite" to contact.isFavorite,
+                "source" to contact.source.ifBlank { "MANUAL" }.take(24),
+                "createdAt" to if (existing.exists()) (existing.get("createdAt") ?: FieldValue.serverTimestamp()) else FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            ref.set(payload).await()
+            Result.success(
+                contact.copy(
+                    id = docId,
+                    userId = uid,
+                    displayName = cleanName,
+                    about = payload["about"] as String,
+                    createdAt = existing.getLong("createdAt") ?: now,
+                    updatedAt = now
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleContactFavorite(contactId: String, nextFavorite: Boolean): Result<Unit> {
+        guestStore?.let { return it.toggleContactFavorite(contactId, nextFavorite) }
+        return try {
+            val uid = requireUid()
+            require(isValidDocId(contactId)) { "Invalid contact ID" }
+            contactsCol().document(contactId).update(
+                mapOf(
+                    "userId" to uid,
+                    "isFavorite" to nextFavorite,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteContact(contactId: String): Result<Unit> {
+        guestStore?.let { return it.deleteContact(contactId) }
+        return try {
+            requireUid()
+            require(isValidDocId(contactId)) { "Invalid contact ID" }
+            contactsCol().document(contactId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun importContacts(contacts: List<SavedContact>): Result<Int> {
+        guestStore?.let { return it.importContacts(contacts) }
+        if (contacts.isEmpty()) return Result.success(0)
+        return try {
+            val uid = requireUid()
+            var written = 0
+            contacts.take(250).chunked(200).forEach { chunk ->
+                val batch = firestoreDb().batch()
+                chunk.forEach { contact ->
+                    val cleanName = contact.displayName.trim().take(60)
+                    if (cleanName.isNotEmpty()) {
+                        val docId = contact.id.ifBlank {
+                            ContactsHelper.contactDocId(
+                                linkedUid = contact.linkedUid,
+                                phoneDigits = ContactsHelper.normalizePhoneDigits(contact.phoneNumber),
+                                fallbackName = cleanName
+                            )
+                        }
+                        if (isValidDocId(docId)) {
+                            val payload = mapOf(
+                                "userId" to uid,
+                                "displayName" to cleanName,
+                                "phoneNumber" to contact.phoneNumber.trim().take(32),
+                                "handle" to contact.handle.trim().take(32),
+                                "accountNumber" to contact.accountNumber.trim().take(24),
+                                "linkedUid" to contact.linkedUid.trim().take(128),
+                                "about" to contact.about.trim().ifBlank { "Hey there! I am using VibeReel" }.take(120),
+                                "isFavorite" to contact.isFavorite,
+                                "source" to contact.source.ifBlank { "PHONE_IMPORT" }.take(24),
+                                "createdAt" to FieldValue.serverTimestamp(),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                            batch.set(contactsCol().document(docId), payload)
+                            written++
+                        }
+                    }
+                }
+                batch.commit().await()
+            }
+            Result.success(written)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 
     companion object {
         private const val TAG = "VibeReelRepository"

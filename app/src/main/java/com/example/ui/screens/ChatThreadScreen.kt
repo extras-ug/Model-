@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -98,6 +99,7 @@ import com.example.ui.theme.ObsidianOutline
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.PulseCoral
 import com.example.ui.theme.SuccessMint
+import com.example.ui.theme.WarningAmber
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -120,6 +122,8 @@ fun ChatThreadScreen(
     onSendTone: (wavBytes: ByteArray, fileName: String, durationMs: Long, label: String, replyToText: String) -> Unit = { _, _, _, _, _ -> },
     onStartAudioCall: () -> Unit = {},
     onStartVideoCall: () -> Unit = {},
+    isContactSaved: Boolean = true,
+    onSaveContact: () -> Unit = {},
     onLoadMedia: (message: ChatMessage, onReady: (File) -> Unit) -> Unit = { _, _ -> },
     onMarkRead: () -> Unit,
     onDeleteMessage: (String) -> Unit
@@ -287,6 +291,20 @@ fun ChatThreadScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+                if (!isContactSaved) {
+                    IconButton(
+                        onClick = onSaveContact,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .testTag("chat_save_contact_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PersonAdd,
+                            contentDescription = "Save to contacts",
+                            tint = WarningAmber
+                        )
+                    }
                 }
                 IconButton(
                     onClick = onStartAudioCall,

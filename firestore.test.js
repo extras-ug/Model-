@@ -481,3 +481,45 @@ test("Realtime audio/video calls and call_clips enforce participant isolation", 
     })
   );
 });
+
+test("Realtime saved contacts enforce strict owner-only privacy", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ts = pastDate();
+
+  // Alice can create, update, read, and delete her own contacts
+  const contactRef = aliceDb.collection("users").doc(ALICE_UID).collection("contacts").doc("u_bob");
+  await assertSucceeds(
+    contactRef.set({
+      userId: ALICE_UID,
+      displayName: "Bob",
+      phoneNumber: "+1 555 010 2030",
+      handle: "@bob",
+      accountNumber: "0732884216",
+      linkedUid: BOB_UID,
+      about: "Hey there! I am using VibeReel",
+      isFavorite: false,
+      source: "MANUAL",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(contactRef.get());
+  await assertSucceeds(contactRef.update({ userId: ALICE_UID, isFavorite: true, updatedAt: ts }));
+
+  // Bob cannot read, modify, spoof, or delete Alice's saved contacts
+  const bobViewRef = bobDb.collection("users").doc(ALICE_UID).collection("contacts").doc("u_bob");
+  await assertFails(bobViewRef.get());
+  await assertFails(bobViewRef.update({ userId: ALICE_UID, isFavorite: false }));
+  await assertFails(bobViewRef.delete());
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("contacts").doc("spoof").set({
+      userId: BOB_UID,
+      displayName: "Spoof",
+      createdAt: ts,
+    })
+  );
+
+  // Alice can delete her own contact
+  await assertSucceeds(contactRef.delete());
+});

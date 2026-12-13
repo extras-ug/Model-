@@ -21,6 +21,7 @@ import com.example.data.model.MainTab
 import com.example.data.model.PersonAccount
 import com.example.data.model.Reel
 import com.example.data.model.ReelComment
+import com.example.data.model.SavedContact
 import com.example.data.model.SavedMoleculeRecord
 import com.example.data.model.SavingsVault
 import com.example.data.model.ServiceSection
@@ -33,6 +34,7 @@ import com.example.data.model.UserProfile
 import com.example.data.model.VibeReelCatalog
 import com.example.data.repository.AudioToneSynthesizer
 import com.example.data.repository.ChatMediaHelper
+import com.example.data.repository.ContactsHelper
 import com.example.data.repository.PickedChatMedia
 import com.example.data.repository.VibeReelRepository
 import com.example.science.BiochemTools
@@ -359,6 +361,14 @@ class VibeReelViewModel(
         .catch { error ->
             if (error is CancellationException) throw error
             Log.w(TAG, "Error observing conversations", error)
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
+    val contacts: StateFlow<List<SavedContact>> = repository.observeContacts()
+        .catch { error ->
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing contacts", error)
             emit(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
@@ -1738,6 +1748,198 @@ class VibeReelViewModel(
                 durationMs = preset.durationMs,
                 label = preset.label
             )
+        }
+    }
+
+    // --- WhatsApp-Style Contacts Actions ---
+
+    fun saveContact(contact: SavedContact) {
+        viewModelScope.launch {
+            repository.upsertContact(contact)
+                .onSuccess { saved ->
+                    _statusMessage.value = if (saved.isOnVibeReel) {
+                        "Saved ${saved.displayName} (On VibeReel)"
+                    } else {
+                        "Saved ${saved.displayName} to contacts"
+                    }
+                }
+                .onFailure { err ->
+                    _statusMessage.value = err.localizedMessage ?: "Could not save contact"
+                }
+        }
+    }
+
+    fun savePersonAsContact(person: PersonAccount) {
+        val contact = SavedContact(
+            displayName = person.name,
+            phoneNumber = person.accountNumber,
+            handle = person.handle,
+            accountNumber = person.accountNumber,
+            linkedUid = person.ownerUid,
+            about = "On VibeReel • ${person.handle}",
+            source = "DIRECTORY"
+        )
+        saveContact(contact)
+    }
+
+    fun saveActiveConversationAsContact() {
+        val conv = _activeConversation.value ?: return
+        val otherUid = conv.otherUid(currentUserId)
+        val matched = people.value.firstOrNull { it.ownerUid == otherUid }
+        val contact = SavedContact(
+            displayName = conv.otherName(currentUserId),
+            phoneNumber = matched?.accountNumber.orEmpty(),
+            handle = conv.otherHandle(currentUserId),
+            accountNumber = matched?.accountNumber.orEmpty(),
+            linkedUid = otherUid,
+            about = "On VibeReel • ${conv.otherHandle(currentUserId)}",
+            source = "MANUAL"
+        )
+        saveContact(contact)
+    }
+
+    fun toggleContactFavorite(contact: SavedContact) {
+        viewModelScope.launch {
+            repository.toggleContactFavorite(contact.id, !contact.isFavorite)
+                .onFailure { err -> _statusMessage.value = err.localizedMessage ?: "Could not update favorite" }
+        }
+    }
+
+    fun deleteContact(contactId: String) {
+        viewModelScope.launch {
+            repository.deleteContact(contactId)
+                .onSuccess { _statusMessage.value = "Contact removed" }
+                .onFailure { err -> _statusMessage.value = err.localizedMessage ?: "Could not remove contact" }
+        }
+    }
+
+    fun importPickedDeviceContact(
+        context: Context,
+        contactUri: Uri,
+        openChatIfMatched: Boolean = false
+    ) {
+        viewModelScope.launch {
+            val readRes = withContext(Dispatchers.IO) {
+                ContactsHelper.readPickedContact(context.applicationContext, contactUri)
+            }
+            val entry = readRes.getOrElse { err ->
+                _statusMessage.value = err.localizedMessage ?: "Could not read selected contact"
+                return@launch
+            }
+            val resolved = ContactsHelper.resolveDeviceContact(
+                entry = entry,
+                people = people.value,
+                currentUserId = currentUserId,
+                source = "CONTACTS_APP_PICK"
+            )
+            repository.upsertContact(resolved)
+                .onSuccess { saved ->
+                    if (saved.isOnVibeReel) {
+                        if (openChatIfMatched) {
+                            startChatWithContact(saved)
+                        } else {
+                            _statusMessage.value = "Added ${saved.displayName} (On VibeReel)"
+                        }
+                    } else {
+                        _statusMessage.value = "Added ${saved.displayName} from Contacts — tap Invite to share VibeReel"
+                    }
+                }
+                .onFailure { err ->
+                    _statusMessage.value = err.localizedMessage ?: "Could not save picked contact"
+                }
+        }
+    }
+
+    fun syncDeviceContacts(context: Context) {
+        viewModelScope.launch {
+            val readRes = withContext(Dispatchers.IO) {
+                ContactsHelper.readDeviceContacts(context.applicationContext)
+            }
+            val entries = readRes.getOrElse { err ->
+                _statusMessage.value = err.localizedMessage ?: "Could not read phone contacts"
+                return@launch
+            }
+            if (entries.isEmpty()) {
+                _statusMessage.value = "No phone contacts with numbers found"
+                return@launch
+            }
+            val allPeople = people.value
+            val mapped = entries.map { entry ->
+                ContactsHelper.resolveDeviceContact(
+                    entry = entry,
+                    people = allPeople,
+                    currentUserId = currentUserId,
+                    source = "PHONE_IMPORT"
+                )
+            }
+            val matchedCount = mapped.count { it.isOnVibeReel }
+            repository.importContacts(mapped)
+                .onSuccess { savedCount ->
+                    _statusMessage.value = if (matchedCount > 0) {
+                        "Synced $savedCount contacts ($matchedCount on VibeReel)"
+                    } else {
+                        "Synced $savedCount phone contacts"
+                    }
+                }
+                .onFailure { err ->
+                    _statusMessage.value = err.localizedMessage ?: "Failed to sync contacts"
+                }
+        }
+    }
+
+    fun startChatWithContact(contact: SavedContact) {
+        if (!contact.isOnVibeReel) {
+            _statusMessage.value = "${contact.displayName} isn't on VibeReel yet — send an invite!"
+            return
+        }
+        val profile = userProfile.value
+        val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
+        val myHandle = profile?.handle?.ifBlank { "@vibereel" } ?: "@vibereel"
+        viewModelScope.launch {
+            repository.getOrCreateConversation(
+                otherUid = contact.linkedUid,
+                otherName = contact.displayName,
+                otherHandle = contact.handle.ifBlank { "@vibereel" },
+                myName = myName,
+                myHandle = myHandle
+            ).onSuccess { conv ->
+                _activeConversation.value = conv
+            }.onFailure { err ->
+                _statusMessage.value = err.localizedMessage ?: "Could not open chat"
+            }
+        }
+    }
+
+    fun startCallWithContact(contact: SavedContact, callType: String) {
+        if (!contact.isOnVibeReel) {
+            _statusMessage.value = "${contact.displayName} isn't on VibeReel yet — send an invite!"
+            return
+        }
+        val profile = userProfile.value
+        val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
+        val myHandle = profile?.handle?.ifBlank { "@vibereel" } ?: "@vibereel"
+        viewModelScope.launch {
+            repository.getOrCreateConversation(
+                otherUid = contact.linkedUid,
+                otherName = contact.displayName,
+                otherHandle = contact.handle.ifBlank { "@vibereel" },
+                myName = myName,
+                myHandle = myHandle
+            ).onSuccess { conv ->
+                _activeConversation.value = conv
+                repository.startCall(
+                    conversation = conv,
+                    callType = callType,
+                    myName = myName,
+                    myHandle = myHandle
+                ).onSuccess { session ->
+                    _activeCallId.value = session.id
+                }.onFailure { err ->
+                    _statusMessage.value = err.localizedMessage ?: "Could not start call"
+                }
+            }.onFailure { err ->
+                _statusMessage.value = err.localizedMessage ?: "Could not start call"
+            }
         }
     }
 

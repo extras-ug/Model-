@@ -296,6 +296,24 @@ data class CallAudioClip(
     val createdAt: Long = 0L
 )
 
+data class SavedContact(
+    val id: String = "",
+    val userId: String = "",
+    val displayName: String = "",
+    val phoneNumber: String = "",
+    val handle: String = "",
+    val accountNumber: String = "",
+    val linkedUid: String = "",
+    val about: String = "",
+    val isFavorite: Boolean = false,
+    val source: String = "MANUAL", // MANUAL, PHONE_IMPORT, DIRECTORY
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
+) {
+    val isOnVibeReel: Boolean
+        get() = linkedUid.isNotBlank()
+}
+
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
     data class Success<T>(val data: T) : UiState<T>

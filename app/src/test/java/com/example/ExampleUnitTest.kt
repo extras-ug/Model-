@@ -2,9 +2,12 @@ package com.example
 
 import com.example.data.model.AdCampaign
 import com.example.data.model.CallSession
+import com.example.data.model.PersonAccount
 import com.example.data.model.Reel
+import com.example.data.model.SavedContact
 import com.example.data.repository.AudioToneSynthesizer
 import com.example.data.repository.ChatMediaHelper
+import com.example.data.repository.ContactsHelper
 import com.example.data.repository.GuestLocalStore
 import com.example.data.repository.VibeReelRepository
 import com.example.science.BiochemTools
@@ -170,5 +173,68 @@ class ExampleUnitTest {
         assertEquals("Alice", call.otherName("bob"))
         assertEquals("@bob", call.otherHandle("alice"))
         assertFalse(call.copy(status = "ACTIVE").isIncomingFor("bob"))
+    }
+
+    @Test
+    fun contactsHelperMatchesMembersAndGuestStoreManagesContacts() = runBlocking {
+        val people = listOf(
+            PersonAccount(
+                id = "uid_maya",
+                ownerUid = "uid_maya",
+                name = "Maya Lin",
+                handle = "@maya_design",
+                accountNumber = "0732884216",
+                isTreasury = false
+            )
+        )
+        assertEquals("uid_maya", ContactsHelper.matchPerson(people, "me", "+256 732 884 216")?.ownerUid)
+        assertEquals("uid_maya", ContactsHelper.matchPerson(people, "me", "", "@maya_design")?.ownerUid)
+        assertEquals("uid_maya", ContactsHelper.matchPerson(people, "me", "0732884216")?.ownerUid)
+        assertEquals(null, ContactsHelper.matchPerson(people, "uid_maya", "0732884216"))
+
+        val store = GuestLocalStore()
+        val added = store.upsertContact(
+            SavedContact(
+                displayName = "Maya Lin",
+                phoneNumber = "+256 732 884 216",
+                handle = "@maya_design",
+                accountNumber = "0732884216",
+                linkedUid = "uid_maya"
+            )
+        ).getOrThrow()
+        assertTrue(added.isOnVibeReel)
+        assertEquals(1, store.observeContacts().first().size)
+
+        store.toggleContactFavorite(added.id, true).getOrThrow()
+        assertTrue(store.observeContacts().first().first().isFavorite)
+
+        store.deleteContact(added.id).getOrThrow()
+        assertTrue(store.observeContacts().first().isEmpty())
+
+        val pickedMatched = ContactsHelper.resolveDeviceContact(
+            entry = com.example.data.repository.DeviceContactEntry(
+                displayName = "Maya Phone",
+                phoneNumber = "+256 732 884 216",
+                normalizedDigits = "256732884216"
+            ),
+            people = people,
+            currentUserId = "me"
+        )
+        assertTrue(pickedMatched.isOnVibeReel)
+        assertEquals("uid_maya", pickedMatched.linkedUid)
+        assertEquals("CONTACTS_APP_PICK", pickedMatched.source)
+
+        val pickedUnregistered = ContactsHelper.resolveDeviceContact(
+            entry = com.example.data.repository.DeviceContactEntry(
+                displayName = "Sam Friend",
+                phoneNumber = "+1 555 010 9999",
+                normalizedDigits = "15550109999"
+            ),
+            people = people,
+            currentUserId = "me"
+        )
+        assertFalse(pickedUnregistered.isOnVibeReel)
+        assertEquals("CONTACTS_APP_PICK", pickedUnregistered.source)
+        assertEquals("p_15550109999", pickedUnregistered.id)
     }
 }

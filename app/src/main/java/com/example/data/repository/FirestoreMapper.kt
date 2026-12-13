@@ -573,4 +573,24 @@ internal object FirestoreMapper {
             createdAt = doc.millis("createdAt")
         )
     }
+
+    fun toSavedContact(doc: DocumentSnapshot): com.example.data.model.SavedContact? {
+        if (!doc.exists()) return null
+        val displayName = sanitizeBrand(doc.getString("displayName") ?: "").trim()
+        if (displayName.isEmpty()) return null
+        return com.example.data.model.SavedContact(
+            id = doc.id,
+            userId = doc.getString("userId") ?: "",
+            displayName = displayName,
+            phoneNumber = doc.getString("phoneNumber") ?: "",
+            handle = sanitizeBrand(doc.getString("handle") ?: ""),
+            accountNumber = doc.getString("accountNumber") ?: "",
+            linkedUid = doc.getString("linkedUid") ?: "",
+            about = doc.getString("about") ?: "",
+            isFavorite = doc.getBoolean("isFavorite") ?: false,
+            source = doc.getString("source") ?: "MANUAL",
+            createdAt = doc.millis("createdAt"),
+            updatedAt = doc.millis("updatedAt")
+        )
+    }
 }
