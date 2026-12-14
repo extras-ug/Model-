@@ -316,6 +316,7 @@ fun ElijahMainShell(
 
     var overlayReelId by remember { mutableStateOf<String?>(null) }
     var showActivityOverlay by remember { mutableStateOf(false) }
+    var showAddUserDirectory by remember { mutableStateOf(false) }
     var inboxInitialTab by remember { mutableStateOf(0) }
     var activeStudioTool by remember { mutableStateOf<StudioToolId?>(null) }
     var activeSoundTitle by remember { mutableStateOf<String?>(null) }
@@ -504,7 +505,13 @@ fun ElijahMainShell(
     } else if (showDiscoverOverlay) {
         BackHandler { viewModel.closeDiscoverOverlay() }
     } else if (showActivityOverlay) {
-        BackHandler { showActivityOverlay = false }
+        BackHandler {
+            if (showAddUserDirectory) {
+                showAddUserDirectory = false
+            } else {
+                showActivityOverlay = false
+            }
+        }
     } else if (selectedTab != MainTab.FEED && !showCreateSheet) {
         BackHandler { viewModel.selectTab(MainTab.FEED) }
     }
@@ -695,13 +702,22 @@ fun ElijahMainShell(
                                 onDeleteNotification = viewModel::deleteNotification,
                                 onOpenConversationById = viewModel::openConversationById,
                                 onOpenServices = {
+                                    showAddUserDirectory = false
                                     showActivityOverlay = false
                                     viewModel.openServicesSection(ServiceSection.BANKING)
                                 },
-                                initialTab = inboxInitialTab
+                                initialTab = inboxInitialTab,
+                                showAddUserDirectory = showAddUserDirectory,
+                                onShowAddUserDirectoryChange = { showAddUserDirectory = it }
                             )
                             IconButton(
-                                onClick = { showActivityOverlay = false },
+                                onClick = {
+                                    if (showAddUserDirectory) {
+                                        showAddUserDirectory = false
+                                    } else {
+                                        showActivityOverlay = false
+                                    }
+                                },
                                 modifier = Modifier
                                     .statusBarsPadding()
                                     .padding(top = 6.dp, start = 6.dp)
@@ -712,7 +728,7 @@ fun ElijahMainShell(
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = "Back",
+                                    contentDescription = if (showAddUserDirectory) "Back to chats" else "Back",
                                     tint = Color.White
                                 )
                             }
@@ -776,11 +792,13 @@ fun ElijahMainShell(
                                 unreadInboxCount = unreadMessagesCount,
                                 onOpenInbox = {
                                     inboxInitialTab = 0
+                                    showAddUserDirectory = false
                                     showActivityOverlay = true
                                 },
                                 unreadMessagesCount = unreadMessagesCount,
                                 onOpenMessages = {
                                     inboxInitialTab = 0
+                                    showAddUserDirectory = false
                                     showActivityOverlay = true
                                 }
                             )
@@ -839,6 +857,7 @@ fun ElijahMainShell(
                                 onSelectPerson = viewModel::selectLedgerPerson,
                                 onOpenActivity = {
                                     inboxInitialTab = 0
+                                    showAddUserDirectory = false
                                     showActivityOverlay = true
                                 },
                                 onUpdateMyAccountId = viewModel::updateMyAccountId,
@@ -881,6 +900,7 @@ fun ElijahMainShell(
                                 onSelectReel = { reel -> overlayReelId = reel.id },
                                 onOpenActivity = {
                                     inboxInitialTab = 0
+                                    showAddUserDirectory = false
                                     showActivityOverlay = true
                                 },
                                 onSignOut = onSignOut,

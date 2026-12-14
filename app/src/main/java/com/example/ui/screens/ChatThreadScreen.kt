@@ -37,7 +37,11 @@ import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CallMade
+import androidx.compose.material.icons.rounded.CallReceived
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
@@ -45,6 +49,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -348,50 +353,73 @@ fun ChatThreadScreen(
 
         // Sent vs Received Filter Strip
         if (messages.isNotEmpty()) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(ObsidianSurface.copy(alpha = 0.85f))
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .background(ObsidianSurface.copy(alpha = 0.92f))
             ) {
-                FilterChip(
-                    selected = messageFilter == 0,
-                    onClick = { messageFilter = 0 },
-                    label = { Text("All (${messages.size})") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color.White.copy(alpha = 0.16f),
-                        selectedLabelColor = Color.White,
-                        containerColor = ObsidianElevated,
-                        labelColor = MistGray
-                    ),
-                    modifier = Modifier.testTag("chat_filter_all")
-                )
-                FilterChip(
-                    selected = messageFilter == 1,
-                    onClick = { messageFilter = 1 },
-                    label = { Text("Sent ($sentCount)") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = SuccessMint.copy(alpha = 0.24f),
-                        selectedLabelColor = SuccessMint,
-                        containerColor = ObsidianElevated,
-                        labelColor = SuccessMint.copy(alpha = 0.8f)
-                    ),
-                    modifier = Modifier.testTag("chat_filter_sent")
-                )
-                FilterChip(
-                    selected = messageFilter == 2,
-                    onClick = { messageFilter = 2 },
-                    label = { Text("Received ($receivedCount)") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = NeonCyan.copy(alpha = 0.24f),
-                        selectedLabelColor = NeonCyan,
-                        containerColor = ObsidianElevated,
-                        labelColor = NeonCyan.copy(alpha = 0.8f)
-                    ),
-                    modifier = Modifier.testTag("chat_filter_received")
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = messageFilter == 0,
+                        onClick = { messageFilter = 0 },
+                        label = { Text("All (${messages.size})", maxLines = 1) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color.White.copy(alpha = 0.16f),
+                            selectedLabelColor = Color.White,
+                            containerColor = ObsidianElevated,
+                            labelColor = MistGray
+                        ),
+                        modifier = Modifier.testTag("chat_filter_all")
+                    )
+                    FilterChip(
+                        selected = messageFilter == 1,
+                        onClick = { messageFilter = 1 },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.CallMade,
+                                contentDescription = null,
+                                tint = SuccessMint,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text("Sent ($sentCount)", maxLines = 1) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = SuccessMint.copy(alpha = 0.24f),
+                            selectedLabelColor = SuccessMint,
+                            containerColor = ObsidianElevated,
+                            labelColor = SuccessMint.copy(alpha = 0.85f)
+                        ),
+                        modifier = Modifier.testTag("chat_filter_sent")
+                    )
+                    FilterChip(
+                        selected = messageFilter == 2,
+                        onClick = { messageFilter = 2 },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.CallReceived,
+                                contentDescription = null,
+                                tint = NeonCyan,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text("Received ($receivedCount)", maxLines = 1) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = NeonCyan.copy(alpha = 0.24f),
+                            selectedLabelColor = NeonCyan,
+                            containerColor = ObsidianElevated,
+                            labelColor = NeonCyan.copy(alpha = 0.85f)
+                        ),
+                        modifier = Modifier.testTag("chat_filter_received")
+                    )
+                }
+                HorizontalDivider(thickness = 0.5.dp, color = ObsidianOutline)
             }
         }
 
@@ -449,14 +477,12 @@ fun ChatThreadScreen(
                     val isCached = !resolvedPath.isNullOrBlank() && File(resolvedPath).exists() ||
                         ChatMediaHelper.getCachedMediaFile(context, msg.id, msg.mediaName) != null ||
                         msg.mediaUrl.startsWith("file://")
-                    if (switchedSender) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                    }
                     ChatBubbleItem(
                         message = msg,
                         isMine = isMine,
-                        senderLabel = if (isMine) "You" else msg.senderName.ifBlank { otherName },
+                        senderLabel = if (isMine) "You • Sent" else "${msg.senderName.ifBlank { otherName }} • Received",
                         showSenderHeader = prevMsg == null || switchedSender,
+                        topSpacing = if (switchedSender) 10.dp else 0.dp,
                         isReadByOther = isReadByOther,
                         resolvedPath = resolvedPath ?: ChatMediaHelper.getCachedMediaFile(context, msg.id, msg.mediaName)?.absolutePath,
                         isLoadingMedia = loadingMediaIds.contains(msg.id),
@@ -719,6 +745,7 @@ private fun ChatBubbleItem(
     isMine: Boolean,
     senderLabel: String,
     showSenderHeader: Boolean,
+    topSpacing: androidx.compose.ui.unit.Dp = 0.dp,
     isReadByOther: Boolean,
     resolvedPath: String?,
     isLoadingMedia: Boolean,
@@ -751,7 +778,8 @@ private fun ChatBubbleItem(
             .fillMaxWidth()
             .padding(
                 start = if (isMine) 52.dp else 0.dp,
-                end = if (isMine) 0.dp else 52.dp
+                end = if (isMine) 0.dp else 52.dp,
+                top = topSpacing
             ),
         horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
     ) {

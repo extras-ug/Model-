@@ -170,21 +170,22 @@ fun InboxScreen(
     onDeleteNotification: (String) -> Unit = {},
     onOpenConversationById: (String) -> Unit = {},
     onOpenServices: () -> Unit = {},
-    initialTab: Int = 0
+    initialTab: Int = 0,
+    showAddUserDirectory: Boolean = false,
+    onShowAddUserDirectoryChange: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
     var searchQuery by remember { mutableStateOf("") }
+    var addUserQuery by remember { mutableStateOf("") }
     var contactFilterMode by remember { mutableIntStateOf(0) } // 0=All, 1=Registered, 2=Not registered, 3=Favorites
-    var showAddUserDirectory by remember { mutableStateOf(false) }
     var showNewChatPicker by remember { mutableStateOf(false) }
     var showAddContactSheet by remember { mutableStateOf(false) }
     var showMyLookupSheet by remember { mutableStateOf(false) }
     var editingContact by remember { mutableStateOf<SavedContact?>(null) }
 
-    if (showAddUserDirectory && selectedTab == 0) {
-        BackHandler {
-            showAddUserDirectory = false
+    LaunchedEffect(showAddUserDirectory) {
+        if (!showAddUserDirectory) {
             contactFilterMode = 0
         }
     }
@@ -290,8 +291,8 @@ fun InboxScreen(
         liveContacts.size + unsavedDirectoryUsersAll.size
     }
 
-    val filteredContacts = remember(liveContacts, searchQuery, contactFilterMode) {
-        val q = searchQuery.trim().lowercase()
+    val filteredContacts = remember(liveContacts, addUserQuery, contactFilterMode) {
+        val q = addUserQuery.trim().lowercase()
         liveContacts
             .filter { c ->
                 when (contactFilterMode) {
@@ -315,16 +316,16 @@ fun InboxScreen(
             )
     }
 
-    val contactLookupLocal = remember(searchQuery, userLookupEntries, people, currentUserId) {
-        val q = searchQuery.trim()
+    val contactLookupLocal = remember(addUserQuery, userLookupEntries, people, currentUserId) {
+        val q = addUserQuery.trim()
         if (!UserLookupHelper.isLookupStyleQuery(q)) null
         else UserLookupHelper.lookupQuery(q, userLookupEntries, people, currentUserId)
     }
     var contactLookupLive by remember { mutableStateOf<UserLookupResult?>(null) }
     var isContactLookupChecking by remember { mutableStateOf(false) }
-    LaunchedEffect(searchQuery, contactLookupLocal?.status) {
+    LaunchedEffect(addUserQuery, contactLookupLocal?.status) {
         contactLookupLive = null
-        val q = searchQuery.trim()
+        val q = addUserQuery.trim()
         if (onVerifyLookupLive != null && UserLookupHelper.isLookupStyleQuery(q) && contactLookupLocal?.isRegistered != true) {
             isContactLookupChecking = true
             delay(300L)
@@ -339,11 +340,11 @@ fun InboxScreen(
     }
     val effectiveContactLookup = if (contactLookupLive?.isRegistered == true) contactLookupLive else contactLookupLocal
 
-    val unsavedDirectoryUsers = remember(unsavedDirectoryUsersAll, searchQuery, contactFilterMode) {
+    val unsavedDirectoryUsers = remember(unsavedDirectoryUsersAll, addUserQuery, contactFilterMode) {
         if (contactFilterMode == 2 || contactFilterMode == 3) {
             emptyList()
         } else {
-            val q = searchQuery.trim().lowercase()
+            val q = addUserQuery.trim().lowercase()
             unsavedDirectoryUsersAll.filter { u ->
                 q.isEmpty() ||
                     u.name.lowercase().contains(q) ||
@@ -408,42 +409,20 @@ fun InboxScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 56.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
+                    .padding(start = 60.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (selectedTab == 0 && showAddUserDirectory) {
-                        IconButton(
-                            onClick = {
-                                showAddUserDirectory = false
-                                contactFilterMode = 0
-                            },
-                            modifier = Modifier
-                                .size(40.dp)
-                                .testTag("close_add_user_directory_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back to chats",
-                                tint = Color.White
-                            )
-                        }
-                    }
-                    Text(
-                        text = when {
-                            selectedTab == 0 && showAddUserDirectory -> "Add user"
-                            selectedTab == 0 -> "Chats"
-                            else -> "Activity"
-                        },
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                Text(
+                    text = when {
+                        selectedTab == 0 && showAddUserDirectory -> "Add user"
+                        selectedTab == 0 -> "Chats"
+                        else -> "Activity"
+                    },
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
                 if (selectedTab == 0 && !showAddUserDirectory) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
@@ -452,8 +431,8 @@ fun InboxScreen(
                             .border(1.dp, SuccessMint.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
                             .clip(RoundedCornerShape(999.dp))
                             .clickable {
-                                showAddUserDirectory = true
                                 contactFilterMode = 0
+                                onShowAddUserDirectoryChange(true)
                             }
                             .testTag("open_add_user_button")
                     ) {
@@ -479,18 +458,19 @@ fun InboxScreen(
                 }
             }
 
-            // Tabs: Chats / Activity (Contacts and Alerts removed; all contacts live right in Chats)
-            TabRow(
-                selectedTabIndex = selectedTab,
-                containerColor = ObsidianBlack,
-                contentColor = Color.White,
-                indicator = { positions ->
-                    TabRowDefaults.SecondaryIndicator(
-                        modifier = Modifier.tabIndicatorOffset(positions[selectedTab]),
-                        color = if (selectedTab == 0) SuccessMint else NeonCyan
-                    )
-                }
-            ) {
+            // Tabs: Chats / Activity (hidden inside Add user so registered/unregistered list has its own focused view)
+            if (!(selectedTab == 0 && showAddUserDirectory)) {
+                TabRow(
+                    selectedTabIndex = selectedTab,
+                    containerColor = ObsidianBlack,
+                    contentColor = Color.White,
+                    indicator = { positions ->
+                        TabRowDefaults.SecondaryIndicator(
+                            modifier = Modifier.tabIndicatorOffset(positions[selectedTab]),
+                            color = if (selectedTab == 0) SuccessMint else NeonCyan
+                        )
+                    }
+                ) {
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
@@ -513,6 +493,7 @@ fun InboxScreen(
                     text = { Text("Activity", maxLines = 1, style = MaterialTheme.typography.labelMedium) },
                     modifier = Modifier.testTag("inbox_tab_activity")
                 )
+            }
             }
 
             when (selectedTab) {
@@ -591,8 +572,8 @@ fun InboxScreen(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(999.dp))
                                             .clickable {
-                                                showAddUserDirectory = true
                                                 contactFilterMode = 0
+                                                onShowAddUserDirectoryChange(true)
                                             }
                                             .testTag("empty_chats_add_user_button")
                                     ) {
@@ -641,13 +622,13 @@ fun InboxScreen(
                         ) {
                             item(key = "add_user_search") {
                                 OutlinedTextField(
-                                    value = searchQuery,
-                                    onValueChange = { searchQuery = it },
+                                    value = addUserQuery,
+                                    onValueChange = { addUserQuery = it },
                                     placeholder = { Text("Check name, phone, ID, or @handle…", color = MistGray) },
                                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MistGray) },
                                     trailingIcon = {
-                                        if (searchQuery.isNotEmpty()) {
-                                            IconButton(onClick = { searchQuery = "" }) {
+                                        if (addUserQuery.isNotEmpty()) {
+                                            IconButton(onClick = { addUserQuery = "" }) {
                                                 Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = MistGray)
                                             }
                                         }
@@ -679,15 +660,15 @@ fun InboxScreen(
                                             onSaveLookupResult(effectiveContactLookup)
                                         },
                                         onChat = {
-                                            showAddUserDirectory = false
+                                            onShowAddUserDirectoryChange(false)
                                             onStartChatWithLookupResult(effectiveContactLookup)
                                         },
                                         onAudioCall = {
-                                            showAddUserDirectory = false
+                                            onShowAddUserDirectoryChange(false)
                                             onStartCallWithLookupResult(effectiveContactLookup, "AUDIO")
                                         },
                                         onVideoCall = {
-                                            showAddUserDirectory = false
+                                            onShowAddUserDirectoryChange(false)
                                             onStartCallWithLookupResult(effectiveContactLookup, "VIDEO")
                                         },
                                         onSaveUnregistered = {
@@ -837,15 +818,15 @@ fun InboxScreen(
                                     SavedContactRow(
                                         contact = contact,
                                         onChat = {
-                                            showAddUserDirectory = false
+                                            onShowAddUserDirectoryChange(false)
                                             onStartChatWithContact(contact)
                                         },
                                         onAudioCall = {
-                                            showAddUserDirectory = false
+                                            onShowAddUserDirectoryChange(false)
                                             onStartCallWithContact(contact, "AUDIO")
                                         },
                                         onVideoCall = {
-                                            showAddUserDirectory = false
+                                            onShowAddUserDirectoryChange(false)
                                             onStartCallWithContact(contact, "VIDEO")
                                         },
                                         onInvite = { ContactsHelper.shareInvite(context, contact.displayName) },
@@ -873,7 +854,7 @@ fun InboxScreen(
                                     ContactsDirectoryMemberRow(
                                         person = user,
                                         onChat = {
-                                            showAddUserDirectory = false
+                                            onShowAddUserDirectoryChange(false)
                                             onStartChatWithUser(user)
                                         },
                                         onAddContact = { onSavePersonAsContact(user) }
@@ -895,15 +876,15 @@ fun InboxScreen(
                                     SavedContactRow(
                                         contact = contact,
                                         onChat = {
-                                            showAddUserDirectory = false
+                                            onShowAddUserDirectoryChange(false)
                                             onStartChatWithContact(contact)
                                         },
                                         onAudioCall = {
-                                            showAddUserDirectory = false
+                                            onShowAddUserDirectoryChange(false)
                                             onStartCallWithContact(contact, "AUDIO")
                                         },
                                         onVideoCall = {
-                                            showAddUserDirectory = false
+                                            onShowAddUserDirectoryChange(false)
                                             onStartCallWithContact(contact, "VIDEO")
                                         },
                                         onInvite = { ContactsHelper.shareInvite(context, contact.displayName) },
@@ -1031,8 +1012,8 @@ fun InboxScreen(
         if (selectedTab == 0 && !showAddUserDirectory) {
             FloatingActionButton(
                 onClick = {
-                    showAddUserDirectory = true
                     contactFilterMode = 0
+                    onShowAddUserDirectoryChange(true)
                 },
                 containerColor = SuccessMint,
                 contentColor = Color.Black,
