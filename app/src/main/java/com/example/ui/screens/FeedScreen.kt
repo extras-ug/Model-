@@ -54,9 +54,11 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -148,7 +150,11 @@ fun FeedScreen(
     unreadInboxCount: Int = 0,
     onOpenInbox: () -> Unit = {},
     unreadMessagesCount: Int = 0,
-    onOpenMessages: () -> Unit = onOpenInbox
+    onOpenMessages: () -> Unit = onOpenInbox,
+    activeLiveCount: Int = 0,
+    hasUnviewedStories: Boolean = false,
+    onOpenLive: () -> Unit = {},
+    onOpenStories: () -> Unit = {}
 ) {
     Box(
         modifier = Modifier
@@ -294,48 +300,131 @@ fun FeedScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (!isOverlayViewer) {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = ObsidianBlack.copy(alpha = 0.62f),
-                    modifier = Modifier
-                        .border(1.dp, SuccessMint.copy(alpha = 0.65f), RoundedCornerShape(22.dp))
-                        .clip(RoundedCornerShape(22.dp))
-                        .clickable(onClick = onOpenMessages)
-                        .minimumInteractiveComponentSize()
-                        .testTag("feed_messages_button")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    // TikTok-style LIVE entry pill
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = if (activeLiveCount > 0) PulseCoral.copy(alpha = 0.88f) else ObsidianBlack.copy(alpha = 0.62f),
+                        modifier = Modifier
+                            .border(1.dp, PulseCoral.copy(alpha = 0.85f), RoundedCornerShape(22.dp))
+                            .clip(RoundedCornerShape(22.dp))
+                            .clickable(onClick = onOpenLive)
+                            .minimumInteractiveComponentSize()
+                            .testTag("feed_live_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ChatBubble,
-                            contentDescription = "Messaging",
-                            tint = SuccessMint,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Messages",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                        val badgeCountText = if (unreadMessagesCount > 99) "99+" else unreadMessagesCount.toString()
-                        val hasUnread = unreadMessagesCount > 0
-                        Surface(
-                            shape = CircleShape,
-                            color = if (hasUnread) SuccessMint else Color.White.copy(alpha = 0.14f),
-                            modifier = Modifier.testTag("feed_messages_count_badge")
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Text(
-                                text = badgeCountText,
-                                color = if (hasUnread) Color.Black else Color.White.copy(alpha = 0.9f),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            Icon(
+                                imageVector = Icons.Rounded.RadioButtonChecked,
+                                contentDescription = "LIVE",
+                                tint = if (activeLiveCount > 0) Color.White else PulseCoral,
+                                modifier = Modifier.size(15.dp)
                             )
+                            Text(
+                                text = if (activeLiveCount > 0) "LIVE $activeLiveCount" else "LIVE",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    // Messages pill directly above Following | For You
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = ObsidianBlack.copy(alpha = 0.62f),
+                        modifier = Modifier
+                            .border(1.dp, SuccessMint.copy(alpha = 0.65f), RoundedCornerShape(22.dp))
+                            .clip(RoundedCornerShape(22.dp))
+                            .clickable(onClick = onOpenMessages)
+                            .minimumInteractiveComponentSize()
+                            .testTag("feed_messages_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ChatBubble,
+                                contentDescription = "Messaging",
+                                tint = SuccessMint,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Messages",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                            val badgeCountText = if (unreadMessagesCount > 99) "99+" else unreadMessagesCount.toString()
+                            val hasUnread = unreadMessagesCount > 0
+                            Surface(
+                                shape = CircleShape,
+                                color = if (hasUnread) SuccessMint else Color.White.copy(alpha = 0.14f),
+                                modifier = Modifier.testTag("feed_messages_count_badge")
+                            ) {
+                                Text(
+                                    text = badgeCountText,
+                                    color = if (hasUnread) Color.Black else Color.White.copy(alpha = 0.9f),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Status / Stories quick pill
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = ObsidianBlack.copy(alpha = 0.62f),
+                        modifier = Modifier
+                            .border(
+                                1.dp,
+                                if (hasUnviewedStories) NeonCyan else NeonCyan.copy(alpha = 0.55f),
+                                RoundedCornerShape(22.dp)
+                            )
+                            .clip(RoundedCornerShape(22.dp))
+                            .clickable(onClick = onOpenStories)
+                            .minimumInteractiveComponentSize()
+                            .testTag("feed_stories_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoStories,
+                                contentDescription = "Status and Stories",
+                                tint = NeonCyan,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "Status",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                            if (hasUnviewedStories) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(PulseCoral)
+                                )
+                            }
                         }
                     }
                 }

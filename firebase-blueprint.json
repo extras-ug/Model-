@@ -337,6 +337,69 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["lookupKey", "kind", "ownerUid", "displayName", "handle", "accountNumber", "verified", "updatedAt"]
+    },
+    "LiveStream": {
+      "title": "LiveStream",
+      "description": "Real-time TikTok-style live broadcast room.",
+      "type": "object",
+      "properties": {
+        "hostUid": { "type": "string" },
+        "hostName": { "type": "string" },
+        "hostHandle": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "status": { "type": "string", "enum": ["LIVE", "ENDED"] },
+        "stageVideoUrl": { "type": "string" },
+        "accentColorHex": { "type": "string" },
+        "viewerCount": { "type": "integer" },
+        "likesCount": { "type": "integer" },
+        "giftsCount": { "type": "integer" },
+        "isMuted": { "type": "boolean" },
+        "isCameraOn": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["hostUid", "hostName", "hostHandle", "title", "category", "status", "viewerCount", "likesCount", "giftsCount", "createdAt", "updatedAt"]
+    },
+    "LiveComment": {
+      "title": "LiveComment",
+      "description": "Live chat message or gift event inside a LiveStream.",
+      "type": "object",
+      "properties": {
+        "streamId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderHandle": { "type": "string" },
+        "text": { "type": "string" },
+        "kind": { "type": "string", "enum": ["COMMENT", "GIFT", "JOIN", "SYSTEM"] },
+        "giftIcon": { "type": "string" },
+        "giftCoins": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["streamId", "senderId", "senderName", "text", "kind", "createdAt"]
+    },
+    "Story": {
+      "title": "Story",
+      "description": "24-hour Status or Story item (text, photo, or video).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorHandle": { "type": "string" },
+        "mediaType": { "type": "string", "enum": ["TEXT", "IMAGE", "VIDEO"] },
+        "mediaDataBase64": { "type": "string" },
+        "mediaUrl": { "type": "string" },
+        "caption": { "type": "string" },
+        "backgroundHex": { "type": "string" },
+        "backgroundEndHex": { "type": "string" },
+        "privacy": { "type": "string", "enum": ["PUBLIC", "CONTACTS"] },
+        "viewerIds": { "type": "array", "items": { "type": "string" } },
+        "reactions": { "type": "object" },
+        "expiresAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "authorName", "mediaType", "caption", "privacy", "viewerIds", "reactions", "expiresAtMillis", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -362,6 +425,9 @@
     "/science_elements/{symbol}": { "schema": { "$ref": "#/entities/ChemElementItem" }, "description": "Firestore catalog of chemistry elements." },
     "/science_presets/{presetId}": { "schema": { "$ref": "#/entities/SciencePresetItem" }, "description": "Firestore catalog of preset molecule graphs." },
     "/studio_presets/{presetId}": { "schema": { "$ref": "#/entities/StudioPresetConfig" }, "description": "Firestore catalog of Creative Studio presets and CAD defaults." },
-    "/user_lookup/{lookupKey}": { "schema": { "$ref": "#/entities/UserLookupEntry" }, "description": "Registered user lookup table for handle, account ID, and phone verification." }
+    "/user_lookup/{lookupKey}": { "schema": { "$ref": "#/entities/UserLookupEntry" }, "description": "Registered user lookup table for handle, account ID, and phone verification." },
+    "/live_streams/{streamId}": { "schema": { "$ref": "#/entities/LiveStream" }, "description": "Active and ended TikTok-style live broadcasts." },
+    "/live_streams/{streamId}/comments/{commentId}": { "schema": { "$ref": "#/entities/LiveComment" }, "description": "Real-time comments and gift alerts inside a live broadcast." },
+    "/stories/{storyId}": { "schema": { "$ref": "#/entities/Story" }, "description": "24-hour Status and Story posts visible across Home and Chats." }
   }
 }

@@ -588,3 +588,119 @@ test("User lookup table allows signed-in reads and strictly owner-scoped writes"
   await assertSucceeds(aliceHandleRef.delete());
 });
 
+test("Live streams enforce host ownership, bounded viewer updates, and real-time comments/gifts", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const anonDb = testEnv.unauthenticatedContext().firestore();
+  const ts = pastDate();
+
+  const streamRef = aliceDb.collection("live_streams").doc("live_1");
+  await assertSucceeds(
+    streamRef.set({
+      hostUid: ALICE_UID,
+      hostName: "Alice",
+      hostHandle: "@alice",
+      title: "Late night studio session",
+      category: "Music",
+      status: "LIVE",
+      stageVideoUrl: "",
+      accentColorHex: "#FF2D55",
+      viewerCount: 1,
+      likesCount: 0,
+      giftsCount: 0,
+      isMuted: false,
+      isCameraOn: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Unauthenticated cannot read or write live streams
+  await assertFails(anonDb.collection("live_streams").doc("live_1").get());
+
+  // Bob can read, increment viewer/likes/gifts within bounds, and comment/send gift
+  const bobStreamRef = bobDb.collection("live_streams").doc("live_1");
+  await assertSucceeds(bobStreamRef.get());
+  await assertSucceeds(bobStreamRef.update({ viewerCount: 2, likesCount: 5, giftsCount: 10, updatedAt: ts }));
+  await assertFails(bobStreamRef.update({ status: "ENDED", updatedAt: ts }));
+  await assertFails(bobStreamRef.update({ likesCount: 9999, updatedAt: ts }));
+
+  await assertSucceeds(
+    bobStreamRef.collection("comments").doc("c_1").set({
+      streamId: "live_1",
+      senderId: BOB_UID,
+      senderName: "Bob",
+      senderHandle: "@bob",
+      text: "Sent a Rose!",
+      kind: "GIFT",
+      giftIcon: "🌹",
+      giftCoins: 1,
+      createdAt: ts,
+    })
+  );
+  await assertFails(
+    bobStreamRef.collection("comments").doc("c_spoof").set({
+      streamId: "live_1",
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      senderHandle: "@alice",
+      text: "Spoof",
+      kind: "COMMENT",
+      createdAt: ts,
+    })
+  );
+
+  // Host Alice can end her live stream and moderate comments
+  await assertSucceeds(streamRef.collection("comments").doc("c_1").delete());
+  await assertSucceeds(streamRef.update({ status: "ENDED", endedAt: ts, updatedAt: ts }));
+  await assertFails(bobStreamRef.delete());
+  await assertSucceeds(streamRef.delete());
+});
+
+test("Stories enforce owner-only edits/deletes while allowing signed-in view tracking and reactions", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const anonDb = testEnv.unauthenticatedContext().firestore();
+  const ts = pastDate();
+
+  const storyRef = aliceDb.collection("stories").doc("story_1");
+  await assertSucceeds(
+    storyRef.set({
+      userId: ALICE_UID,
+      authorName: "Alice",
+      authorHandle: "@alice",
+      mediaType: "TEXT",
+      mediaDataBase64: "",
+      mediaUrl: "",
+      caption: "Hello from the studio!",
+      backgroundHex: "#FF2D55",
+      backgroundEndHex: "#8B5CF6",
+      privacy: "PUBLIC",
+      viewerIds: [ALICE_UID],
+      reactions: {},
+      expiresAtMillis: Date.now() + 86400000,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  await assertFails(anonDb.collection("stories").doc("story_1").get());
+
+  // Bob can read, mark viewed, and react, but cannot change caption or delete Alice's story
+  const bobStoryRef = bobDb.collection("stories").doc("story_1");
+  await assertSucceeds(bobStoryRef.get());
+  await assertSucceeds(
+    bobStoryRef.update({
+      viewerIds: [ALICE_UID, BOB_UID],
+      reactions: { "🔥": 1 },
+      updatedAt: ts,
+    })
+  );
+  await assertFails(bobStoryRef.update({ caption: "Hacked!", updatedAt: ts }));
+  await assertFails(bobStoryRef.delete());
+
+  // Owner Alice can delete her own story
+  await assertSucceeds(storyRef.delete());
+});
+
+

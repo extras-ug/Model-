@@ -1,0 +1,125 @@
+package com.example.data.model
+
+data class LiveStream(
+    val id: String = "",
+    val hostUid: String = "",
+    val hostName: String = "",
+    val hostHandle: String = "",
+    val title: String = "",
+    val category: String = "Chatting",
+    val status: String = "LIVE", // LIVE or ENDED
+    val stageVideoUrl: String = "",
+    val accentColorHex: String = "#FF2D55",
+    val viewerCount: Long = 1L,
+    val likesCount: Long = 0L,
+    val giftsCount: Long = 0L,
+    val isMuted: Boolean = false,
+    val isCameraOn: Boolean = true,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+    val endedAt: Long = 0L
+) {
+    val isLive: Boolean
+        get() = status == "LIVE"
+}
+
+data class LiveComment(
+    val id: String = "",
+    val streamId: String = "",
+    val senderId: String = "",
+    val senderName: String = "",
+    val senderHandle: String = "",
+    val text: String = "",
+    val kind: String = "COMMENT", // COMMENT, GIFT, JOIN, SYSTEM
+    val giftIcon: String = "",
+    val giftCoins: Int = 0,
+    val createdAt: Long = 0L
+)
+
+data class LiveGiftOption(
+    val id: String,
+    val name: String,
+    val emoji: String,
+    val coins: Int,
+    val accentHex: String
+)
+
+data class StoryItem(
+    val id: String = "",
+    val userId: String = "",
+    val authorName: String = "",
+    val authorHandle: String = "",
+    val mediaType: String = "TEXT", // TEXT, IMAGE, VIDEO
+    val mediaDataBase64: String = "",
+    val mediaUrl: String = "",
+    val caption: String = "",
+    val backgroundHex: String = "#FF2D55",
+    val backgroundEndHex: String = "#8B5CF6",
+    val privacy: String = "PUBLIC", // PUBLIC or CONTACTS
+    val viewerIds: List<String> = emptyList(),
+    val reactions: Map<String, Long> = emptyMap(),
+    val expiresAtMillis: Long = 0L,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
+) {
+    fun isExpired(nowMs: Long = System.currentTimeMillis()): Boolean =
+        expiresAtMillis > 0L && nowMs > expiresAtMillis
+
+    fun isViewedBy(uid: String): Boolean =
+        uid.isNotBlank() && viewerIds.contains(uid)
+
+    val totalReactions: Long
+        get() = reactions.values.sum()
+}
+
+data class StoryGroup(
+    val userId: String,
+    val authorName: String,
+    val authorHandle: String,
+    val stories: List<StoryItem>,
+    val hasUnviewed: Boolean,
+    val isMine: Boolean,
+    val latestAt: Long
+)
+
+data class StoryGradientPreset(
+    val id: String,
+    val label: String,
+    val startHex: String,
+    val endHex: String
+)
+
+object LiveAndStoriesCatalog {
+    const val STORY_TTL_MILLIS: Long = 24L * 60L * 60L * 1000L
+
+    val liveCategories = listOf(
+        "Chatting",
+        "Music",
+        "Gaming",
+        "Tech",
+        "Art",
+        "Cooking",
+        "Fitness",
+        "Q&A"
+    )
+
+    val liveGifts = listOf(
+        LiveGiftOption("rose", "Rose", "🌹", 1, "#FF2D55"),
+        LiveGiftOption("heart", "Heart Pop", "💖", 5, "#FF5E7E"),
+        LiveGiftOption("fire", "Flame", "🔥", 10, "#F59E0B"),
+        LiveGiftOption("mic", "Golden Mic", "🎤", 25, "#00F0FF"),
+        LiveGiftOption("rocket", "Rocket", "🚀", 50, "#8B5CF6"),
+        LiveGiftOption("crown", "Crown", "👑", 100, "#FBBF24")
+    )
+
+    val storyReactions = listOf("❤️", "🔥", "😂", "😍", "👏")
+
+    val storyGradients = listOf(
+        StoryGradientPreset("coral_violet", "Neon Pulse", "#FF2D55", "#8B5CF6"),
+        StoryGradientPreset("ocean_mint", "Cyber Mint", "#00B4D8", "#10B981"),
+        StoryGradientPreset("sunset", "Solar Glow", "#F97316", "#EC4899"),
+        StoryGradientPreset("midnight", "Obsidian", "#1E293B", "#0F172A"),
+        StoryGradientPreset("emerald", "Forest", "#065F46", "#047857"),
+        StoryGradientPreset("royal", "Electric", "#4F46E5", "#06B6D4")
+    )
+}

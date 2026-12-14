@@ -240,5 +240,87 @@ service cloud.firestore {
         request.resource.data.kind == resource.data.kind;
       allow delete: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
     }
+
+    // --- TikTok-Style Live Streams & Real-Time Chat/Gifts ---
+    match /live_streams/{streamId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+        request.resource.data.hostUid == request.auth.uid &&
+        request.resource.data.status == 'LIVE' &&
+        request.resource.data.title is string &&
+        request.resource.data.title.size() >= 1 &&
+        request.resource.data.title.size() <= 100 &&
+        request.resource.data.viewerCount is int &&
+        request.resource.data.viewerCount >= 1 &&
+        request.resource.data.likesCount == 0 &&
+        request.resource.data.giftsCount == 0;
+      allow update: if isSignedIn() &&
+        request.resource.data.hostUid == resource.data.hostUid && (
+          (
+            resource.data.hostUid == request.auth.uid &&
+            request.resource.data.status in ['LIVE', 'ENDED'] &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'title', 'category', 'likesCount', 'viewerCount',
+              'giftsCount', 'isMuted', 'isCameraOn', 'endedAt', 'updatedAt'
+            ])
+          ) ||
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'viewerCount', 'likesCount', 'giftsCount', 'updatedAt'
+            ]) &&
+            (!('viewerCount' in request.resource.data.diff(resource.data).affectedKeys()) ||
+              (request.resource.data.viewerCount is int &&
+                request.resource.data.viewerCount >= 0 &&
+                math.abs(request.resource.data.viewerCount - resource.data.viewerCount) <= 1)) &&
+            (!('likesCount' in request.resource.data.diff(resource.data).affectedKeys()) ||
+              (request.resource.data.likesCount is int &&
+                request.resource.data.likesCount >= resource.data.likesCount &&
+                request.resource.data.likesCount - resource.data.likesCount <= 50)) &&
+            (!('giftsCount' in request.resource.data.diff(resource.data).affectedKeys()) ||
+              (request.resource.data.giftsCount is int &&
+                request.resource.data.giftsCount >= resource.data.giftsCount &&
+                request.resource.data.giftsCount - resource.data.giftsCount <= 100))
+          )
+        );
+      allow delete: if isSignedIn() && resource.data.hostUid == request.auth.uid;
+
+      match /comments/{commentId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() &&
+          request.resource.data.streamId == streamId &&
+          request.resource.data.senderId == request.auth.uid &&
+          request.resource.data.text is string &&
+          request.resource.data.text.size() >= 1 &&
+          request.resource.data.text.size() <= 200 &&
+          request.resource.data.kind in ['COMMENT', 'GIFT', 'JOIN', 'SYSTEM'];
+        allow delete: if isSignedIn() && (
+          resource.data.senderId == request.auth.uid ||
+          get(/databases/$(database)/documents/live_streams/$(streamId)).data.hostUid == request.auth.uid
+        );
+      }
+    }
+
+    // --- 24-Hour Status & Stories ---
+    match /stories/{storyId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.mediaType in ['TEXT', 'IMAGE', 'VIDEO'] &&
+        request.resource.data.caption is string &&
+        request.resource.data.caption.size() <= 300 &&
+        (!('mediaDataBase64' in request.resource.data) ||
+          (request.resource.data.mediaDataBase64 is string && request.resource.data.mediaDataBase64.size() <= 550000)) &&
+        request.resource.data.privacy in ['PUBLIC', 'CONTACTS'];
+      allow update: if isSignedIn() &&
+        request.resource.data.userId == resource.data.userId && (
+          resource.data.userId == request.auth.uid ||
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewerIds', 'reactions', 'updatedAt']) &&
+            (!('viewerIds' in request.resource.data.diff(resource.data).affectedKeys()) || request.resource.data.viewerIds is list) &&
+            (!('reactions' in request.resource.data.diff(resource.data).affectedKeys()) || request.resource.data.reactions is map)
+          )
+        );
+      allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
   }
 }

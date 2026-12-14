@@ -1444,6 +1444,42 @@ class VibeReelViewModel(
         }
     }
 
+    fun sendStoryReplyToUser(
+        otherUid: String,
+        otherName: String,
+        otherHandle: String,
+        text: String,
+        replyToText: String = ""
+    ) {
+        if (otherUid.isBlank() || otherUid == currentUserId || text.isBlank()) return
+        val profile = userProfile.value
+        val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
+        val myHandle = profile?.handle?.ifBlank { "@vibereel" } ?: "@vibereel"
+        viewModelScope.launch {
+            repository.getOrCreateConversation(
+                otherUid = otherUid,
+                otherName = otherName.ifBlank { "Creator" },
+                otherHandle = otherHandle.ifBlank { "@creator" },
+                myName = myName,
+                myHandle = myHandle
+            ).onSuccess { conv ->
+                repository.sendMessage(
+                    conversation = conv,
+                    text = text,
+                    senderName = myName,
+                    senderHandle = myHandle,
+                    replyToText = replyToText
+                ).onSuccess {
+                    _statusMessage.value = "Reply sent to ${otherName.ifBlank { "creator" }}"
+                }.onFailure { err ->
+                    _statusMessage.value = err.localizedMessage ?: "Failed to send reply"
+                }
+            }.onFailure { err ->
+                _statusMessage.value = err.localizedMessage ?: "Could not open chat for reply"
+            }
+        }
+    }
+
     fun sendChatMediaFromUri(
         context: Context,
         uri: Uri,

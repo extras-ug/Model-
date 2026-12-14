@@ -89,10 +89,12 @@ import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.data.model.AppNotification
 import com.example.data.model.ChatConversation
+import com.example.data.model.LiveStream
 import com.example.data.model.NotificationType
 import com.example.data.model.PersonAccount
 import com.example.data.model.Reel
 import com.example.data.model.SavedContact
+import com.example.data.model.StoryGroup
 import com.example.data.model.UiState
 import com.example.data.model.UserLookupEntry
 import com.example.data.model.UserLookupResult
@@ -172,7 +174,13 @@ fun InboxScreen(
     onOpenServices: () -> Unit = {},
     initialTab: Int = 0,
     showAddUserDirectory: Boolean = false,
-    onShowAddUserDirectoryChange: (Boolean) -> Unit = {}
+    onShowAddUserDirectoryChange: (Boolean) -> Unit = {},
+    storyGroups: List<StoryGroup> = emptyList(),
+    activeLiveStreams: List<LiveStream> = emptyList(),
+    onAddStoryClick: () -> Unit = {},
+    onOpenStoryGroup: (StoryGroup) -> Unit = {},
+    onOpenLiveStream: (LiveStream) -> Unit = {},
+    onGoLiveClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
@@ -499,8 +507,18 @@ fun InboxScreen(
             when (selectedTab) {
                 0 -> {
                     if (!showAddUserDirectory) {
-                        // Clean Chats view: conversations only; registered/unregistered list appears when adding a user
+                        // Clean Chats view: Status & Stories strip + conversations only; registered/unregistered list stays inside Add user
                         Column(modifier = Modifier.fillMaxSize()) {
+                            StoriesAndLiveStrip(
+                                storyGroups = storyGroups,
+                                activeLiveStreams = activeLiveStreams,
+                                myDisplayName = myDisplayName.ifBlank { "Me" },
+                                currentUserId = currentUserId,
+                                onAddStoryClick = onAddStoryClick,
+                                onOpenStoryGroup = onOpenStoryGroup,
+                                onOpenLiveStream = onOpenLiveStream,
+                                onGoLiveClick = onGoLiveClick
+                            )
                             OutlinedTextField(
                                 value = searchQuery,
                                 onValueChange = { searchQuery = it },

@@ -91,6 +91,7 @@ import com.example.data.model.Reel
 import com.example.data.model.ServiceSection
 import com.example.data.model.UiState
 import com.example.data.repository.GuestLocalStore
+import com.example.data.repository.LiveAndStoriesRepository
 import com.example.data.repository.VibeReelRepository
 import com.example.notifications.ElijahNotificationHelper
 import com.example.studio.StudioToolId
@@ -100,21 +101,25 @@ import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ChatThreadScreen
 import com.example.ui.screens.CommentsBottomSheet
 import com.example.ui.screens.CreateReelScreen
+import com.example.ui.screens.CreateStoryScreen
 import com.example.ui.screens.CreativeStudioScreen
 import com.example.ui.screens.CreatorProfileBottomSheet
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.ElijahScienceAiScreen
 import com.example.ui.screens.FeedScreen
 import com.example.ui.screens.InboxScreen
+import com.example.ui.screens.LiveHubAndRoomScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.ServicesScreen
 import com.example.ui.screens.SoundDetailBottomSheet
+import com.example.ui.screens.StoryViewerOverlay
 import com.example.ui.theme.MistGray
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.PulseCoral
 import com.example.ui.theme.VibeReelTheme
+import com.example.ui.viewmodel.LiveAndStoriesViewModel
 import com.example.ui.viewmodel.VibeReelViewModel
 import com.example.ui.viewmodel.creatorFollowKey
 import com.google.firebase.Firebase
@@ -260,6 +265,33 @@ fun ElijahMainShell(
         }
     )
 
+    val liveStoriesViewModel: LiveAndStoriesViewModel = viewModel(
+        key = "live_stories_${currentUserId}_${isGuestMode}",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                LiveAndStoriesViewModel(
+                    repository = LiveAndStoriesRepository(
+                        context = app,
+                        userId = currentUserId,
+                        isGuestMode = isGuestMode
+                    ),
+                    currentUserId = currentUserId
+                )
+            }
+        }
+    )
+
+    val activeLiveStreams by liveStoriesViewModel.activeLiveStreams.collectAsStateWithLifecycle()
+    val storyGroups by liveStoriesViewModel.storyGroups.collectAsStateWithLifecycle()
+    val activeLiveComments by liveStoriesViewModel.activeLiveComments.collectAsStateWithLifecycle()
+    val hostLiveStream by liveStoriesViewModel.hostStream.collectAsStateWithLifecycle()
+    val isStartingLive by liveStoriesViewModel.isStartingLive.collectAsStateWithLifecycle()
+    val isPublishingStory by liveStoriesViewModel.isPublishingStory.collectAsStateWithLifecycle()
+    val liveStatusMessage by liveStoriesViewModel.statusMessage.collectAsStateWithLifecycle()
+
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val selectedServiceSection by viewModel.selectedServiceSection.collectAsStateWithLifecycle()
     val feedMode by viewModel.feedMode.collectAsStateWithLifecycle()
@@ -317,6 +349,11 @@ fun ElijahMainShell(
     var overlayReelId by remember { mutableStateOf<String?>(null) }
     var showActivityOverlay by remember { mutableStateOf(false) }
     var showAddUserDirectory by remember { mutableStateOf(false) }
+    var showLiveHub by remember { mutableStateOf(false) }
+    var openGoLiveDirectly by remember { mutableStateOf(false) }
+    var initialLiveStreamId by remember { mutableStateOf<String?>(null) }
+    var activeStoryOwnerUid by remember { mutableStateOf<String?>(null) }
+    var showCreateStory by remember { mutableStateOf(false) }
     var inboxInitialTab by remember { mutableStateOf(0) }
     var activeStudioTool by remember { mutableStateOf<StudioToolId?>(null) }
     var activeSoundTitle by remember { mutableStateOf<String?>(null) }
@@ -487,16 +524,27 @@ fun ElijahMainShell(
 
     var localToastMessage by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(statusMessage, localToastMessage) {
-        val msg = localToastMessage ?: statusMessage
+    LaunchedEffect(statusMessage, liveStatusMessage, localToastMessage) {
+        val msg = localToastMessage ?: liveStatusMessage ?: statusMessage
         if (!msg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(msg)
             localToastMessage = null
-            viewModel.clearStatusMessage()
+            if (liveStatusMessage != null) liveStoriesViewModel.consumeStatusMessage()
+            if (statusMessage != null) viewModel.clearStatusMessage()
         }
     }
 
-    if (activeConversation != null) {
+    if (showCreateStory) {
+        BackHandler { showCreateStory = false }
+    } else if (activeStoryOwnerUid != null) {
+        BackHandler { activeStoryOwnerUid = null }
+    } else if (showLiveHub && hostLiveStream == null) {
+        BackHandler {
+            showLiveHub = false
+            openGoLiveDirectly = false
+            initialLiveStreamId = null
+        }
+    } else if (activeConversation != null) {
         BackHandler { viewModel.closeConversation() }
     } else if (overlayReelId != null) {
         BackHandler { overlayReelId = null }
@@ -708,7 +756,21 @@ fun ElijahMainShell(
                                 },
                                 initialTab = inboxInitialTab,
                                 showAddUserDirectory = showAddUserDirectory,
-                                onShowAddUserDirectoryChange = { showAddUserDirectory = it }
+                                onShowAddUserDirectoryChange = { showAddUserDirectory = it },
+                                storyGroups = storyGroups,
+                                activeLiveStreams = activeLiveStreams,
+                                onAddStoryClick = { showCreateStory = true },
+                                onOpenStoryGroup = { group -> activeStoryOwnerUid = group.userId },
+                                onOpenLiveStream = { stream ->
+                                    initialLiveStreamId = stream.id
+                                    openGoLiveDirectly = false
+                                    showLiveHub = true
+                                },
+                                onGoLiveClick = {
+                                    initialLiveStreamId = null
+                                    openGoLiveDirectly = true
+                                    showLiveHub = true
+                                }
                             )
                             IconButton(
                                 onClick = {
@@ -800,6 +862,21 @@ fun ElijahMainShell(
                                     inboxInitialTab = 0
                                     showAddUserDirectory = false
                                     showActivityOverlay = true
+                                },
+                                activeLiveCount = activeLiveStreams.size,
+                                hasUnviewedStories = storyGroups.any { it.hasUnviewed },
+                                onOpenLive = {
+                                    initialLiveStreamId = null
+                                    openGoLiveDirectly = false
+                                    showLiveHub = true
+                                },
+                                onOpenStories = {
+                                    val unviewed = storyGroups.firstOrNull { it.hasUnviewed } ?: storyGroups.firstOrNull()
+                                    if (unviewed != null) {
+                                        activeStoryOwnerUid = unviewed.userId
+                                    } else {
+                                        showCreateStory = true
+                                    }
                                 }
                             )
 
@@ -1002,6 +1079,119 @@ fun ElijahMainShell(
                     overlayReelId = reel.id
                 },
                 onDismiss = { activeCreatorReel = null }
+            )
+        }
+
+        // Global TikTok-style LIVE Hub & Broadcast Room overlay
+        if (showLiveHub || hostLiveStream != null) {
+            LiveHubAndRoomScreen(
+                streams = activeLiveStreams,
+                activeComments = activeLiveComments,
+                hostStream = hostLiveStream,
+                currentUserId = currentUserId,
+                myDisplayName = userProfile?.displayName ?: initialDisplayName.orEmpty().ifBlank { "Creator" },
+                myHandle = userProfile?.handle.orEmpty().ifBlank { "@creator" },
+                isStartingLive = isStartingLive,
+                initialStreamId = initialLiveStreamId,
+                startInGoLiveSetup = openGoLiveDirectly,
+                onClose = {
+                    showLiveHub = false
+                    openGoLiveDirectly = false
+                    initialLiveStreamId = null
+                },
+                onJoinStream = { stream ->
+                    liveStoriesViewModel.joinLiveStream(
+                        stream = stream,
+                        viewerName = userProfile?.displayName ?: initialDisplayName.orEmpty().ifBlank { "Viewer" },
+                        viewerHandle = userProfile?.handle.orEmpty().ifBlank { "@viewer" }
+                    )
+                },
+                onLeaveStream = { liveStoriesViewModel.leaveLiveStream() },
+                onStartLive = { title, category, accentHex, stageUrl ->
+                    liveStoriesViewModel.startLiveStream(
+                        title = title,
+                        category = category,
+                        hostName = userProfile?.displayName ?: initialDisplayName.orEmpty().ifBlank { "Creator" },
+                        hostHandle = userProfile?.handle.orEmpty().ifBlank { "@creator" },
+                        accentColorHex = accentHex,
+                        stageVideoUrl = stageUrl
+                    )
+                },
+                onEndHostLive = {
+                    liveStoriesViewModel.endHostLiveStream {
+                        showLiveHub = false
+                        openGoLiveDirectly = false
+                    }
+                },
+                onToggleHostControls = { isMuted, isCamOn ->
+                    liveStoriesViewModel.toggleHostControls(isMuted, isCamOn)
+                },
+                onSendComment = { streamId, text ->
+                    liveStoriesViewModel.sendLiveComment(
+                        streamId = streamId,
+                        senderName = userProfile?.displayName ?: initialDisplayName.orEmpty().ifBlank { "Viewer" },
+                        senderHandle = userProfile?.handle.orEmpty().ifBlank { "@viewer" },
+                        text = text
+                    )
+                },
+                onSendLikeBurst = { streamId, count ->
+                    liveStoriesViewModel.sendLiveLikes(streamId, count)
+                },
+                onSendGift = { streamId, gift ->
+                    liveStoriesViewModel.sendLiveGift(
+                        streamId = streamId,
+                        gift = gift,
+                        senderName = userProfile?.displayName ?: initialDisplayName.orEmpty().ifBlank { "Viewer" },
+                        senderHandle = userProfile?.handle.orEmpty().ifBlank { "@viewer" }
+                    )
+                }
+            )
+        }
+
+        // Fullscreen 24-hour Status & Stories viewer overlay
+        val activeStoryGroup = storyGroups.firstOrNull { it.userId == activeStoryOwnerUid }
+        if (activeStoryGroup != null) {
+            StoryViewerOverlay(
+                group = activeStoryGroup,
+                currentUserId = currentUserId,
+                onClose = { activeStoryOwnerUid = null },
+                onViewed = { story -> liveStoriesViewModel.markStoryViewed(story) },
+                onReact = { storyId, emoji -> liveStoriesViewModel.reactToStory(storyId, emoji) },
+                onDelete = { storyId -> liveStoriesViewModel.deleteStory(storyId) },
+                onReplyToStory = { story, text ->
+                    activeStoryOwnerUid = null
+                    val target = people.firstOrNull { it.ownerUid == story.userId }
+                    viewModel.sendStoryReplyToUser(
+                        otherUid = story.userId,
+                        otherName = target?.name ?: story.authorName,
+                        otherHandle = target?.handle ?: story.authorHandle,
+                        text = text,
+                        replyToText = "Status: ${story.caption.ifBlank { story.mediaType }.take(60)}"
+                    )
+                }
+            )
+        }
+
+        // Fullscreen Create Status / Story composer overlay
+        if (showCreateStory) {
+            CreateStoryScreen(
+                isPublishing = isPublishingStory,
+                onClose = { showCreateStory = false },
+                onPublish = { mediaType, caption, bgStart, bgEnd, privacy, imageUri, videoUrl ->
+                    liveStoriesViewModel.publishStory(
+                        context = context,
+                        authorName = userProfile?.displayName ?: initialDisplayName.orEmpty().ifBlank { "Creator" },
+                        authorHandle = userProfile?.handle.orEmpty().ifBlank { "@creator" },
+                        mediaType = mediaType,
+                        caption = caption,
+                        backgroundHex = bgStart,
+                        backgroundEndHex = bgEnd,
+                        privacy = privacy,
+                        imageUri = imageUri,
+                        videoUrl = videoUrl,
+                        onPublished = { showCreateStory = false }
+                    )
+                }
             )
         }
 
