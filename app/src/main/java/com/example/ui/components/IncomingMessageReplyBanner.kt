@@ -81,7 +81,7 @@ import com.example.ui.theme.WarningAmber
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-private const val BANNER_AUTO_DISMISS_MS = 12_000L
+private const val BANNER_AUTO_DISMISS_MS = 7_000L
 private const val BANNER_TICK_MS = 80L
 
 private val QUICK_REPLY_CHIPS = listOf("👍", "On it!", "Call you soon", "Thanks!")

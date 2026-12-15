@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -69,6 +71,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -136,6 +139,7 @@ import com.example.ui.viewmodel.VibeReelViewModel
 import com.example.ui.viewmodel.creatorFollowKey
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -516,33 +520,73 @@ fun ElijahMainShell(
         }
     }
 
-    // Trigger high-priority wake-up notifications & floating in-app reply banner for incoming messages
+    // Trigger single-shot notifications & floating reply banner for genuinely new unseen items
     var seenNotificationIds by remember { mutableStateOf<Set<String>?>(null) }
     var seenMessageKeys by remember { mutableStateOf<Set<String>?>(null) }
     var incomingMessageBanner by remember { mutableStateOf<ChatConversation?>(null) }
-    var lastBannerConvKey by remember { mutableStateOf<String?>(null) }
     val lastNotifiedConvAtMs = remember { mutableMapOf<String, Long>() }
-    LaunchedEffect(activeConversation?.id) {
-        val openId = activeConversation?.id
-        if (openId != null && incomingMessageBanner?.id == openId) {
-            incomingMessageBanner = null
+
+    fun dismissBannerAndSilence(targetConv: ChatConversation?) {
+        if (targetConv != null) {
+            val msgKey = "conv_msg_${targetConv.id}_${targetConv.lastMessageAt}"
+            ElijahNotificationHelper.markSeen(context, msgKey)
+            ElijahNotificationHelper.markSeen(context, "banner_$msgKey")
+            ElijahNotificationHelper.cancelConversationNotification(context, targetConv.id)
+        }
+        incomingMessageBanner = null
+    }
+
+    LaunchedEffect(activeConversation?.id, activeConversation?.lastMessageAt) {
+        val openConv = activeConversation
+        if (openConv != null) {
+            val msgKey = "conv_msg_${openConv.id}_${openConv.lastMessageAt}"
+            ElijahNotificationHelper.markSeen(context, msgKey)
+            ElijahNotificationHelper.markSeen(context, "banner_$msgKey")
+            ElijahNotificationHelper.cancelConversationNotification(context, openConv.id)
+            if (incomingMessageBanner?.id == openConv.id) {
+                incomingMessageBanner = null
+            }
         }
     }
-    LaunchedEffect(notifications, activeConversation) {
+
+    // Once user opens the Activity/Notifications overlay, mark current alerts seen & cancel OS notifications
+    LaunchedEffect(showActivityOverlay, notifications.size) {
+        if (showActivityOverlay) {
+            val alertIds = notifications.map { it.id }
+            ElijahNotificationHelper.markAllSeen(context, alertIds)
+            notifications.forEach { n ->
+                val isMessage = n.type == com.example.data.model.NotificationType.MESSAGE
+                val notifKey = if (isMessage && n.targetId.isNotBlank()) "conv_msg_${n.targetId}" else n.id
+                ElijahNotificationHelper.cancelNotification(context, notifKey)
+            }
+        }
+    }
+
+    LaunchedEffect(notifications, activeConversation, showActivityOverlay) {
         val prev = seenNotificationIds
         val currentIds = notifications.map { it.id }.toSet()
-        if (prev != null) {
+        if (prev == null) {
+            // First snapshot on launch: baseline existing alerts so old items never spam on open.
+            ElijahNotificationHelper.markAllSeen(context, currentIds)
+        } else {
             val nowMs = System.currentTimeMillis()
             notifications
-                .filter { !it.isRead && !prev.contains(it.id) }
+                .filter { !it.isRead && !prev.contains(it.id) && !ElijahNotificationHelper.hasBeenSeen(context, it.id) }
                 .take(3)
                 .forEach { n ->
                     val isMessage = n.type == com.example.data.model.NotificationType.MESSAGE
                     val convId = if (isMessage) n.targetId.takeIf { it.isNotBlank() } else null
                     val isCurrentlyOpenChat = convId != null && activeConversation?.id == convId
+                    val isViewingActivity = showActivityOverlay && !isMessage
                     val recentlyNotified = convId != null &&
-                        (nowMs - (lastNotifiedConvAtMs[convId] ?: 0L)) < 5_000L
-                    if (!isCurrentlyOpenChat && !recentlyNotified) {
+                        (nowMs - (lastNotifiedConvAtMs[convId] ?: 0L)) < 10_000L
+                    if (isCurrentlyOpenChat || isViewingActivity) {
+                        ElijahNotificationHelper.markSeen(context, n.id)
+                        ElijahNotificationHelper.cancelNotification(
+                            context,
+                            convId?.let { "conv_msg_$it" } ?: n.id
+                        )
+                    } else if (!recentlyNotified) {
                         if (convId != null) {
                             lastNotifiedConvAtMs[convId] = nowMs
                         }
@@ -552,48 +596,64 @@ fun ElijahMainShell(
                             body = n.body,
                             notificationKey = convId?.let { "conv_msg_$it" } ?: n.id,
                             conversationId = convId,
-                            wakeUpApp = isMessage
+                            wakeUpApp = isMessage,
+                            alertKey = n.id
                         )
+                    } else {
+                        ElijahNotificationHelper.markSeen(context, n.id)
                     }
                 }
         }
         seenNotificationIds = currentIds
     }
 
-    // Backup wake-up notification triggered directly from live conversation snapshots so new messages always wake the app
+    // Backup single-shot alert from live conversation snapshots (persisted dedup so seen messages never re-alert)
     LaunchedEffect(conversations, activeConversation, currentUserId) {
         val prevKeys = seenMessageKeys
-        val latestKeys = conversations.map { "${it.id}_${it.lastMessageAt}" }.toSet()
-        if (prevKeys != null) {
+        val latestKeys = conversations.map { "conv_msg_${it.id}_${it.lastMessageAt}" }.toSet()
+        if (prevKeys == null) {
+            // Baseline existing conversation messages so they never re-disturb on restart/relogin.
+            ElijahNotificationHelper.markAllSeen(context, latestKeys)
+        } else {
             val nowMs = System.currentTimeMillis()
             conversations
                 .filter { conv ->
-                    val key = "${conv.id}_${conv.lastMessageAt}"
+                    val key = "conv_msg_${conv.id}_${conv.lastMessageAt}"
                     !prevKeys.contains(key) &&
+                        !ElijahNotificationHelper.hasBeenSeen(context, key) &&
                         conv.lastMessageAt > 0L &&
                         conv.lastMessageSenderId.isNotBlank() &&
                         conv.lastMessageSenderId != currentUserId &&
-                        conv.unreadCountFor(currentUserId) > 0L &&
-                        activeConversation?.id != conv.id
+                        conv.unreadCountFor(currentUserId) > 0L
                 }
                 .take(3)
                 .forEach { conv ->
-                    val key = "${conv.id}_${conv.lastMessageAt}"
-                    if (lastBannerConvKey != key) {
-                        lastBannerConvKey = key
-                        incomingMessageBanner = conv
-                    }
-                    val recentlyNotified = (nowMs - (lastNotifiedConvAtMs[conv.id] ?: 0L)) < 5_000L
-                    if (!recentlyNotified) {
-                        lastNotifiedConvAtMs[conv.id] = nowMs
-                        ElijahNotificationHelper.showNotification(
-                            context = context,
-                            title = conv.otherName(currentUserId).ifBlank { "New message" },
-                            body = conv.lastMessage.ifBlank { "Sent you a message" },
-                            notificationKey = "conv_msg_${conv.id}",
-                            conversationId = conv.id,
-                            wakeUpApp = true
-                        )
+                    val key = "conv_msg_${conv.id}_${conv.lastMessageAt}"
+                    val bannerKey = "banner_$key"
+                    if (activeConversation?.id == conv.id) {
+                        ElijahNotificationHelper.markSeen(context, key)
+                        ElijahNotificationHelper.markSeen(context, bannerKey)
+                        ElijahNotificationHelper.cancelConversationNotification(context, conv.id)
+                    } else {
+                        if (!ElijahNotificationHelper.hasBeenSeen(context, bannerKey)) {
+                            ElijahNotificationHelper.markSeen(context, bannerKey)
+                            incomingMessageBanner = conv
+                        }
+                        val recentlyNotified = (nowMs - (lastNotifiedConvAtMs[conv.id] ?: 0L)) < 10_000L
+                        if (!recentlyNotified) {
+                            lastNotifiedConvAtMs[conv.id] = nowMs
+                            ElijahNotificationHelper.showNotification(
+                                context = context,
+                                title = conv.otherName(currentUserId).ifBlank { "New message" },
+                                body = conv.lastMessage.ifBlank { "Sent you a message" },
+                                notificationKey = "conv_msg_${conv.id}",
+                                conversationId = conv.id,
+                                wakeUpApp = true,
+                                alertKey = key
+                            )
+                        } else {
+                            ElijahNotificationHelper.markSeen(context, key)
+                        }
                     }
                 }
         }
@@ -652,6 +712,37 @@ fun ElijahMainShell(
         (myReels + allPublicReels).distinctBy { it.id }
     }
 
+    val mainTabs = remember { listOf(MainTab.FEED, MainTab.ELIJAH, MainTab.SERVICES, MainTab.PROFILE) }
+    val mainPagerState = rememberPagerState(
+        initialPage = mainTabs.indexOf(selectedTab).coerceAtLeast(0),
+        pageCount = { mainTabs.size }
+    )
+    LaunchedEffect(selectedTab) {
+        val targetIndex = mainTabs.indexOf(selectedTab).coerceAtLeast(0)
+        if (mainPagerState.currentPage != targetIndex && !mainPagerState.isScrollInProgress) {
+            mainPagerState.animateScrollToPage(targetIndex)
+        }
+    }
+    LaunchedEffect(mainPagerState) {
+        snapshotFlow { mainPagerState.settledPage }
+            .distinctUntilChanged()
+            .collect { page ->
+                val tab = mainTabs.getOrNull(page) ?: return@collect
+                if (tab != viewModel.selectedTab.value) {
+                    viewModel.selectTab(tab)
+                }
+            }
+    }
+    val selectMainTab: (MainTab) -> Unit = { tab ->
+        viewModel.selectTab(tab)
+        val idx = mainTabs.indexOf(tab).coerceAtLeast(0)
+        if (mainPagerState.currentPage != idx) {
+            shellScope.launch {
+                mainPagerState.animateScrollToPage(idx)
+            }
+        }
+    }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -667,7 +758,7 @@ fun ElijahMainShell(
                 if (!useRail && !showCreateSheet && overlayReelId == null && !showActivityOverlay && activeConversation == null && activeStudioTool == null) {
                     ElijahBottomBar(
                         selectedTab = selectedTab,
-                        onSelectTab = viewModel::selectTab,
+                        onSelectTab = selectMainTab,
                         onOpenCreate = {
                             preselectedCreateSound = null
                             preselectedCreateVideoUri = null
@@ -685,7 +776,7 @@ fun ElijahMainShell(
                 if (useRail && !showCreateSheet && overlayReelId == null && !showActivityOverlay && activeConversation == null && activeStudioTool == null) {
                     ElijahNavigationRail(
                         selectedTab = selectedTab,
-                        onSelectTab = viewModel::selectTab,
+                        onSelectTab = selectMainTab,
                         onOpenCreate = {
                             preselectedCreateSound = null
                             preselectedCreateVideoUri = null
@@ -931,7 +1022,14 @@ fun ElijahMainShell(
                             }
                         }
                     } else {
-                        when (selectedTab) {
+                        HorizontalPager(
+                            state = mainPagerState,
+                            beyondViewportPageCount = 0,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("main_tabs_horizontal_pager")
+                        ) { page ->
+                            when (mainTabs[page]) {
                             MainTab.FEED -> FeedScreen(
                                 reelsState = publicReelsState,
                                 feedMode = feedMode,
@@ -1146,6 +1244,7 @@ fun ElijahMainShell(
                                     }
                                 }
                             )
+                            }
                         }
                     }
                 }
@@ -1529,7 +1628,7 @@ fun ElijahMainShell(
             conversation = bannerConv,
             currentUserId = currentUserId,
             onReply = { targetConv, replyText ->
-                incomingMessageBanner = null
+                dismissBannerAndSilence(targetConv)
                 val recipientName = targetConv.otherName(currentUserId).ifBlank { "friend" }
                 viewModel.replyToConversation(
                     conversation = targetConv,
@@ -1541,15 +1640,15 @@ fun ElijahMainShell(
                 )
             },
             onAudioCall = { targetConv ->
-                incomingMessageBanner = null
+                dismissBannerAndSilence(targetConv)
                 viewModel.startCallForConversation(targetConv, "AUDIO")
             },
             onVideoCall = { targetConv ->
-                incomingMessageBanner = null
+                dismissBannerAndSilence(targetConv)
                 viewModel.startCallForConversation(targetConv, "VIDEO")
             },
             onGift = { targetConv ->
-                incomingMessageBanner = null
+                dismissBannerAndSilence(targetConv)
                 giftSheetInitialTab = 0
                 activeGiftTarget = GiftTarget(
                     recipientUid = targetConv.otherUid(currentUserId),
@@ -1561,11 +1660,11 @@ fun ElijahMainShell(
                 )
             },
             onOpenChat = { targetConv ->
-                incomingMessageBanner = null
+                dismissBannerAndSilence(targetConv)
                 viewModel.openConversation(targetConv)
             },
             onDismiss = {
-                incomingMessageBanner = null
+                dismissBannerAndSilence(bannerConv)
             },
             modifier = Modifier.align(Alignment.TopCenter)
         )

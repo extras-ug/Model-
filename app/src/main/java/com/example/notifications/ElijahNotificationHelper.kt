@@ -26,8 +26,83 @@ object ElijahNotificationHelper {
     private const val CHANNEL_NAME = "Activity & Alerts"
     private const val CHANNEL_DESC = "Notifications for likes, comments, follows, and transfers"
     private const val MESSAGES_CHANNEL_NAME = "Messages (Wake-Up)"
-    private const val MESSAGES_CHANNEL_DESC = "High-priority notifications that wake the app when a new message arrives"
+    private const val MESSAGES_CHANNEL_DESC = "High-priority notifications that alert once when a new message arrives"
     private val MESSAGE_VIBRATION_PATTERN = longArrayOf(0L, 260L, 120L, 260L)
+
+    private const val PREFS_NAME = "elijah_notification_state"
+    private const val KEY_SEEN_ALERTS = "seen_alert_keys_csv"
+    private const val MAX_SEEN_KEYS = 250
+
+    private val seenMemoryCache = LinkedHashSet<String>()
+    private var cacheLoaded = false
+
+    @Synchronized
+    private fun ensureCacheLoaded(context: Context) {
+        if (cacheLoaded) return
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_SEEN_ALERTS, "").orEmpty()
+        if (raw.isNotBlank()) {
+            raw.split('\n').filter { it.isNotBlank() }.forEach { seenMemoryCache.add(it) }
+        }
+        cacheLoaded = true
+    }
+
+    @Synchronized
+    private fun persistCache(context: Context) {
+        while (seenMemoryCache.size > MAX_SEEN_KEYS) {
+            val first = seenMemoryCache.iterator().next()
+            seenMemoryCache.remove(first)
+        }
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_SEEN_ALERTS, seenMemoryCache.joinToString("\n")).apply()
+    }
+
+    @Synchronized
+    fun hasBeenSeen(context: Context, key: String): Boolean {
+        if (key.isBlank()) return false
+        ensureCacheLoaded(context)
+        return seenMemoryCache.contains(key)
+    }
+
+    @Synchronized
+    fun markSeen(context: Context, key: String) {
+        if (key.isBlank()) return
+        ensureCacheLoaded(context)
+        if (seenMemoryCache.add(key)) {
+            persistCache(context)
+        } else {
+            // Keep recently seen keys fresh in LRU order
+            seenMemoryCache.remove(key)
+            seenMemoryCache.add(key)
+        }
+    }
+
+    @Synchronized
+    fun markAllSeen(context: Context, keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        ensureCacheLoaded(context)
+        var changed = false
+        keys.forEach { k ->
+            if (k.isNotBlank() && seenMemoryCache.add(k)) {
+                changed = true
+            }
+        }
+        if (changed) {
+            persistCache(context)
+        }
+    }
+
+    fun cancelNotification(context: Context, notificationKey: String) {
+        if (notificationKey.isBlank()) return
+        runCatching {
+            NotificationManagerCompat.from(context).cancel(notificationKey.hashCode())
+        }
+    }
+
+    fun cancelConversationNotification(context: Context, conversationId: String) {
+        if (conversationId.isBlank()) return
+        cancelNotification(context, "conv_msg_$conversationId")
+    }
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -81,6 +156,10 @@ object ElijahNotificationHelper {
         }
     }
 
+    /**
+     * Posts a notification at most once per unique [alertKey]. Once seen or dispatched,
+     * repeated emissions or updates will never re-chime, re-vibrate, or re-wake the device.
+     */
     fun showNotification(
         context: Context,
         title: String,
@@ -88,7 +167,12 @@ object ElijahNotificationHelper {
         notificationKey: String,
         conversationId: String? = null,
         wakeUpApp: Boolean = !conversationId.isNullOrBlank(),
+        alertKey: String = notificationKey,
     ) {
+        if (hasBeenSeen(context, alertKey)) return
+        // Mark seen immediately before notifying so duplicate listeners cannot fire twice.
+        markSeen(context, alertKey)
+
         if (!hasNotificationPermission(context)) return
         ensureChannel(context)
 
@@ -118,13 +202,14 @@ object ElijahNotificationHelper {
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
             .setContentIntent(pendingIntent)
 
         if (wakeUpApp) {
             val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             builder
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setSound(soundUri)
                 .setVibrate(MESSAGE_VIBRATION_PATTERN)
