@@ -53,10 +53,13 @@ import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.RadioButtonChecked
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material.icons.rounded.Visibility
@@ -109,9 +112,20 @@ import androidx.core.content.ContextCompat
 import com.example.data.model.LiveAndStoriesCatalog
 import com.example.data.model.LiveComment
 import com.example.data.model.LiveGiftOption
+import com.example.data.model.LiveGuest
+import com.example.data.model.LiveShopItem
+import com.example.data.model.LiveShopOrder
 import com.example.data.model.LiveStream
+import com.example.data.model.PersonAccount
+import com.example.data.model.UserLookupEntry
 import com.example.data.model.VibeReelCatalog
+import com.example.ui.components.InvitableLiveUser
 import com.example.ui.components.LiveCameraStagePreview
+import com.example.ui.components.LiveGuestsBottomSheet
+import com.example.ui.components.LiveHostInviteBanner
+import com.example.ui.components.LiveMiniShopCard
+import com.example.ui.components.LiveShopBottomSheet
+import com.example.ui.components.LiveStageGuestsOverlay
 import com.example.ui.components.ReelVideoPlayer
 import com.example.ui.components.formatCompactCount
 import com.example.ui.components.parseHexColor
@@ -148,6 +162,13 @@ fun LiveHubAndRoomScreen(
     isStartingLive: Boolean,
     initialStreamId: String? = null,
     startInGoLiveSetup: Boolean = false,
+    guests: List<LiveGuest> = emptyList(),
+    shopItems: List<LiveShopItem> = emptyList(),
+    shopOrders: List<LiveShopOrder> = emptyList(),
+    walletBalanceUsd: Double = 0.0,
+    people: List<PersonAccount> = emptyList(),
+    userLookupEntries: List<UserLookupEntry> = emptyList(),
+    isShopProcessing: Boolean = false,
     onClose: () -> Unit,
     onJoinStream: (LiveStream) -> Unit,
     onLeaveStream: () -> Unit,
@@ -159,7 +180,28 @@ fun LiveHubAndRoomScreen(
     onSendGift: (streamId: String, gift: LiveGiftOption) -> Unit,
     onOpenGiftSheet: (stream: LiveStream, initialTab: Int) -> Unit = { _, _ -> },
     onMessageHost: (stream: LiveStream) -> Unit = {},
-    onOpenMessages: () -> Unit = {}
+    onOpenMessages: () -> Unit = {},
+    onRequestJoinLive: (stream: LiveStream) -> Unit = {},
+    onApproveOrDeclineGuest: (stream: LiveStream, guest: LiveGuest, approve: Boolean) -> Unit = { _, _, _ -> },
+    onInviteOrAddGuest: (stream: LiveStream, user: InvitableLiveUser, addDirectly: Boolean) -> Unit = { _, _, _ -> },
+    onRespondToInvite: (stream: LiveStream, accept: Boolean) -> Unit = { _, _ -> },
+    onRemoveOrLeaveGuest: (stream: LiveStream, guest: LiveGuest) -> Unit = { _, _ -> },
+    onToggleGuestMedia: (stream: LiveStream, guest: LiveGuest, isMuted: Boolean, isCameraOn: Boolean) -> Unit = { _, _, _, _ -> },
+    onAddShopItem: (
+        stream: LiveStream,
+        title: String,
+        description: String,
+        category: String,
+        emoji: String,
+        priceUsd: Double,
+        stock: Int,
+        pinImmediately: Boolean,
+        onDone: () -> Unit
+    ) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
+    onPinShopItem: (stream: LiveStream, item: LiveShopItem, pin: Boolean) -> Unit = { _, _, _ -> },
+    onRestockShopItem: (stream: LiveStream, item: LiveShopItem, newStock: Int) -> Unit = { _, _, _ -> },
+    onDeleteShopItem: (stream: LiveStream, item: LiveShopItem) -> Unit = { _, _ -> },
+    onBuyShopItem: (stream: LiveStream, item: LiveShopItem, qty: Int) -> Unit = { _, _, _ -> }
 ) {
     var showGoLiveSetup by remember(startInGoLiveSetup) { mutableStateOf(startInGoLiveSetup) }
 
@@ -182,6 +224,13 @@ fun LiveHubAndRoomScreen(
                 comments = activeComments,
                 isHost = true,
                 currentUserId = currentUserId,
+                guests = guests,
+                shopItems = shopItems,
+                shopOrders = shopOrders,
+                walletBalanceUsd = walletBalanceUsd,
+                people = people,
+                userLookupEntries = userLookupEntries,
+                isShopProcessing = isShopProcessing,
                 onClose = onEndHostLive,
                 onToggleHostControls = onToggleHostControls,
                 onSendComment = { text -> onSendComment(liveSynced.id, text) },
@@ -189,7 +238,20 @@ fun LiveHubAndRoomScreen(
                 onSendGift = { gift -> onSendGift(liveSynced.id, gift) },
                 onOpenGiftSheet = { tab -> onOpenGiftSheet(liveSynced, tab) },
                 onMessageHost = { onOpenMessages() },
-                onOpenGoLive = {}
+                onOpenGoLive = {},
+                onRequestJoinLive = { onRequestJoinLive(liveSynced) },
+                onApproveOrDeclineGuest = { g, approve -> onApproveOrDeclineGuest(liveSynced, g, approve) },
+                onInviteOrAddGuest = { u, direct -> onInviteOrAddGuest(liveSynced, u, direct) },
+                onRespondToInvite = { accept -> onRespondToInvite(liveSynced, accept) },
+                onRemoveOrLeaveGuest = { g -> onRemoveOrLeaveGuest(liveSynced, g) },
+                onToggleGuestMedia = { g, muted, cam -> onToggleGuestMedia(liveSynced, g, muted, cam) },
+                onAddShopItem = { title, desc, cat, emoji, price, stock, pin, done ->
+                    onAddShopItem(liveSynced, title, desc, cat, emoji, price, stock, pin, done)
+                },
+                onPinShopItem = { item, pin -> onPinShopItem(liveSynced, item, pin) },
+                onRestockShopItem = { item, newStock -> onRestockShopItem(liveSynced, item, newStock) },
+                onDeleteShopItem = { item -> onDeleteShopItem(liveSynced, item) },
+                onBuyShopItem = { item, qty -> onBuyShopItem(liveSynced, item, qty) }
             )
         }
 
@@ -243,6 +305,13 @@ fun LiveHubAndRoomScreen(
                     comments = if (isCurrent) activeComments else emptyList(),
                     isHost = stream.hostUid == currentUserId,
                     currentUserId = currentUserId,
+                    guests = if (isCurrent) guests else emptyList(),
+                    shopItems = if (isCurrent) shopItems else emptyList(),
+                    shopOrders = if (isCurrent) shopOrders else emptyList(),
+                    walletBalanceUsd = walletBalanceUsd,
+                    people = people,
+                    userLookupEntries = userLookupEntries,
+                    isShopProcessing = isShopProcessing,
                     onClose = {
                         onLeaveStream()
                         onClose()
@@ -256,7 +325,20 @@ fun LiveHubAndRoomScreen(
                         if (stream.hostUid == currentUserId) onOpenMessages()
                         else onMessageHost(stream)
                     },
-                    onOpenGoLive = { showGoLiveSetup = true }
+                    onOpenGoLive = { showGoLiveSetup = true },
+                    onRequestJoinLive = { onRequestJoinLive(stream) },
+                    onApproveOrDeclineGuest = { g, approve -> onApproveOrDeclineGuest(stream, g, approve) },
+                    onInviteOrAddGuest = { u, direct -> onInviteOrAddGuest(stream, u, direct) },
+                    onRespondToInvite = { accept -> onRespondToInvite(stream, accept) },
+                    onRemoveOrLeaveGuest = { g -> onRemoveOrLeaveGuest(stream, g) },
+                    onToggleGuestMedia = { g, muted, cam -> onToggleGuestMedia(stream, g, muted, cam) },
+                    onAddShopItem = { title, desc, cat, emoji, price, stock, pin, done ->
+                        onAddShopItem(stream, title, desc, cat, emoji, price, stock, pin, done)
+                    },
+                    onPinShopItem = { item, pin -> onPinShopItem(stream, item, pin) },
+                    onRestockShopItem = { item, newStock -> onRestockShopItem(stream, item, newStock) },
+                    onDeleteShopItem = { item -> onDeleteShopItem(stream, item) },
+                    onBuyShopItem = { item, qty -> onBuyShopItem(stream, item, qty) }
                 )
             }
         }
@@ -554,6 +636,13 @@ private fun LiveStageRoom(
     comments: List<LiveComment>,
     isHost: Boolean,
     currentUserId: String,
+    guests: List<LiveGuest> = emptyList(),
+    shopItems: List<LiveShopItem> = emptyList(),
+    shopOrders: List<LiveShopOrder> = emptyList(),
+    walletBalanceUsd: Double = 0.0,
+    people: List<PersonAccount> = emptyList(),
+    userLookupEntries: List<UserLookupEntry> = emptyList(),
+    isShopProcessing: Boolean = false,
     onClose: () -> Unit,
     onToggleHostControls: (isMuted: Boolean, isCameraOn: Boolean) -> Unit,
     onSendComment: (String) -> Unit,
@@ -561,7 +650,27 @@ private fun LiveStageRoom(
     onSendGift: (LiveGiftOption) -> Unit,
     onOpenGiftSheet: (initialTab: Int) -> Unit = {},
     onMessageHost: () -> Unit = {},
-    onOpenGoLive: () -> Unit
+    onOpenGoLive: () -> Unit,
+    onRequestJoinLive: () -> Unit = {},
+    onApproveOrDeclineGuest: (LiveGuest, Boolean) -> Unit = { _, _ -> },
+    onInviteOrAddGuest: (InvitableLiveUser, Boolean) -> Unit = { _, _ -> },
+    onRespondToInvite: (Boolean) -> Unit = {},
+    onRemoveOrLeaveGuest: (LiveGuest) -> Unit = {},
+    onToggleGuestMedia: (LiveGuest, Boolean, Boolean) -> Unit = { _, _, _ -> },
+    onAddShopItem: (
+        title: String,
+        description: String,
+        category: String,
+        emoji: String,
+        priceUsd: Double,
+        stock: Int,
+        pinImmediately: Boolean,
+        onDone: () -> Unit
+    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    onPinShopItem: (LiveShopItem, Boolean) -> Unit = { _, _ -> },
+    onRestockShopItem: (LiveShopItem, Int) -> Unit = { _, _ -> },
+    onDeleteShopItem: (LiveShopItem) -> Unit = {},
+    onBuyShopItem: (LiveShopItem, Int) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -570,7 +679,17 @@ private fun LiveStageRoom(
     var useFrontCamera by remember { mutableStateOf(true) }
     var elapsedSec by remember(stream.id) { mutableLongStateOf(0L) }
     var tapBuffer by remember(stream.id) { mutableIntStateOf(0) }
+    var showGuestsSheet by remember { mutableStateOf(false) }
+    var showShopSheet by remember { mutableStateOf(false) }
+    var isMiniShopCollapsed by remember(stream.id) { mutableStateOf(false) }
     val floatingHearts = remember { mutableStateListOf<FloatingHeart>() }
+
+    val approvedGuests = remember(guests) { guests.filter { it.isOnStage } }
+    val pendingRequestsCount = remember(guests) { guests.count { it.isPendingRequest } }
+    val myGuestEntry = remember(guests, currentUserId) { guests.firstOrNull { it.userId == currentUserId } }
+    val featuredShopItem = remember(shopItems) {
+        shopItems.firstOrNull { it.isPinned } ?: shopItems.firstOrNull()
+    }
 
     val accent = remember(stream.accentColorHex) { parseHexColor(stream.accentColorHex, PulseCoral) }
     val hasCameraPermission = remember {
@@ -863,6 +982,32 @@ private fun LiveStageRoom(
             }
         }
 
+        // Host Invite Banner for viewers
+        if (!isHost && myGuestEntry?.isInvited == true) {
+            LiveHostInviteBanner(
+                hostName = stream.hostName,
+                onAccept = { onRespondToInvite(true) },
+                onDecline = { onRespondToInvite(false) },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 98.dp, start = 12.dp, end = 12.dp)
+            )
+        }
+
+        // Approved Multi-Guest Stage Tiles (Right Edge)
+        LiveStageGuestsOverlay(
+            approvedGuests = approvedGuests,
+            isHost = isHost,
+            currentUserId = currentUserId,
+            onToggleMyMedia = onToggleGuestMedia,
+            onRemoveOrLeave = onRemoveOrLeaveGuest,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(top = 104.dp, end = 10.dp)
+        )
+
         // Floating Hearts Column (Right Edge)
         Box(
             modifier = Modifier
@@ -879,7 +1024,7 @@ private fun LiveStageRoom(
             }
         }
 
-        // Bottom Live Comments + Composer + Actions
+        // Bottom Live Comments + Floating Mini-Shop Screen + Composer + Actions
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -889,16 +1034,33 @@ private fun LiveStageRoom(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            LazyColumn(
-                state = commentsListState,
-                modifier = Modifier
-                    .fillMaxWidth(0.84f)
-                    .heightIn(max = 220.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(comments, key = { it.id }) { comment ->
-                    LiveCommentPill(comment = comment)
+                LazyColumn(
+                    state = commentsListState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(max = 210.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(comments, key = { it.id }) { comment ->
+                        LiveCommentPill(comment = comment)
+                    }
                 }
+
+                // Small floating screen right on LIVE to sell items
+                LiveMiniShopCard(
+                    featuredItem = featuredShopItem,
+                    totalItemsCount = shopItems.size,
+                    isHost = isHost,
+                    isCollapsed = isMiniShopCollapsed,
+                    onToggleCollapse = { isMiniShopCollapsed = !isMiniShopCollapsed },
+                    onOpenShop = { showShopSheet = true },
+                    onQuickBuy = { item -> onBuyShopItem(item, 1) }
+                )
             }
 
             if (isHost) {
@@ -907,7 +1069,10 @@ private fun LiveStageRoom(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         LiveHostIconChip(
                             icon = if (stream.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
                             tint = if (stream.isMuted) WarningAmber else Color.White,
@@ -926,6 +1091,38 @@ private fun LiveStageRoom(
                             contentDescription = "Flip camera",
                             onClick = { useFrontCamera = !useFrontCamera }
                         )
+                        Box {
+                            LiveHostIconChip(
+                                icon = Icons.Rounded.GroupAdd,
+                                tint = if (pendingRequestsCount > 0) WarningAmber else NeonCyan,
+                                contentDescription = "Add people & approve join requests",
+                                onClick = { showGuestsSheet = true }
+                            )
+                            if (pendingRequestsCount > 0) {
+                                Surface(
+                                    color = PulseCoral,
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(18.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "$pendingRequestsCount",
+                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        LiveHostIconChip(
+                            icon = Icons.Rounded.ShoppingBag,
+                            tint = SuccessMint,
+                            contentDescription = "LIVE Shop",
+                            onClick = { showShopSheet = true }
+                        )
                     }
                     Surface(
                         shape = RoundedCornerShape(999.dp),
@@ -940,8 +1137,85 @@ private fun LiveStageRoom(
                             color = Color.White,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                         )
+                    }
+                }
+            } else {
+                val joinTint = when {
+                    myGuestEntry?.isOnStage == true -> SuccessMint
+                    myGuestEntry?.isPendingRequest == true -> WarningAmber
+                    else -> NeonCyan
+                }
+                val joinLabel = when {
+                    myGuestEntry?.isOnStage == true -> "On stage"
+                    myGuestEntry?.isPendingRequest == true -> "Requested"
+                    myGuestEntry?.isInvited == true -> "Invited!"
+                    else -> "Request to Join"
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color.Black.copy(alpha = 0.56f),
+                        modifier = Modifier
+                            .border(1.dp, joinTint.copy(alpha = 0.85f), RoundedCornerShape(999.dp))
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable { showGuestsSheet = true }
+                            .testTag("live_request_join_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PersonAdd,
+                                contentDescription = joinLabel,
+                                tint = joinTint,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = joinLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = joinTint,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color.Black.copy(alpha = 0.56f),
+                        modifier = Modifier
+                            .border(1.dp, SuccessMint.copy(alpha = 0.85f), RoundedCornerShape(999.dp))
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable { showShopSheet = true }
+                            .testTag("live_viewer_shop_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ShoppingBag,
+                                contentDescription = "Open LIVE Shop",
+                                tint = SuccessMint,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (shopItems.isNotEmpty()) "Shop (${shopItems.size})" else "Shop",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = SuccessMint,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
@@ -1016,7 +1290,7 @@ private fun LiveStageRoom(
                             imageVector = Icons.Rounded.ChatBubble,
                             contentDescription = if (isHost) "Open messages" else "Message host",
                             tint = SuccessMint,
-                            modifier = Modifier.size(21.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -1032,7 +1306,7 @@ private fun LiveStageRoom(
                         .testTag("live_gift_button")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.CardGiftcard, contentDescription = "Send gift", tint = WarningAmber)
+                        Icon(Icons.Rounded.CardGiftcard, contentDescription = "Send gift", tint = WarningAmber, modifier = Modifier.size(21.dp))
                     }
                 }
 
@@ -1047,10 +1321,42 @@ private fun LiveStageRoom(
                         .testTag("live_heart_button")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Favorite, contentDescription = "Send heart", tint = PulseCoral)
+                        Icon(Icons.Rounded.Favorite, contentDescription = "Send heart", tint = PulseCoral, modifier = Modifier.size(21.dp))
                     }
                 }
             }
+        }
+
+        if (showGuestsSheet) {
+            LiveGuestsBottomSheet(
+                stream = stream,
+                isHost = isHost,
+                currentUserId = currentUserId,
+                guests = guests,
+                people = people,
+                userLookupEntries = userLookupEntries,
+                onApproveOrDecline = onApproveOrDeclineGuest,
+                onInviteOrAdd = onInviteOrAddGuest,
+                onRemoveGuest = onRemoveOrLeaveGuest,
+                onRequestJoin = onRequestJoinLive,
+                onDismiss = { showGuestsSheet = false }
+            )
+        }
+
+        if (showShopSheet) {
+            LiveShopBottomSheet(
+                isHost = isHost,
+                walletBalanceUsd = walletBalanceUsd,
+                items = shopItems,
+                orders = shopOrders,
+                isProcessing = isShopProcessing,
+                onAddItem = onAddShopItem,
+                onPinItem = onPinShopItem,
+                onRestockItem = onRestockShopItem,
+                onDeleteItem = onDeleteShopItem,
+                onBuyItem = onBuyShopItem,
+                onDismiss = { showShopSheet = false }
+            )
         }
     }
 }

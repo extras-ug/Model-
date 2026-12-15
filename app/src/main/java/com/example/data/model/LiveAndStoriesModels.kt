@@ -117,4 +117,72 @@ object LiveAndStoriesCatalog {
         StoryGradientPreset("emerald", "Forest", "#065F46", "#047857"),
         StoryGradientPreset("royal", "Electric", "#4F46E5", "#06B6D4")
     )
+
+    val shopCategories = listOf(
+        "Fashion",
+        "Tech",
+        "Beauty",
+        "Art",
+        "Digital",
+        "Food",
+        "Other"
+    )
+
+    val shopEmojiPresets = listOf("🛍️", "🧥", "👟", "🎧", "💄", "🎨", "📱", "⌚", "💎", "📦")
 }
+
+data class LiveGuest(
+    val streamId: String = "",
+    val hostUid: String = "",
+    val userId: String = "",
+    val displayName: String = "",
+    val handle: String = "",
+    val status: String = "REQUESTED", // REQUESTED, INVITED, APPROVED, DECLINED
+    val role: String = "GUEST", // GUEST, CO_HOST
+    val isMuted: Boolean = false,
+    val isCameraOn: Boolean = true,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
+) {
+    val isOnStage: Boolean get() = status == "APPROVED"
+    val isPendingRequest: Boolean get() = status == "REQUESTED"
+    val isInvited: Boolean get() = status == "INVITED"
+}
+
+data class LiveShopItem(
+    val id: String = "",
+    val streamId: String = "",
+    val sellerUid: String = "",
+    val sellerName: String = "",
+    val title: String = "",
+    val description: String = "",
+    val category: String = "Other",
+    val emoji: String = "🛍️",
+    val accentHex: String = "#10B981",
+    val priceUsd: Double = 0.0,
+    val stock: Int = 0,
+    val soldCount: Int = 0,
+    val isPinned: Boolean = false,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
+) {
+    val inStock: Boolean get() = stock > 0
+}
+
+data class LiveShopOrder(
+    val id: String = "",
+    val streamId: String = "",
+    val itemId: String = "",
+    val itemTitle: String = "",
+    val itemEmoji: String = "🛍️",
+    val buyerUid: String = "",
+    val buyerName: String = "",
+    val sellerUid: String = "",
+    val participantUids: List<String> = emptyList(),
+    val quantity: Int = 1,
+    val unitPriceUsd: Double = 0.0,
+    val totalUsd: Double = 0.0,
+    val status: String = "PAID",
+    val createdAt: Long = 0L
+)
+

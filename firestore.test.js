@@ -869,5 +869,214 @@ test("Gift transactions are immutable, validate math, and allow LIVE leaderboard
   await assertFails(aliceDb.collection("gift_transactions").doc("gtx_chat_1").update({ note: "Edited" }));
 });
 
+test("LIVE guests enforce join request/approval workflow, host invites, and no self-approval", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext("charlie_789").firestore();
+  const ts = pastDate();
+
+  const streamRef = aliceDb.collection("live_streams").doc("live_guests_1");
+  await assertSucceeds(
+    streamRef.set({
+      hostUid: ALICE_UID,
+      hostName: "Alice",
+      hostHandle: "@alice",
+      title: "Multi-guest talk show",
+      category: "Chatting",
+      status: "LIVE",
+      stageVideoUrl: "",
+      accentColorHex: "#FF2D55",
+      viewerCount: 1,
+      likesCount: 0,
+      giftsCount: 0,
+      isMuted: false,
+      isCameraOn: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Bob cannot self-approve directly on create
+  await assertFails(
+    bobDb.collection("live_streams").doc("live_guests_1").collection("guests").doc(BOB_UID).set({
+      streamId: "live_guests_1",
+      hostUid: ALICE_UID,
+      userId: BOB_UID,
+      displayName: "Bob",
+      handle: "@bob",
+      status: "APPROVED",
+      role: "GUEST",
+      isMuted: false,
+      isCameraOn: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Bob requests to join
+  const bobGuestRef = bobDb.collection("live_streams").doc("live_guests_1").collection("guests").doc(BOB_UID);
+  await assertSucceeds(
+    bobGuestRef.set({
+      streamId: "live_guests_1",
+      hostUid: ALICE_UID,
+      userId: BOB_UID,
+      displayName: "Bob",
+      handle: "@bob",
+      status: "REQUESTED",
+      role: "GUEST",
+      isMuted: false,
+      isCameraOn: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Bob cannot approve his own pending request
+  await assertFails(bobGuestRef.update({ status: "APPROVED", updatedAt: ts }));
+
+  // Host Alice approves Bob
+  await assertSucceeds(
+    streamRef.collection("guests").doc(BOB_UID).update({ status: "APPROVED", updatedAt: ts })
+  );
+
+  // Approved guest Bob can mute himself
+  await assertSucceeds(bobGuestRef.update({ isMuted: true, updatedAt: ts }));
+
+  // Host Alice invites/adds Charlie directly
+  await assertSucceeds(
+    streamRef.collection("guests").doc("charlie_789").set({
+      streamId: "live_guests_1",
+      hostUid: ALICE_UID,
+      userId: "charlie_789",
+      displayName: "Charlie",
+      handle: "@charlie",
+      status: "INVITED",
+      role: "CO_HOST",
+      isMuted: false,
+      isCameraOn: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Charlie accepts the invite
+  await assertSucceeds(
+    charlieDb.collection("live_streams").doc("live_guests_1").collection("guests").doc("charlie_789")
+      .update({ status: "APPROVED", updatedAt: ts })
+  );
+
+  // Bob cannot kick Charlie
+  await assertFails(
+    bobDb.collection("live_streams").doc("live_guests_1").collection("guests").doc("charlie_789")
+      .update({ status: "DECLINED", updatedAt: ts })
+  );
+});
+
+test("LIVE shop items and orders enforce seller listing, atomic stock sales, and participant privacy", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext("charlie_789").firestore();
+  const ts = pastDate();
+
+  const streamRef = aliceDb.collection("live_streams").doc("live_shop_1");
+  await assertSucceeds(
+    streamRef.set({
+      hostUid: ALICE_UID,
+      hostName: "Alice",
+      hostHandle: "@alice",
+      title: "Studio Merch Drop",
+      category: "Chatting",
+      status: "LIVE",
+      stageVideoUrl: "",
+      accentColorHex: "#FF2D55",
+      viewerCount: 1,
+      likesCount: 0,
+      giftsCount: 0,
+      isMuted: false,
+      isCameraOn: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Non-host Bob cannot list an item on Alice's LIVE
+  await assertFails(
+    bobDb.collection("live_streams").doc("live_shop_1").collection("shop_items").doc("item_bad").set({
+      streamId: "live_shop_1",
+      sellerUid: BOB_UID,
+      sellerName: "Bob",
+      title: "Unauthorized item",
+      description: "",
+      category: "Tech",
+      emoji: "🎧",
+      accentHex: "#10B981",
+      priceUsd: 25.0,
+      stock: 5,
+      soldCount: 0,
+      isPinned: false,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Host Alice lists a pinned item
+  const itemRef = streamRef.collection("shop_items").doc("item_1");
+  await assertSucceeds(
+    itemRef.set({
+      streamId: "live_shop_1",
+      sellerUid: ALICE_UID,
+      sellerName: "Alice",
+      title: "Neon Studio Hoodie",
+      description: "Limited live drop",
+      category: "Fashion",
+      emoji: "🧥",
+      accentHex: "#10B981",
+      priceUsd: 45.0,
+      stock: 5,
+      soldCount: 0,
+      isPinned: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Buyer Bob cannot tamper with priceUsd or delete Alice's item
+  const bobItemRef = bobDb.collection("live_streams").doc("live_shop_1").collection("shop_items").doc("item_1");
+  await assertFails(bobItemRef.update({ priceUsd: 1.0, updatedAt: ts }));
+  await assertFails(bobItemRef.delete());
+
+  // Buyer Bob cannot decrement stock without matching soldCount increment
+  await assertFails(bobItemRef.update({ stock: 3, soldCount: 0, updatedAt: ts }));
+
+  // Valid purchase update by Bob (buys 2 -> stock 5->3, soldCount 0->2)
+  await assertSucceeds(bobItemRef.update({ stock: 3, soldCount: 2, updatedAt: ts }));
+
+  // Bob records immutable order receipt
+  await assertSucceeds(
+    bobDb.collection("live_streams").doc("live_shop_1").collection("shop_orders").doc("ord_1").set({
+      streamId: "live_shop_1",
+      itemId: "item_1",
+      itemTitle: "Neon Studio Hoodie",
+      itemEmoji: "🧥",
+      buyerUid: BOB_UID,
+      buyerName: "Bob",
+      sellerUid: ALICE_UID,
+      participantUids: [BOB_UID, ALICE_UID],
+      quantity: 2,
+      unitPriceUsd: 45.0,
+      totalUsd: 90.0,
+      status: "PAID",
+      createdAt: ts,
+    })
+  );
+
+  // Seller Alice and Buyer Bob can read order; outsider Charlie cannot
+  await assertSucceeds(streamRef.collection("shop_orders").doc("ord_1").get());
+  await assertSucceeds(bobDb.collection("live_streams").doc("live_shop_1").collection("shop_orders").doc("ord_1").get());
+  await assertFails(charlieDb.collection("live_streams").doc("live_shop_1").collection("shop_orders").doc("ord_1").get());
+  await assertFails(bobDb.collection("live_streams").doc("live_shop_1").collection("shop_orders").doc("ord_1").delete());
+});
+
+
 
 

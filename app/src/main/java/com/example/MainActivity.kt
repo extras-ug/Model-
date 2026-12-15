@@ -86,6 +86,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.AuthManager
 import com.example.auth.PhoneLoginHelper
 import com.example.auth.authStateFlow
+import com.example.data.model.ChatConversation
 import com.example.data.model.GiftTarget
 import com.example.data.model.MainTab
 import com.example.data.model.PersonAccount
@@ -95,12 +96,14 @@ import com.example.data.model.UiState
 import com.example.data.repository.GiftRepository
 import com.example.data.repository.GuestLocalStore
 import com.example.data.repository.LiveAndStoriesRepository
+import com.example.data.repository.LiveStageAndShopRepository
 import com.example.data.repository.VibeReelRepository
 import com.example.notifications.ElijahNotificationHelper
 import com.example.studio.StudioToolId
 import com.example.ui.components.ActiveCallOverlay
 import com.example.ui.components.GiftBurstOverlay
 import com.example.ui.components.IncomingCallBanner
+import com.example.ui.components.IncomingMessageReplyBanner
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ChatThreadScreen
 import com.example.ui.screens.CoinTopUpBottomSheet
@@ -128,6 +131,7 @@ import com.example.ui.theme.PulseCoral
 import com.example.ui.theme.VibeReelTheme
 import com.example.ui.viewmodel.GiftViewModel
 import com.example.ui.viewmodel.LiveAndStoriesViewModel
+import com.example.ui.viewmodel.LiveStageAndShopViewModel
 import com.example.ui.viewmodel.VibeReelViewModel
 import com.example.ui.viewmodel.creatorFollowKey
 import com.google.firebase.Firebase
@@ -299,6 +303,30 @@ fun ElijahMainShell(
     val isStartingLive by liveStoriesViewModel.isStartingLive.collectAsStateWithLifecycle()
     val isPublishingStory by liveStoriesViewModel.isPublishingStory.collectAsStateWithLifecycle()
     val liveStatusMessage by liveStoriesViewModel.statusMessage.collectAsStateWithLifecycle()
+
+    val liveStageShopViewModel: LiveStageAndShopViewModel = viewModel(
+        key = "live_stage_shop_${currentUserId}_${isGuestMode}",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                LiveStageAndShopViewModel(
+                    repository = LiveStageAndShopRepository(
+                        context = app,
+                        userId = currentUserId,
+                        isGuestMode = isGuestMode
+                    ),
+                    currentUserId = currentUserId
+                )
+            }
+        }
+    )
+    val liveGuests by liveStageShopViewModel.guests.collectAsStateWithLifecycle()
+    val liveShopItems by liveStageShopViewModel.shopItems.collectAsStateWithLifecycle()
+    val liveShopOrders by liveStageShopViewModel.shopOrders.collectAsStateWithLifecycle()
+    val isLiveShopProcessing by liveStageShopViewModel.isProcessing.collectAsStateWithLifecycle()
+    val liveStageShopStatusMessage by liveStageShopViewModel.statusMessage.collectAsStateWithLifecycle()
 
     val giftViewModel: GiftViewModel = viewModel(
         key = "gifts_${currentUserId}_${isGuestMode}",
@@ -488,10 +516,18 @@ fun ElijahMainShell(
         }
     }
 
-    // Trigger high-priority wake-up notifications for incoming messages & activity alerts
+    // Trigger high-priority wake-up notifications & floating in-app reply banner for incoming messages
     var seenNotificationIds by remember { mutableStateOf<Set<String>?>(null) }
     var seenMessageKeys by remember { mutableStateOf<Set<String>?>(null) }
+    var incomingMessageBanner by remember { mutableStateOf<ChatConversation?>(null) }
+    var lastBannerConvKey by remember { mutableStateOf<String?>(null) }
     val lastNotifiedConvAtMs = remember { mutableMapOf<String, Long>() }
+    LaunchedEffect(activeConversation?.id) {
+        val openId = activeConversation?.id
+        if (openId != null && incomingMessageBanner?.id == openId) {
+            incomingMessageBanner = null
+        }
+    }
     LaunchedEffect(notifications, activeConversation) {
         val prev = seenNotificationIds
         val currentIds = notifications.map { it.id }.toSet()
@@ -542,6 +578,11 @@ fun ElijahMainShell(
                 }
                 .take(3)
                 .forEach { conv ->
+                    val key = "${conv.id}_${conv.lastMessageAt}"
+                    if (lastBannerConvKey != key) {
+                        lastBannerConvKey = key
+                        incomingMessageBanner = conv
+                    }
                     val recentlyNotified = (nowMs - (lastNotifiedConvAtMs[conv.id] ?: 0L)) < 5_000L
                     if (!recentlyNotified) {
                         lastNotifiedConvAtMs[conv.id] = nowMs
@@ -561,12 +602,13 @@ fun ElijahMainShell(
 
     var localToastMessage by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(statusMessage, liveStatusMessage, giftStatusMessage, localToastMessage) {
-        val msg = localToastMessage ?: giftStatusMessage ?: liveStatusMessage ?: statusMessage
+    LaunchedEffect(statusMessage, liveStatusMessage, liveStageShopStatusMessage, giftStatusMessage, localToastMessage) {
+        val msg = localToastMessage ?: giftStatusMessage ?: liveStageShopStatusMessage ?: liveStatusMessage ?: statusMessage
         if (!msg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(msg)
             localToastMessage = null
             if (giftStatusMessage != null) giftViewModel.consumeStatusMessage()
+            if (liveStageShopStatusMessage != null) liveStageShopViewModel.consumeStatusMessage()
             if (liveStatusMessage != null) liveStoriesViewModel.consumeStatusMessage()
             if (statusMessage != null) viewModel.clearStatusMessage()
         }
@@ -1205,6 +1247,13 @@ fun ElijahMainShell(
                 isStartingLive = isStartingLive,
                 initialStreamId = initialLiveStreamId,
                 startInGoLiveSetup = openGoLiveDirectly,
+                guests = liveGuests,
+                shopItems = liveShopItems,
+                shopOrders = liveShopOrders,
+                walletBalanceUsd = bankAccount?.balance ?: 0.0,
+                people = people,
+                userLookupEntries = userLookupEntries,
+                isShopProcessing = isLiveShopProcessing,
                 onClose = {
                     showLiveHub = false
                     openGoLiveDirectly = false
@@ -1212,6 +1261,7 @@ fun ElijahMainShell(
                 },
                 onJoinStream = { stream ->
                     giftViewModel.observeLiveStream(stream.id)
+                    liveStageShopViewModel.observeStream(stream.id)
                     liveStoriesViewModel.joinLiveStream(
                         stream = stream,
                         viewerName = userProfile?.displayName ?: initialDisplayName.orEmpty().ifBlank { "Viewer" },
@@ -1220,6 +1270,7 @@ fun ElijahMainShell(
                 },
                 onLeaveStream = {
                     giftViewModel.observeLiveStream(null)
+                    liveStageShopViewModel.observeStream(null)
                     liveStoriesViewModel.leaveLiveStream()
                 },
                 onStartLive = { title, category, accentHex, stageUrl ->
@@ -1230,12 +1281,16 @@ fun ElijahMainShell(
                         hostHandle = userProfile?.handle.orEmpty().ifBlank { "@creator" },
                         accentColorHex = accentHex,
                         stageVideoUrl = stageUrl,
-                        onStarted = { started -> giftViewModel.observeLiveStream(started.id) }
+                        onStarted = { started ->
+                            giftViewModel.observeLiveStream(started.id)
+                            liveStageShopViewModel.observeStream(started.id)
+                        }
                     )
                 },
                 onEndHostLive = {
                     liveStoriesViewModel.endHostLiveStream {
                         giftViewModel.observeLiveStream(null)
+                        liveStageShopViewModel.observeStream(null)
                         showLiveHub = false
                         openGoLiveDirectly = false
                     }
@@ -1294,6 +1349,87 @@ fun ElijahMainShell(
                     inboxInitialTab = 0
                     showAddUserDirectory = false
                     showActivityOverlay = true
+                },
+                onRequestJoinLive = { stream ->
+                    val myName = userProfile?.displayName ?: initialDisplayName.orEmpty().ifBlank { "Viewer" }
+                    val myHandle = userProfile?.handle.orEmpty().ifBlank { "@viewer" }
+                    liveStageShopViewModel.requestToJoin(stream, myName, myHandle) { note ->
+                        liveStoriesViewModel.sendLiveComment(stream.id, myName, myHandle, note)
+                    }
+                },
+                onApproveOrDeclineGuest = { stream, guest, approve ->
+                    val myName = userProfile?.displayName ?: initialDisplayName.orEmpty().ifBlank { "Host" }
+                    val myHandle = userProfile?.handle.orEmpty().ifBlank { "@host" }
+                    liveStageShopViewModel.approveOrDeclineRequest(stream.id, guest, approve) { note ->
+                        liveStoriesViewModel.sendLiveComment(stream.id, myName, myHandle, note)
+                    }
+                },
+                onInviteOrAddGuest = { stream, target, addDirectly ->
+                    val myName = userProfile?.displayName ?: initialDisplayName.orEmpty().ifBlank { "Host" }
+                    val myHandle = userProfile?.handle.orEmpty().ifBlank { "@host" }
+                    liveStageShopViewModel.inviteOrAddUser(
+                        stream = stream,
+                        targetUid = target.uid,
+                        displayName = target.displayName,
+                        handle = target.handle,
+                        addDirectly = addDirectly
+                    ) { note ->
+                        liveStoriesViewModel.sendLiveComment(stream.id, myName, myHandle, note)
+                    }
+                },
+                onRespondToInvite = { stream, accept ->
+                    val myName = userProfile?.displayName ?: initialDisplayName.orEmpty().ifBlank { "Viewer" }
+                    val myHandle = userProfile?.handle.orEmpty().ifBlank { "@viewer" }
+                    liveStageShopViewModel.respondToInvite(stream.id, accept) { note ->
+                        liveStoriesViewModel.sendLiveComment(stream.id, myName, myHandle, note)
+                    }
+                },
+                onRemoveOrLeaveGuest = { stream, guest ->
+                    liveStageShopViewModel.removeOrLeaveGuest(stream.id, guest.userId, guest.displayName)
+                },
+                onToggleGuestMedia = { stream, guest, isMuted, isCameraOn ->
+                    liveStageShopViewModel.toggleGuestMedia(stream.id, guest.userId, isMuted, isCameraOn)
+                },
+                onAddShopItem = { stream, title, desc, category, emoji, priceUsd, stock, pinImmediately, onDone ->
+                    val myName = userProfile?.displayName ?: initialDisplayName.orEmpty().ifBlank { "Seller" }
+                    val myHandle = userProfile?.handle.orEmpty().ifBlank { "@seller" }
+                    liveStageShopViewModel.addShopItem(
+                        stream = stream,
+                        sellerName = myName,
+                        title = title,
+                        description = desc,
+                        category = category,
+                        emoji = emoji,
+                        priceUsd = priceUsd,
+                        stock = stock,
+                        pinImmediately = pinImmediately,
+                        onAdded = onDone,
+                        onSystemNote = { note ->
+                            liveStoriesViewModel.sendLiveComment(stream.id, myName, myHandle, note)
+                        }
+                    )
+                },
+                onPinShopItem = { stream, item, pin ->
+                    liveStageShopViewModel.pinShopItem(stream.id, item, pin)
+                },
+                onRestockShopItem = { stream, item, newStock ->
+                    liveStageShopViewModel.restockShopItem(stream.id, item.id, newStock)
+                },
+                onDeleteShopItem = { stream, item ->
+                    liveStageShopViewModel.deleteShopItem(stream.id, item.id)
+                },
+                onBuyShopItem = { stream, item, qty ->
+                    val myName = userProfile?.displayName ?: initialDisplayName.orEmpty().ifBlank { "Buyer" }
+                    val myHandle = userProfile?.handle.orEmpty().ifBlank { "@buyer" }
+                    liveStageShopViewModel.purchaseShopItem(
+                        stream = stream,
+                        item = item,
+                        quantity = qty,
+                        buyerName = myName,
+                        onSystemNote = { note ->
+                            liveStoriesViewModel.sendLiveComment(stream.id, myName, myHandle, note)
+                        }
+                    )
                 }
             )
         }
@@ -1382,6 +1518,53 @@ fun ElijahMainShell(
             }
         }
 
+        // Global floating incoming message quick-reply banner (visible on any screen)
+        val bannerConv = if (currentCall == null && currentIncoming == null) incomingMessageBanner else null
+        IncomingMessageReplyBanner(
+            conversation = bannerConv,
+            currentUserId = currentUserId,
+            onReply = { targetConv, replyText ->
+                incomingMessageBanner = null
+                val recipientName = targetConv.otherName(currentUserId).ifBlank { "friend" }
+                viewModel.replyToConversation(
+                    conversation = targetConv,
+                    text = replyText,
+                    replyToText = targetConv.lastMessage.take(60),
+                    onSent = {
+                        localToastMessage = "Replied to $recipientName"
+                    }
+                )
+            },
+            onAudioCall = { targetConv ->
+                incomingMessageBanner = null
+                viewModel.startCallForConversation(targetConv, "AUDIO")
+            },
+            onVideoCall = { targetConv ->
+                incomingMessageBanner = null
+                viewModel.startCallForConversation(targetConv, "VIDEO")
+            },
+            onGift = { targetConv ->
+                incomingMessageBanner = null
+                giftSheetInitialTab = 0
+                activeGiftTarget = GiftTarget(
+                    recipientUid = targetConv.otherUid(currentUserId),
+                    recipientName = targetConv.otherName(currentUserId),
+                    recipientHandle = targetConv.otherHandle(currentUserId),
+                    sourceType = "CHAT",
+                    sourceId = targetConv.id,
+                    contextLabel = "Direct Chat gift"
+                )
+            },
+            onOpenChat = { targetConv ->
+                incomingMessageBanner = null
+                viewModel.openConversation(targetConv)
+            },
+            onDismiss = {
+                incomingMessageBanner = null
+            },
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+
         // Universal Gifting Sheet (LIVE / Reels / Stories / Chat)
         val giftTarget = activeGiftTarget
         if (giftTarget != null) {
@@ -1407,10 +1590,20 @@ fun ElijahMainShell(
                             if (tx.sourceType == "CHAT") {
                                 val qtyText = if (tx.quantity > 1) "${tx.quantity}× " else ""
                                 val noteSuffix = if (tx.note.isNotBlank()) " — \"${tx.note}\"" else ""
-                                viewModel.sendChatMessage(
-                                    text = "${tx.giftEmoji} Sent $qtyText${tx.giftName} (${tx.totalCoins} coins)$noteSuffix",
-                                    replyToText = "Gift"
-                                )
+                                val giftMsg = "${tx.giftEmoji} Sent $qtyText${tx.giftName} (${tx.totalCoins} coins)$noteSuffix"
+                                val targetConv = conversations.firstOrNull { it.id == tx.sourceId }
+                                if (targetConv != null) {
+                                    viewModel.replyToConversation(
+                                        conversation = targetConv,
+                                        text = giftMsg,
+                                        replyToText = "Gift"
+                                    )
+                                } else {
+                                    viewModel.sendChatMessage(
+                                        text = giftMsg,
+                                        replyToText = "Gift"
+                                    )
+                                }
                             }
                         }
                     )

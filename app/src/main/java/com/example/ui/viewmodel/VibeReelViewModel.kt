@@ -1444,6 +1444,33 @@ class VibeReelViewModel(
         }
     }
 
+    fun replyToConversation(
+        conversation: ChatConversation,
+        text: String,
+        replyToText: String = "",
+        onSent: () -> Unit = {}
+    ) {
+        val clean = text.trim()
+        if (conversation.id.isBlank() || clean.isEmpty()) return
+        val profile = userProfile.value
+        val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
+        val myHandle = profile?.handle?.ifBlank { "@vibereel" } ?: "@vibereel"
+        viewModelScope.launch {
+            repository.sendMessage(
+                conversation = conversation,
+                text = clean,
+                senderName = myName,
+                senderHandle = myHandle,
+                replyToText = replyToText
+            ).onSuccess {
+                repository.markConversationRead(conversation.id, emptyList())
+                onSent()
+            }.onFailure { err ->
+                _statusMessage.value = err.localizedMessage ?: "Failed to send reply"
+            }
+        }
+    }
+
     fun sendStoryReplyToUser(
         otherUid: String,
         otherName: String,
@@ -1640,6 +1667,13 @@ class VibeReelViewModel(
         }
     }
 
+    fun markConversationAsRead(conversationId: String) {
+        if (conversationId.isBlank()) return
+        viewModelScope.launch {
+            repository.markConversationRead(conversationId, emptyList())
+        }
+    }
+
     fun deleteChatMessage(messageId: String) {
         val conv = _activeConversation.value ?: return
         val chunkCount = activeMessages.value.firstOrNull { it.id == messageId }?.mediaChunkCount ?: 0
@@ -1708,12 +1742,17 @@ class VibeReelViewModel(
 
     private fun startCallInternal(callType: String) {
         val conv = _activeConversation.value ?: return
+        startCallForConversation(conv, callType)
+    }
+
+    fun startCallForConversation(conversation: ChatConversation, callType: String) {
+        if (conversation.id.isBlank()) return
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
         val myHandle = profile?.handle?.ifBlank { "@vibereel" } ?: "@vibereel"
         viewModelScope.launch {
             repository.startCall(
-                conversation = conv,
+                conversation = conversation,
                 callType = callType,
                 myName = myName,
                 myHandle = myHandle

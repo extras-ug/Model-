@@ -442,6 +442,68 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["senderUid", "recipientUid", "participantUids", "giftId", "giftName", "giftEmoji", "giftTier", "quantity", "unitCoins", "totalCoins", "sourceType", "sourceId", "createdAt"]
+    },
+    "LiveGuest": {
+      "title": "LiveGuest",
+      "description": "Co-host invite, viewer join request, or approved on-stage guest in a LiveStream.",
+      "type": "object",
+      "properties": {
+        "streamId": { "type": "string" },
+        "hostUid": { "type": "string" },
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "handle": { "type": "string" },
+        "status": { "type": "string", "enum": ["REQUESTED", "INVITED", "APPROVED", "DECLINED"] },
+        "role": { "type": "string", "enum": ["GUEST", "CO_HOST"] },
+        "isMuted": { "type": "boolean" },
+        "isCameraOn": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["streamId", "hostUid", "userId", "displayName", "handle", "status", "role", "isMuted", "isCameraOn", "createdAt", "updatedAt"]
+    },
+    "LiveShopItem": {
+      "title": "LiveShopItem",
+      "description": "Item listed for sale inside a LiveStream mini-shop.",
+      "type": "object",
+      "properties": {
+        "streamId": { "type": "string" },
+        "sellerUid": { "type": "string" },
+        "sellerName": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "emoji": { "type": "string" },
+        "accentHex": { "type": "string" },
+        "priceUsd": { "type": "number" },
+        "stock": { "type": "integer" },
+        "soldCount": { "type": "integer" },
+        "isPinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["streamId", "sellerUid", "sellerName", "title", "category", "emoji", "priceUsd", "stock", "soldCount", "isPinned", "createdAt", "updatedAt"]
+    },
+    "LiveShopOrder": {
+      "title": "LiveShopOrder",
+      "description": "Immutable order receipt for an item bought during a LiveStream.",
+      "type": "object",
+      "properties": {
+        "streamId": { "type": "string" },
+        "itemId": { "type": "string" },
+        "itemTitle": { "type": "string" },
+        "itemEmoji": { "type": "string" },
+        "buyerUid": { "type": "string" },
+        "buyerName": { "type": "string" },
+        "sellerUid": { "type": "string" },
+        "participantUids": { "type": "array", "items": { "type": "string" } },
+        "quantity": { "type": "integer" },
+        "unitPriceUsd": { "type": "number" },
+        "totalUsd": { "type": "number" },
+        "status": { "type": "string", "enum": ["PAID"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["streamId", "itemId", "itemTitle", "buyerUid", "buyerName", "sellerUid", "participantUids", "quantity", "unitPriceUsd", "totalUsd", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -470,6 +532,9 @@
     "/user_lookup/{lookupKey}": { "schema": { "$ref": "#/entities/UserLookupEntry" }, "description": "Registered user lookup table for handle, account ID, and phone verification." },
     "/live_streams/{streamId}": { "schema": { "$ref": "#/entities/LiveStream" }, "description": "Active and ended TikTok-style live broadcasts." },
     "/live_streams/{streamId}/comments/{commentId}": { "schema": { "$ref": "#/entities/LiveComment" }, "description": "Real-time comments and gift alerts inside a live broadcast." },
+    "/live_streams/{streamId}/guests/{guestUid}": { "schema": { "$ref": "#/entities/LiveGuest" }, "description": "Co-host invites, join requests, and approved guests on LIVE stage." },
+    "/live_streams/{streamId}/shop_items/{itemId}": { "schema": { "$ref": "#/entities/LiveShopItem" }, "description": "Products listed in the LIVE mini-shop screen." },
+    "/live_streams/{streamId}/shop_orders/{orderId}": { "schema": { "$ref": "#/entities/LiveShopOrder" }, "description": "Immutable purchase receipts for LIVE shop sales." },
     "/stories/{storyId}": { "schema": { "$ref": "#/entities/Story" }, "description": "24-hour Status and Story posts visible across Home and Chats." },
     "/gift_wallets/{walletUid}": { "schema": { "$ref": "#/entities/GiftWallet" }, "description": "Per-user coin balance and creator diamond earnings." },
     "/gift_transactions/{txId}": { "schema": { "$ref": "#/entities/GiftTransaction" }, "description": "Immutable ledger of gifts sent across LIVE, Reels, Stories, and Chat." }
