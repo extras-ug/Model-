@@ -159,6 +159,9 @@ data class LiveShopItem(
     val category: String = "Other",
     val emoji: String = "🛍️",
     val accentHex: String = "#10B981",
+    val mediaType: String = "EMOJI", // EMOJI, IMAGE, VIDEO
+    val mediaDataBase64: String = "",
+    val mediaUrl: String = "",
     val priceUsd: Double = 0.0,
     val stock: Int = 0,
     val soldCount: Int = 0,
@@ -167,6 +170,9 @@ data class LiveShopItem(
     val updatedAt: Long = 0L
 ) {
     val inStock: Boolean get() = stock > 0
+    val hasImage: Boolean get() = mediaType == "IMAGE" && (mediaDataBase64.isNotBlank() || mediaUrl.isNotBlank())
+    val hasVideo: Boolean get() = mediaType == "VIDEO" && (mediaUrl.isNotBlank() || mediaDataBase64.isNotBlank())
+    val hasVisualMedia: Boolean get() = hasImage || hasVideo
 }
 
 data class LiveShopOrder(
@@ -175,6 +181,7 @@ data class LiveShopOrder(
     val itemId: String = "",
     val itemTitle: String = "",
     val itemEmoji: String = "🛍️",
+    val itemMediaDataBase64: String = "",
     val buyerUid: String = "",
     val buyerName: String = "",
     val sellerUid: String = "",

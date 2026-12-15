@@ -311,7 +311,7 @@ fun ActiveCallOverlay(
 
     // Play newly arriving live audio clips (voice bursts + chime pings)
     var seenClipIds by remember(call.id) { mutableStateOf<Set<String>>(emptySet()) }
-    val exoPlayer = remember(call.id) { ExoPlayer.Builder(context).build() }
+    val exoPlayer = remember(call.id) { buildSafeExoPlayer(context) }
     DisposableEffect(exoPlayer) {
         onDispose { exoPlayer.release() }
     }

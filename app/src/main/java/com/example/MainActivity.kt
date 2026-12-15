@@ -1390,7 +1390,7 @@ fun ElijahMainShell(
                 onToggleGuestMedia = { stream, guest, isMuted, isCameraOn ->
                     liveStageShopViewModel.toggleGuestMedia(stream.id, guest.userId, isMuted, isCameraOn)
                 },
-                onAddShopItem = { stream, title, desc, category, emoji, priceUsd, stock, pinImmediately, onDone ->
+                onAddShopItem = { stream, title, desc, category, emoji, priceUsd, stock, pinImmediately, mediaType, imageUri, videoUri, videoUrl, onDone ->
                     val myName = userProfile?.displayName ?: initialDisplayName.orEmpty().ifBlank { "Seller" }
                     val myHandle = userProfile?.handle.orEmpty().ifBlank { "@seller" }
                     liveStageShopViewModel.addShopItem(
@@ -1403,6 +1403,11 @@ fun ElijahMainShell(
                         priceUsd = priceUsd,
                         stock = stock,
                         pinImmediately = pinImmediately,
+                        context = context,
+                        mediaType = mediaType,
+                        imageUri = imageUri,
+                        videoUri = videoUri,
+                        videoUrl = videoUrl,
                         onAdded = onDone,
                         onSystemNote = { note ->
                             liveStoriesViewModel.sendLiveComment(stream.id, myName, myHandle, note)

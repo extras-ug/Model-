@@ -1,6 +1,11 @@
 package com.example.data.repository
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.util.Base64
 import com.example.R
 import com.example.data.model.LiveGuest
 import com.example.data.model.LiveShopItem
@@ -16,14 +21,17 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
+import java.io.ByteArrayOutputStream
 import java.util.UUID
 import kotlin.math.roundToLong
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 
 class LiveStageAndShopRepository(
     private val db: FirebaseFirestore?,
@@ -101,6 +109,9 @@ class LiveStageAndShopRepository(
             category = doc.getString("category").orEmpty().ifBlank { "Other" },
             emoji = doc.getString("emoji").orEmpty().ifBlank { "🛍️" },
             accentHex = doc.getString("accentHex").orEmpty().ifBlank { "#10B981" },
+            mediaType = doc.getString("mediaType").orEmpty().ifBlank { "EMOJI" },
+            mediaDataBase64 = doc.getString("mediaDataBase64").orEmpty(),
+            mediaUrl = doc.getString("mediaUrl").orEmpty(),
             priceUsd = doc.doubleVal("priceUsd", 0.0),
             stock = doc.intVal("stock", 0),
             soldCount = doc.intVal("soldCount", 0),
@@ -119,6 +130,7 @@ class LiveStageAndShopRepository(
             itemId = doc.getString("itemId").orEmpty(),
             itemTitle = doc.getString("itemTitle").orEmpty(),
             itemEmoji = doc.getString("itemEmoji").orEmpty().ifBlank { "🛍️" },
+            itemMediaDataBase64 = doc.getString("itemMediaDataBase64").orEmpty(),
             buyerUid = doc.getString("buyerUid").orEmpty(),
             buyerName = doc.getString("buyerName").orEmpty().ifBlank { "Buyer" },
             sellerUid = doc.getString("sellerUid").orEmpty(),
@@ -410,7 +422,12 @@ class LiveStageAndShopRepository(
         accentHex: String = "#10B981",
         priceUsd: Double,
         stock: Int,
-        pinImmediately: Boolean = true
+        pinImmediately: Boolean = true,
+        context: Context? = null,
+        mediaType: String = "EMOJI",
+        imageUri: Uri? = null,
+        videoUri: Uri? = null,
+        videoUrl: String = ""
     ): Result<LiveShopItem> = try {
         val uid = requireUid()
         require(stream.hostUid == uid) { "Only the host can list items on this LIVE." }
@@ -419,6 +436,29 @@ class LiveStageAndShopRepository(
         val cleanPrice = roundCents(priceUsd)
         require(cleanPrice in 0.01..50000.0) { "Enter a valid price between $0.01 and $50,000." }
         val cleanStock = stock.coerceIn(0, 9999)
+        val normalizedType = when (mediaType.uppercase()) {
+            "IMAGE" -> "IMAGE"
+            "VIDEO" -> "VIDEO"
+            else -> "EMOJI"
+        }
+
+        val resolvedBase64 = when {
+            normalizedType == "IMAGE" && imageUri != null && context != null ->
+                encodeCompressedShopImage(context, imageUri)
+            normalizedType == "VIDEO" && videoUri != null && context != null ->
+                extractVideoPosterBase64(context, videoUri)
+            else -> ""
+        }
+        val resolvedUrl = when (normalizedType) {
+            "VIDEO" -> videoUrl.trim().take(500).ifBlank { videoUri?.toString().orEmpty() }
+            else -> ""
+        }
+        val finalMediaType = when {
+            normalizedType == "IMAGE" && resolvedBase64.isNotBlank() -> "IMAGE"
+            normalizedType == "VIDEO" && (resolvedBase64.isNotBlank() || resolvedUrl.isNotBlank()) -> "VIDEO"
+            else -> "EMOJI"
+        }
+
         val itemId = "item_${UUID.randomUUID().toString().replace("-", "").take(14)}"
         val now = System.currentTimeMillis()
         val item = LiveShopItem(
@@ -431,6 +471,9 @@ class LiveStageAndShopRepository(
             category = category.trim().ifBlank { "Other" }.take(30),
             emoji = emoji.trim().ifBlank { "🛍️" }.take(8),
             accentHex = accentHex.ifBlank { "#10B981" },
+            mediaType = finalMediaType,
+            mediaDataBase64 = resolvedBase64,
+            mediaUrl = resolvedUrl,
             priceUsd = cleanPrice,
             stock = cleanStock,
             soldCount = 0,
@@ -445,51 +488,35 @@ class LiveStageAndShopRepository(
             guestShopItemsMap.value = guestShopItemsMap.value + (stream.id to (listOf(item) + existing))
         } else {
             val col = shopItemsCol(stream.id)
+            val payload = hashMapOf<String, Any>(
+                "streamId" to stream.id,
+                "sellerUid" to uid,
+                "sellerName" to item.sellerName,
+                "title" to item.title,
+                "description" to item.description,
+                "category" to item.category,
+                "emoji" to item.emoji,
+                "accentHex" to item.accentHex,
+                "mediaType" to item.mediaType,
+                "mediaDataBase64" to item.mediaDataBase64,
+                "mediaUrl" to item.mediaUrl,
+                "priceUsd" to item.priceUsd,
+                "stock" to item.stock,
+                "soldCount" to 0,
+                "isPinned" to pinImmediately,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
             if (pinImmediately) {
                 val pinnedDocs = col.whereEqualTo("isPinned", true).get().await()
                 val batch = firestoreDb().batch()
                 pinnedDocs.documents.forEach { d ->
                     batch.update(d.reference, mapOf("isPinned" to false, "updatedAt" to FieldValue.serverTimestamp()))
                 }
-                batch.set(
-                    col.document(itemId),
-                    hashMapOf<String, Any>(
-                        "streamId" to stream.id,
-                        "sellerUid" to uid,
-                        "sellerName" to item.sellerName,
-                        "title" to item.title,
-                        "description" to item.description,
-                        "category" to item.category,
-                        "emoji" to item.emoji,
-                        "accentHex" to item.accentHex,
-                        "priceUsd" to item.priceUsd,
-                        "stock" to item.stock,
-                        "soldCount" to 0,
-                        "isPinned" to true,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
+                batch.set(col.document(itemId), payload)
                 batch.commit().await()
             } else {
-                col.document(itemId).set(
-                    hashMapOf<String, Any>(
-                        "streamId" to stream.id,
-                        "sellerUid" to uid,
-                        "sellerName" to item.sellerName,
-                        "title" to item.title,
-                        "description" to item.description,
-                        "category" to item.category,
-                        "emoji" to item.emoji,
-                        "accentHex" to item.accentHex,
-                        "priceUsd" to item.priceUsd,
-                        "stock" to item.stock,
-                        "soldCount" to 0,
-                        "isPinned" to false,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                col.document(itemId).set(payload).await()
             }
         }
         Result.success(item)
@@ -590,6 +617,7 @@ class LiveStageAndShopRepository(
                 itemId = item.id,
                 itemTitle = item.title,
                 itemEmoji = item.emoji,
+                itemMediaDataBase64 = item.mediaDataBase64,
                 buyerUid = buyerUid,
                 buyerName = buyerName.ifBlank { "Buyer" }.take(60),
                 sellerUid = item.sellerUid,
@@ -646,6 +674,7 @@ class LiveStageAndShopRepository(
                 val sellerAcct = sellerWalletSnap.getString("accountNumber").orEmpty().ifBlank { item.sellerUid.take(10) }
                 val buyerDisplay = buyerName.ifBlank { buyerWalletSnap.getString("name").orEmpty().ifBlank { "Buyer" } }.take(60)
                 val sellerDisplay = sellerWalletSnap.getString("name").orEmpty().ifBlank { item.sellerName }.take(60)
+                val itemThumb = itemSnap.getString("mediaDataBase64").orEmpty()
                 val participants = listOf(buyerUid, item.sellerUid).distinct()
 
                 tx.update(
@@ -688,6 +717,7 @@ class LiveStageAndShopRepository(
                         "itemId" to item.id,
                         "itemTitle" to item.title,
                         "itemEmoji" to item.emoji,
+                        "itemMediaDataBase64" to itemThumb,
                         "buyerUid" to buyerUid,
                         "buyerName" to buyerDisplay,
                         "sellerUid" to item.sellerUid,
@@ -706,6 +736,7 @@ class LiveStageAndShopRepository(
                     itemId = item.id,
                     itemTitle = item.title,
                     itemEmoji = item.emoji,
+                    itemMediaDataBase64 = itemThumb,
                     buyerUid = buyerUid,
                     buyerName = buyerDisplay,
                     sellerUid = item.sellerUid,
@@ -730,5 +761,55 @@ class LiveStageAndShopRepository(
     private fun upsertLocalGuest(streamId: String, guest: LiveGuest) {
         val current = guestRosterMap.value[streamId].orEmpty().filterNot { it.userId == guest.userId }
         guestRosterMap.value = guestRosterMap.value + (streamId to (current + guest))
+    }
+
+    private suspend fun encodeCompressedShopImage(context: Context, uri: Uri): String =
+        withContext(Dispatchers.IO) {
+            val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: error("Could not read selected image")
+            val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+                ?: error("Unsupported image format")
+            compressBitmapToBase64(decoded)
+        }
+
+    private suspend fun extractVideoPosterBase64(context: Context, uri: Uri): String =
+        withContext(Dispatchers.IO) {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, uri)
+                val frame = retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: retriever.frameAtTime
+                if (frame != null) compressBitmapToBase64(frame) else ""
+            } catch (_: Exception) {
+                ""
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }
+
+    private fun compressBitmapToBase64(decoded: Bitmap): String {
+        val maxSide = 720
+        val ratio = minOf(1f, maxSide.toFloat() / maxOf(decoded.width, decoded.height).toFloat())
+        val scaled = if (ratio < 1f) {
+            Bitmap.createScaledBitmap(
+                decoded,
+                (decoded.width * ratio).toInt().coerceAtLeast(1),
+                (decoded.height * ratio).toInt().coerceAtLeast(1),
+                true
+            )
+        } else decoded
+
+        var quality = 72
+        var encoded: String
+        do {
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            encoded = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+            quality -= 12
+        } while (encoded.length > 420_000 && quality >= 24)
+
+        if (scaled !== decoded) scaled.recycle()
+        decoded.recycle()
+        return encoded
     }
 }

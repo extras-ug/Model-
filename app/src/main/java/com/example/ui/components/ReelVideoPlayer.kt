@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.content.Context
 import android.net.Uri
 import android.view.TextureView
 import android.view.ViewGroup
@@ -60,13 +61,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import com.example.R
@@ -78,6 +82,36 @@ import com.example.ui.theme.ObsidianElevated
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.PulseCoral
 import kotlinx.coroutines.delay
+
+@OptIn(UnstableApi::class)
+internal fun buildSafeRenderersFactory(context: Context): DefaultRenderersFactory {
+    val safeCodecSelector = MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+        val decoders = MediaCodecSelector.DEFAULT.getDecoderInfos(
+            mimeType,
+            requiresSecureDecoder,
+            requiresTunnelingDecoder
+        )
+        if (mimeType == MimeTypes.VIDEO_H264 && decoders.any { it.name.startsWith("c2.goldfish.", ignoreCase = true) }) {
+            // The Android emulator's c2.goldfish.h264.decoder rejects odd dimensions (e.g. 853x480)
+            // with BAD_VALUE (0xffffffea) during configure(). Prefer software AVC decoders first on
+            // emulators while keeping hardware decoders prioritized on physical devices.
+            val (goldfish, others) = decoders.partition {
+                it.name.startsWith("c2.goldfish.", ignoreCase = true)
+            }
+            others + goldfish
+        } else {
+            decoders
+        }
+    }
+    return DefaultRenderersFactory(context)
+        .setEnableDecoderFallback(true)
+        .setMediaCodecSelector(safeCodecSelector)
+}
+
+@OptIn(UnstableApi::class)
+internal fun buildSafeExoPlayer(context: Context): ExoPlayer {
+    return ExoPlayer.Builder(context, buildSafeRenderersFactory(context)).build()
+}
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -113,7 +147,7 @@ fun ReelVideoPlayer(
             .setReadTimeoutMs(12_000)
         val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
 
-        ExoPlayer.Builder(context)
+        ExoPlayer.Builder(context, buildSafeRenderersFactory(context))
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .build()
             .apply {

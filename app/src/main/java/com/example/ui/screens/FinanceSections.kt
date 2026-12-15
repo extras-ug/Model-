@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,21 +29,27 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddCard
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.RequestQuote
 import androidx.compose.material.icons.rounded.Savings
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -59,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -71,6 +82,13 @@ import com.example.data.model.PersonAccount
 import com.example.data.model.SavingsVault
 import com.example.data.model.ServiceSection
 import com.example.data.model.TransactionCategory
+import com.example.ui.components.CashFlowBarCard
+import com.example.ui.components.SavingsOverviewCard
+import com.example.ui.components.StatementShareHelper
+import com.example.ui.components.TopUpDepositDialog
+import com.example.ui.components.TransactionReceiptDialog
+import com.example.ui.components.calculateLoanEmi
+import com.example.ui.components.formatTxTimestamp
 import com.example.ui.components.parseHexColor
 import com.example.ui.theme.ElectricViolet
 import com.example.ui.theme.MistGray
@@ -96,8 +114,13 @@ fun BankingSectionContent(
     onTransferByAccountId: (fromId: String, recipientAccountId: String, amount: Double, note: String) -> Unit,
     onQuickJumpSection: (ServiceSection) -> Unit
 ) {
+    val context = LocalContext.current
     var showTransferDialog by remember { mutableStateOf(false) }
+    var showTopUpDialog by remember { mutableStateOf(false) }
     var showClaimIdDialog by remember { mutableStateOf(false) }
+    var activeReceiptTx by remember { mutableStateOf<BankTransaction?>(null) }
+    var txQuery by remember { mutableStateOf("") }
+    var txFilter by remember { mutableStateOf("ALL") }
     var transferPresetFromId by remember { mutableStateOf<String?>(null) }
     var transferPresetToId by remember { mutableStateOf<String?>(null) }
 
@@ -114,6 +137,29 @@ fun BankingSectionContent(
     val totalIn = displayedTransactions.filter { it.isCredit }.sumOf { it.amount }
     val totalOut = displayedTransactions.filter { !it.isCredit }.sumOf { it.amount }
 
+    val filteredTransactions = remember(displayedTransactions, txQuery, txFilter) {
+        val q = txQuery.trim().lowercase()
+        displayedTransactions.filter { tx ->
+            val matchesFilter = when (txFilter) {
+                "IN" -> tx.isCredit
+                "OUT" -> !tx.isCredit
+                "TRANSFER" -> tx.category == TransactionCategory.TRANSFER
+                "SAVINGS" -> tx.category == TransactionCategory.SAVINGS
+                "LOAN" -> tx.category == TransactionCategory.LOAN
+                "BILLS" -> tx.category == TransactionCategory.UTILITY || tx.category == TransactionCategory.AD_SPEND
+                else -> true
+            }
+            val matchesQuery = q.isEmpty() ||
+                tx.title.lowercase().contains(q) ||
+                tx.subtitle.lowercase().contains(q) ||
+                tx.fromAccountNumber.lowercase().contains(q) ||
+                tx.toAccountNumber.lowercase().contains(q) ||
+                tx.fromName.lowercase().contains(q) ||
+                tx.toName.lowercase().contains(q)
+            matchesFilter && matchesQuery
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
@@ -123,10 +169,10 @@ fun BankingSectionContent(
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 QuickActionTile(
-                    label = "P2P Send",
+                    label = "Send",
                     icon = Icons.AutoMirrored.Rounded.Send,
                     accent = NeonCyan,
                     onClick = {
@@ -141,13 +187,13 @@ fun BankingSectionContent(
                         .testTag("bank_send_button")
                 )
                 QuickActionTile(
-                    label = "My ID",
-                    icon = Icons.Rounded.Badge,
-                    accent = PulseCoral,
-                    onClick = { showClaimIdDialog = true },
+                    label = "Top Up",
+                    icon = Icons.Rounded.AddCard,
+                    accent = SuccessMint,
+                    onClick = { showTopUpDialog = true },
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("bank_claim_id_button")
+                        .testTag("bank_topup_button")
                 )
                 QuickActionTile(
                     label = "Save",
@@ -161,11 +207,20 @@ fun BankingSectionContent(
                 QuickActionTile(
                     label = "Loan",
                     icon = Icons.Rounded.RequestQuote,
-                    accent = SuccessMint,
+                    accent = WarningAmber,
                     onClick = { onQuickJumpSection(ServiceSection.LOANS) },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("bank_jump_loans_button")
+                )
+                QuickActionTile(
+                    label = "Bills",
+                    icon = Icons.Rounded.ReceiptLong,
+                    accent = PulseCoral,
+                    onClick = { onQuickJumpSection(ServiceSection.MORE) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("bank_jump_bills_button")
                 )
             }
         }
@@ -310,26 +365,11 @@ fun BankingSectionContent(
                             )
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Inflow: +$${"%,.2f".format(totalIn)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = SuccessMint
-                            )
-                            Text(
-                                text = "Outflow: -$${"%,.2f".format(totalOut)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = PulseCoral
-                            )
-                            Text(
-                                text = "${displayedTransactions.size} txns",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = NeonCyan
-                            )
-                        }
+                        CashFlowBarCard(
+                            totalIn = totalIn,
+                            totalOut = totalOut,
+                            txCount = displayedTransactions.size
+                        )
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -346,7 +386,7 @@ fun BankingSectionContent(
                             ) {
                                 Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text(if (selectedPerson.isOwner) "Send P2P" else "Pay User", color = Color.Black, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text(if (selectedPerson.isOwner) "Send Money" else "Pay User", color = Color.Black, fontWeight = FontWeight.Bold, maxLines = 1)
                             }
                             if (selectedPerson.isOwner) {
                                 OutlinedButton(
@@ -360,7 +400,21 @@ fun BankingSectionContent(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Edit My ID", color = Color.White, maxLines = 1)
+                                    Text("Edit ID", color = Color.White, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cb?.setPrimaryClip(ClipData.newPlainText("Account ID", selectedPerson.accountNumber))
+                                        Toast.makeText(context, "Copied ID ${selectedPerson.accountNumber}", Toast.LENGTH_SHORT).show()
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.ContentCopy,
+                                        contentDescription = "Copy ID",
+                                        tint = NeonCyan,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
                             }
                         }
@@ -369,42 +423,95 @@ fun BankingSectionContent(
             }
         }
 
+        // Ledger Header + Search & Category Filters
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (selectedPerson != null) {
-                        "${selectedPerson.name} — Ledger History"
-                    } else {
-                        "Banking History"
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "${displayedTransactions.size} entries",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MistGray
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (selectedPerson != null) {
+                            "${selectedPerson.name} — Ledger"
+                        } else {
+                            "Banking History"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${filteredTransactions.size} of ${displayedTransactions.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MistGray
+                    )
+                }
+
+                if (displayedTransactions.isNotEmpty()) {
+                    OutlinedTextField(
+                        value = txQuery,
+                        onValueChange = { txQuery = it },
+                        placeholder = { Text("Search title, note, or Account ID...") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MistGray) },
+                        trailingIcon = {
+                            if (txQuery.isNotEmpty()) {
+                                IconButton(onClick = { txQuery = "" }) {
+                                    Icon(Icons.Rounded.Clear, contentDescription = "Clear search", tint = MistGray)
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ledger_search_input")
+                    )
+
+                    val filters = listOf(
+                        "ALL" to "All",
+                        "IN" to "Inflow",
+                        "OUT" to "Outflow",
+                        "TRANSFER" to "Transfers",
+                        "SAVINGS" to "Savings",
+                        "LOAN" to "Loans",
+                        "BILLS" to "Bills"
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(filters, key = { it.first }) { (code, label) ->
+                            FilterChip(
+                                selected = txFilter == code,
+                                onClick = { txFilter = code },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        if (displayedTransactions.isEmpty()) {
+        if (filteredTransactions.isEmpty()) {
             item {
                 EmptyFinanceCard(
-                    title = "No transactions for ${selectedPerson?.name ?: "this wallet"}",
-                    subtitle = "Transfer funds to or receive funds from a registered user's Account ID."
+                    title = if (displayedTransactions.isEmpty()) {
+                        "No transactions for ${selectedPerson?.name ?: "this wallet"}"
+                    } else {
+                        "No matching transactions"
+                    },
+                    subtitle = if (displayedTransactions.isEmpty()) {
+                        "Tap Top Up to add funds or Send to transfer to any registered Account ID."
+                    } else {
+                        "Try clearing your search or switching category filters."
+                    }
                 )
             }
         } else {
-            items(displayedTransactions, key = { it.id }) { tx ->
-                TransactionRowCard(tx = tx)
+            items(filteredTransactions, key = { it.id }) { tx ->
+                TransactionRowCard(
+                    tx = tx,
+                    onClick = { activeReceiptTx = tx }
+                )
             }
         }
     }
@@ -476,6 +583,28 @@ fun BankingSectionContent(
                                     selected = cleanRecipientId.equals(person.accountNumber, ignoreCase = true),
                                     onClick = { recipientAccountIdInput = person.accountNumber },
                                     label = { Text("${person.name} • ${person.accountNumber}") }
+                                )
+                            }
+                        }
+                    }
+
+                    val senderBal = fromPerson?.balance ?: 0.0
+                    val presets = listOf(10, 25, 50, 100, 250)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(presets) { preset ->
+                            FilterChip(
+                                selected = amountInput == preset.toString(),
+                                onClick = { amountInput = preset.toString() },
+                                label = { Text("$$preset") }
+                            )
+                        }
+                        if (senderBal >= 2.0) {
+                            item {
+                                val halfVal = "%.2f".format(senderBal / 2.0)
+                                FilterChip(
+                                    selected = amountInput == halfVal,
+                                    onClick = { amountInput = halfVal },
+                                    label = { Text("Half") }
                                 )
                             }
                         }
@@ -577,12 +706,43 @@ fun BankingSectionContent(
             }
         )
     }
+    if (showTopUpDialog) {
+        val targetId = ownerWallet?.id ?: bankAccount?.accountId ?: selectedPerson?.id.orEmpty()
+        val targetName = ownerWallet?.name ?: bankAccount?.accountHolder ?: "My Wallet"
+        val targetNumber = ownerWallet?.accountNumber ?: bankAccount?.accountNumber.orEmpty()
+        TopUpDepositDialog(
+            walletName = targetName,
+            accountNumber = targetNumber,
+            onConfirm = { amount, reason ->
+                if (targetId.isNotBlank()) {
+                    onRequestTreasuryDisbursement(targetId, amount, reason)
+                }
+                showTopUpDialog = false
+            },
+            onDismiss = { showTopUpDialog = false }
+        )
+    }
+
+    activeReceiptTx?.let { tx ->
+        TransactionReceiptDialog(
+            tx = tx,
+            onShare = {
+                StatementShareHelper.shareText(
+                    context = context,
+                    subject = "VibeReel Receipt — ${tx.title}",
+                    body = StatementShareHelper.buildReceiptText(tx)
+                )
+            },
+            onDismiss = { activeReceiptTx = null }
+        )
+    }
 }
 
 @Composable
 fun SavingsSectionContent(
     vaults: List<SavingsVault>,
     bankBalance: Double,
+    hideBalance: Boolean = false,
     onCreateVault: (String, Double, Double, Double, String) -> Unit,
     onDepositToVault: (SavingsVault, Double) -> Unit,
     onWithdrawFromVault: (SavingsVault, Double) -> Unit,
@@ -598,6 +758,10 @@ fun SavingsSectionContent(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
+            SavingsOverviewCard(vaults = vaults, hideBalance = hideBalance)
+        }
+
+        item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -605,13 +769,13 @@ fun SavingsSectionContent(
             ) {
                 Column {
                     Text(
-                        text = "High-Yield Savings Vaults",
+                        text = "Savings Goals (${vaults.size})",
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Earn up to 7.5% APY on locked savings goals",
+                        text = "Earn up to 7.5% APY on locked targets",
                         style = MaterialTheme.typography.bodySmall,
                         color = MistGray
                     )
@@ -647,30 +811,58 @@ fun SavingsSectionContent(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    val isComplete = vault.targetAmount > 0.0 && vault.savedAmount >= vault.targetAmount
+                    val annualYield = vault.savedAmount * (vault.apyPercent / 100.0)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = vault.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (isComplete) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = SuccessMint.copy(alpha = 0.2f)
+                                    ) {
+                                        Text(
+                                            text = "DONE",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = SuccessMint,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
                             Text(
-                                text = vault.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "${vault.apyPercent}% APY • Target $${"%,.0f".format(vault.targetAmount)}",
+                                text = "${vault.apyPercent}% APY • +$${"%.2f".format(annualYield)}/yr • Goal $${"%,.0f".format(vault.targetAmount)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = accent
                             )
                         }
-                        Text(
-                            text = "$${"%,.2f".format(vault.savedAmount)}",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = if (hideBalance) "••••" else "$${"%,.2f".format(vault.savedAmount)}",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "${(progress * 100).toInt()}% reached",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MistGray
+                            )
+                        }
                     }
 
                     LinearProgressIndicator(
@@ -679,7 +871,7 @@ fun SavingsSectionContent(
                             .fillMaxWidth()
                             .height(8.dp)
                             .clip(CircleShape),
-                        color = accent,
+                        color = if (isComplete) SuccessMint else accent,
                         trackColor = ObsidianElevated
                     )
 
@@ -718,6 +910,15 @@ fun SavingsSectionContent(
         var targetInput by remember { mutableStateOf("1000") }
         var depositInput by remember { mutableStateOf("100") }
         var selectedApy by remember { mutableStateOf(6.5) }
+        var selectedHex by remember { mutableStateOf("#00F0FF") }
+        val templates = listOf(
+            Triple("Emergency Fund", "2000", "#10E5A1"),
+            Triple("Studio Gear", "1200", "#00F0FF"),
+            Triple("School Fees", "1500", "#FFB800"),
+            Triple("Travel", "1800", "#9D4EDD"),
+            Triple("Business", "3000", "#FF4D6D")
+        )
+        val colorChoices = listOf("#00F0FF", "#10E5A1", "#FFB800", "#9D4EDD", "#FF4D6D")
         AlertDialog(
             onDismissRequest = { showNewVaultDialog = false },
             containerColor = ObsidianSurface,
@@ -726,6 +927,20 @@ fun SavingsSectionContent(
             title = { Text("Create Savings Vault") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Quick Templates", style = MaterialTheme.typography.labelSmall, color = MistGray)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(templates) { (tplName, tplTarget, tplColor) ->
+                            FilterChip(
+                                selected = nameInput == tplName,
+                                onClick = {
+                                    nameInput = tplName
+                                    targetInput = tplTarget
+                                    selectedHex = tplColor
+                                },
+                                label = { Text(tplName) }
+                            )
+                        }
+                    }
                     OutlinedTextField(
                         value = nameInput,
                         onValueChange = { nameInput = it },
@@ -758,6 +973,27 @@ fun SavingsSectionContent(
                             )
                         }
                     }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Color", style = MaterialTheme.typography.labelSmall, color = MistGray)
+                        colorChoices.forEach { hex ->
+                            val dotColor = parseHexColor(hex)
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
+                                    .border(
+                                        width = if (selectedHex == hex) 2.dp else 0.dp,
+                                        color = Color.White,
+                                        shape = CircleShape
+                                    )
+                                    .clickable { selectedHex = hex }
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -765,7 +1001,7 @@ fun SavingsSectionContent(
                 val deposit = depositInput.toDoubleOrNull() ?: 0.0
                 Button(
                     onClick = {
-                        onCreateVault(nameInput, target, deposit, selectedApy, "#00F0FF")
+                        onCreateVault(nameInput, target, deposit, selectedApy, selectedHex)
                         showNewVaultDialog = false
                     },
                     enabled = nameInput.isNotBlank() && target > 0.0 && deposit <= bankBalance,
@@ -821,8 +1057,12 @@ fun LoansSectionContent(
     var showApplyDialog by remember { mutableStateOf(false) }
     var activeRepayLoan by remember { mutableStateOf<LoanRecord?>(null) }
 
-    val activeTotalDebt = loans.filter { it.status == "ACTIVE" }.sumOf { it.remainingAmount }
-    val creditLimitRemaining = (5000.0 - activeTotalDebt).coerceAtLeast(0.0)
+    val activeLoans = loans.filter { it.status == "ACTIVE" && it.remainingAmount > 0.0 }
+    val activeTotalDebt = activeLoans.sumOf { it.remainingAmount }
+    val activeMonthlyTotal = activeLoans.sumOf { it.monthlyPayment }
+    val totalLimit = 5000.0
+    val creditLimitRemaining = (totalLimit - activeTotalDebt).coerceAtLeast(0.0)
+    val utilization = (activeTotalDebt / totalLimit).toFloat().coerceIn(0f, 1f)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -831,11 +1071,11 @@ fun LoansSectionContent(
     ) {
         item {
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(20.dp),
                 color = ObsidianSurface,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, WarningAmber.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                    .border(1.dp, WarningAmber.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -868,11 +1108,33 @@ fun LoansSectionContent(
                             Text("Borrow", color = Color.Black, fontWeight = FontWeight.Bold)
                         }
                     }
-                    Text(
-                        text = "Instant disbursement to Checking Account • Flexible 3, 6, or 12 month terms",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MistGray
+
+                    LinearProgressIndicator(
+                        progress = { utilization },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(CircleShape),
+                        color = if (utilization > 0.75f) PulseCoral else WarningAmber,
+                        trackColor = ObsidianElevated
                     )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Used: $${"%,.0f".format(activeTotalDebt)} / $5,000",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MistGray
+                        )
+                        Text(
+                            text = if (activeMonthlyTotal > 0.0) "Monthly: $${"%,.2f".format(activeMonthlyTotal)}/mo" else "8.9% APR • 0 fees",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (activeMonthlyTotal > 0.0) WarningAmber else SuccessMint,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }
@@ -976,6 +1238,8 @@ fun LoansSectionContent(
         var amountInput by remember { mutableStateOf("500") }
         var selectedTerm by remember { mutableIntStateOf(6) }
         val maxBorrow = creditLimitRemaining.coerceAtMost(5000.0)
+        val parsed = amountInput.toDoubleOrNull() ?: 0.0
+        val previewEmi = calculateLoanEmi(parsed, aprPercent = 8.9, termMonths = selectedTerm)
         AlertDialog(
             onDismissRequest = { showApplyDialog = false },
             containerColor = ObsidianSurface,
@@ -991,6 +1255,15 @@ fun LoansSectionContent(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(listOf(100, 250, 500, 1000).filter { it <= maxBorrow }) { preset ->
+                            FilterChip(
+                                selected = amountInput == preset.toString(),
+                                onClick = { amountInput = preset.toString() },
+                                label = { Text("$$preset") }
+                            )
+                        }
+                    }
                     OutlinedTextField(
                         value = amountInput,
                         onValueChange = { amountInput = it },
@@ -1009,10 +1282,32 @@ fun LoansSectionContent(
                             )
                         }
                     }
+                    if (parsed >= 50.0) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = ObsidianElevated,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column {
+                                    Text("Est. Monthly", style = MaterialTheme.typography.labelSmall, color = MistGray)
+                                    Text("$${"%,.2f".format(previewEmi.monthlyPayment)}/mo", style = MaterialTheme.typography.labelLarge, color = WarningAmber, fontWeight = FontWeight.Bold)
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text("Total Repay (8.9% APR)", style = MaterialTheme.typography.labelSmall, color = MistGray)
+                                    Text("$${"%,.2f".format(previewEmi.totalRepayment)}", style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
-                val parsed = amountInput.toDoubleOrNull() ?: 0.0
                 Button(
                     onClick = {
                         onApplyForLoan(purposeInput, parsed, selectedTerm)
@@ -1033,11 +1328,17 @@ fun LoansSectionContent(
     }
 
     activeRepayLoan?.let { loan ->
+        val presets = listOf(
+            "25%" to (loan.remainingAmount * 0.25),
+            "50%" to (loan.remainingAmount * 0.50),
+            "Full" to loan.remainingAmount
+        )
         AmountPromptDialog(
             title = "Repay ${loan.purpose}",
             subtitle = "Remaining: $${"%,.2f".format(loan.remainingAmount)} • Bank: $${"%,.2f".format(bankBalance)}",
             confirmLabel = "Repay Loan",
             confirmColor = PulseCoral,
+            presetAmounts = presets,
             onDismiss = { activeRepayLoan = null },
             onConfirm = { amount ->
                 onRepayLoan(loan, amount)
@@ -1090,7 +1391,10 @@ private fun QuickActionTile(
 }
 
 @Composable
-private fun TransactionRowCard(tx: BankTransaction) {
+private fun TransactionRowCard(
+    tx: BankTransaction,
+    onClick: () -> Unit
+) {
     val (icon, tint) = when (tx.category) {
         TransactionCategory.DISBURSEMENT -> Icons.Rounded.AccountBalance to WarningAmber
         TransactionCategory.DEPOSIT -> Icons.Rounded.ArrowDownward to SuccessMint
@@ -1107,6 +1411,9 @@ private fun TransactionRowCard(tx: BankTransaction) {
         modifier = Modifier
             .fillMaxWidth()
             .border(1.dp, ObsidianOutline, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag("tx_row_${tx.id}")
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -1131,7 +1438,7 @@ private fun TransactionRowCard(tx: BankTransaction) {
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = tx.subtitle,
+                    text = tx.subtitle.ifBlank { formatTxTimestamp(tx.createdAt) },
                     style = MaterialTheme.typography.bodySmall,
                     color = MistGray,
                     maxLines = 1,
@@ -1139,12 +1446,19 @@ private fun TransactionRowCard(tx: BankTransaction) {
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "${if (tx.isCredit) "+" else "-"}$${"%,.2f".format(tx.amount)}",
-                style = MaterialTheme.typography.titleSmall,
-                color = if (tx.isCredit) SuccessMint else Color.White,
-                fontWeight = FontWeight.Bold
-            )
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = "${if (tx.isCredit) "+" else "-"}$${"%,.2f".format(tx.amount)}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (tx.isCredit) SuccessMint else Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Receipt",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NeonCyan
+                )
+            }
         }
     }
 }
@@ -1176,6 +1490,13 @@ fun AmountPromptDialog(
     subtitle: String,
     confirmLabel: String,
     confirmColor: Color,
+    presetAmounts: List<Pair<String, Double>> = listOf(
+        "$10" to 10.0,
+        "$25" to 25.0,
+        "$50" to 50.0,
+        "$100" to 100.0,
+        "$250" to 250.0
+    ),
     onDismiss: () -> Unit,
     onConfirm: (Double) -> Unit
 ) {
@@ -1189,6 +1510,16 @@ fun AmountPromptDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(subtitle, style = MaterialTheme.typography.labelMedium, color = NeonCyan)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(presetAmounts) { (label, value) ->
+                        val formatted = if (value % 1.0 == 0.0) value.toInt().toString() else "%.2f".format(value)
+                        FilterChip(
+                            selected = amountInput == formatted,
+                            onClick = { amountInput = formatted },
+                            label = { Text(label) }
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = amountInput,
                     onValueChange = { amountInput = it },

@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -29,6 +34,7 @@ import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Architecture
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.RequestQuote
@@ -52,9 +58,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AdCampaign
@@ -112,14 +120,28 @@ fun ServicesScreen(
     onOpenCreateReel: () -> Unit,
     onOpenStudio: (StudioToolId) -> Unit
 ) {
+    val context = LocalContext.current
     var hideBalance by remember { mutableStateOf(false) }
+
+    val checkingBalance = bankAccount?.balance ?: 0.0
+    val totalSaved = savingsVaults.sumOf { it.savedAmount }
+    val activeDebt = loans.filter { it.status == "ACTIVE" }.sumOf { it.remainingAmount }
+    val netWorth = checkingBalance + totalSaved - activeDebt
+    val accountIdLabel = bankAccount?.accountNumber?.takeIf { it.isNotBlank() } ?: "Assigning..."
+    val copyAccountId: () -> Unit = {
+        val rawId = bankAccount?.accountNumber?.trim().orEmpty()
+        if (rawId.isNotBlank()) {
+            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cb?.setPrimaryClip(ClipData.newPlainText("Account ID", rawId))
+            Toast.makeText(context, "Copied Account ID: $rawId", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     val balanceText = if (hideBalance) {
         "••••••"
     } else {
-        "$${"%,.2f".format(bankAccount?.balance ?: 0.0)}"
+        "$${"%,.2f".format(netWorth)}"
     }
-    val totalSaved = savingsVaults.sumOf { it.savedAmount }
 
     Column(
         modifier = Modifier
@@ -195,15 +217,15 @@ fun ServicesScreen(
             }
         }
 
-        // Balance Overview Banner
+        // Net Worth & Account Hero Banner
         Surface(
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(24.dp),
             color = Color.Transparent,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .border(1.dp, ObsidianOutline, RoundedCornerShape(22.dp))
-                .clip(RoundedCornerShape(22.dp))
+                .border(1.dp, NeonCyan.copy(alpha = 0.35f), RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(24.dp))
         ) {
             Box(
                 modifier = Modifier
@@ -212,37 +234,79 @@ fun ServicesScreen(
                         Brush.linearGradient(
                             listOf(
                                 ObsidianElevated,
-                                ObsidianSurface,
-                                PulseCoral.copy(alpha = 0.24f)
+                                Color(0xFF152036),
+                                ElectricViolet.copy(alpha = 0.25f)
                             )
                         )
                     )
                     .padding(18.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = bankAccount?.tierLabel ?: "Checking • Zero Fee",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = NeonCyan
-                        )
-                        IconButton(
-                            onClick = { hideBalance = !hideBalance },
-                            modifier = Modifier
-                                .size(36.dp)
-                                .minimumInteractiveComponentSize()
-                                .testTag("toggle_balance_visibility")
-                        ) {
-                            Icon(
-                                imageVector = if (hideBalance) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                                contentDescription = "Toggle balance visibility",
-                                tint = MistGray,
-                                modifier = Modifier.size(18.dp)
+                        Column {
+                            Text(
+                                text = "TOTAL NET WORTH",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NeonCyan,
+                                fontWeight = FontWeight.Bold
                             )
+                            Text(
+                                text = bankAccount?.tierLabel ?: "Checking • Zero Fee",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MistGray
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = ObsidianBlack.copy(alpha = 0.45f),
+                                modifier = Modifier
+                                    .border(1.dp, ObsidianOutline, RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { copyAccountId() }
+                                    .testTag("copy_hero_account_id")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "ID $accountIdLabel",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Icon(
+                                        Icons.Rounded.ContentCopy,
+                                        contentDescription = "Copy Account ID",
+                                        tint = NeonCyan,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { hideBalance = !hideBalance },
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("toggle_balance_visibility")
+                            ) {
+                                Icon(
+                                    imageVector = if (hideBalance) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                    contentDescription = "Toggle balance visibility",
+                                    tint = MistGray,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
 
@@ -255,19 +319,25 @@ fun ServicesScreen(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = "Account ID ${bankAccount?.accountNumber?.takeIf { it.isNotBlank() } ?: "Assigning..."}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MistGray
+                        NetWorthPill(
+                            label = "Checking",
+                            value = if (hideBalance) "••••" else "$${"%,.0f".format(checkingBalance)}",
+                            accent = NeonCyan,
+                            modifier = Modifier.weight(1f)
                         )
-                        Text(
-                            text = "Vaults: ${if (hideBalance) "••••" else "$${"%,.0f".format(totalSaved)}"}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = SuccessMint,
-                            fontWeight = FontWeight.SemiBold
+                        NetWorthPill(
+                            label = "Vaults",
+                            value = if (hideBalance) "••••" else "$${"%,.0f".format(totalSaved)}",
+                            accent = SuccessMint,
+                            modifier = Modifier.weight(1f)
+                        )
+                        NetWorthPill(
+                            label = "Credit",
+                            value = if (hideBalance) "••••" else "$${"%,.0f".format(activeDebt)}",
+                            accent = WarningAmber,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -371,7 +441,8 @@ fun ServicesScreen(
 
                 ServiceSection.SAVINGS -> SavingsSectionContent(
                     vaults = savingsVaults,
-                    bankBalance = bankAccount?.balance ?: 0.0,
+                    bankBalance = checkingBalance,
+                    hideBalance = hideBalance,
                     onCreateVault = onCreateSavingsVault,
                     onDepositToVault = onDepositToVault,
                     onWithdrawFromVault = onWithdrawFromVault,
@@ -380,7 +451,7 @@ fun ServicesScreen(
 
                 ServiceSection.LOANS -> LoansSectionContent(
                     loans = loans,
-                    bankBalance = bankAccount?.balance ?: 0.0,
+                    bankBalance = checkingBalance,
                     onApplyForLoan = onApplyForLoan,
                     onRepayLoan = onRepayLoan
                 )
@@ -388,7 +459,7 @@ fun ServicesScreen(
                 ServiceSection.ADS -> AdsSectionContent(
                     campaigns = adCampaigns,
                     availableReels = availableReels,
-                    bankBalance = bankAccount?.balance ?: 0.0,
+                    bankBalance = checkingBalance,
                     onLaunchCampaign = onLaunchAdCampaign,
                     onToggleStatus = onToggleAdStatus,
                     onOpenReel = onOpenReel,
@@ -397,16 +468,46 @@ fun ServicesScreen(
 
                 ServiceSection.MORE -> MoreServicesSectionContent(
                     bankAccount = bankAccount,
+                    savingsVaults = savingsVaults,
+                    loans = loans,
+                    transactions = transactions,
                     onPayServiceBill = onPayServiceBill,
                     onClaimCreatorEarnings = onClaimCreatorEarnings,
                     onToggleCardFrozen = onToggleCardFrozen,
                     onUpdateCardSpendLimit = onUpdateCardSpendLimit,
+                    onCopyAccountId = copyAccountId,
                     onOpenActivity = onOpenActivity,
                     onOpenAds = { onSelectSection(ServiceSection.ADS) },
                     onOpenStudio = onOpenStudio
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun NetWorthPill(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(ObsidianBlack.copy(alpha = 0.42f))
+            .border(1.dp, accent.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 10.dp, vertical = 7.dp)
+    ) {
+        Text(text = label, style = MaterialTheme.typography.labelSmall, color = MistGray, maxLines = 1)
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelLarge,
+            color = accent,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

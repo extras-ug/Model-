@@ -27,8 +27,10 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Movie
@@ -37,7 +39,9 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PhotoFilter
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -63,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -70,8 +75,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AdCampaign
 import com.example.data.model.BankAccount
+import com.example.data.model.BankTransaction
+import com.example.data.model.LoanRecord
 import com.example.data.model.Reel
+import com.example.data.model.SavingsVault
 import com.example.studio.StudioToolId
+import com.example.ui.components.FinancialCalculatorsCard
+import com.example.ui.components.StatementShareHelper
+import com.example.ui.components.VirtualBankCardView
 import com.example.ui.components.formatCompactCount
 import com.example.ui.theme.ElectricViolet
 import com.example.ui.theme.ErrorRed
@@ -411,107 +422,157 @@ fun AdsSectionContent(
 @Composable
 fun MoreServicesSectionContent(
     bankAccount: BankAccount?,
+    savingsVaults: List<SavingsVault> = emptyList(),
+    loans: List<LoanRecord> = emptyList(),
+    transactions: List<BankTransaction> = emptyList(),
     onPayServiceBill: (String, String, Double) -> Unit,
     onClaimCreatorEarnings: () -> Unit,
     onToggleCardFrozen: () -> Unit,
     onUpdateCardSpendLimit: (Double) -> Unit,
+    onCopyAccountId: () -> Unit = {},
     onOpenActivity: () -> Unit,
     onOpenAds: () -> Unit,
     onOpenStudio: (StudioToolId) -> Unit
 ) {
+    val context = LocalContext.current
     var activeBillCategory by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showLimitDialog by remember { mutableStateOf(false) }
 
-    val cardFrozen = bankAccount?.cardFrozen == true
+    val thirtyDaysAgo = remember { System.currentTimeMillis() - 30L * 24L * 60L * 60L * 1000L }
+    val spentThisMonth = remember(transactions) {
+        transactions
+            .filter { !it.isCredit && (it.createdAt == 0L || it.createdAt >= thirtyDaysAgo) }
+            .sumOf { it.amount }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Virtual Debit Card
+        // Upgraded Virtual Debit Card
         item {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = Color.Transparent,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(
-                        1.dp,
-                        if (cardFrozen) ErrorRed.copy(alpha = 0.6f) else ElectricViolet.copy(alpha = 0.6f),
-                        RoundedCornerShape(20.dp)
-                    )
-                    .clip(RoundedCornerShape(20.dp))
-            ) {
-                Column(
-                    modifier = Modifier
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    ObsidianElevated,
-                                    ElectricViolet.copy(alpha = 0.25f)
-                                )
-                            )
-                        )
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+            VirtualBankCardView(
+                bankAccount = bankAccount,
+                totalSpentThisMonth = spentThisMonth,
+                onToggleFrozen = onToggleCardFrozen,
+                onEditLimit = { showLimitDialog = true },
+                onCopyAccountId = onCopyAccountId
+            )
+        }
+
+        // Bills & Payments Grid
+        item {
+            Text(
+                text = "Bills & Payments",
+                style = MaterialTheme.typography.titleMedium,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+
+        item {
+            val billTiles = listOf(
+                BillTileSpec("Electricity", "Studio Power Utility", "Meter Number", Icons.Rounded.Bolt, WarningAmber, "service_power_button"),
+                BillTileSpec("Water", "City Water Utility", "Account / Meter ID", Icons.Rounded.WaterDrop, NeonCyan, "service_water_button"),
+                BillTileSpec("Internet", "Studio Fiber Internet", "Account / Router ID", Icons.Rounded.Wifi, ElectricViolet, "service_internet_button"),
+                BillTileSpec("Airtime", "Airtime & Data Top-Up", "Phone Number", Icons.Rounded.PhoneAndroid, SuccessMint, "service_airtime_button"),
+                BillTileSpec("TV & Stream", "TV & Streaming Bundle", "SmartCard / Email", Icons.Rounded.Tv, PulseCoral, "service_tv_button"),
+                BillTileSpec("Rent", "Property & Studio Rent", "Landlord / Unit ID", Icons.Rounded.Home, NeonCyan, "service_rent_button")
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                billTiles.chunked(2).forEach { pair ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Rounded.CreditCard, contentDescription = null, tint = NeonCyan)
-                            Text(
-                                text = "VibeReel Virtual Card •••• ${bankAccount?.virtualCardLast4 ?: "8419"}",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
+                        pair.forEach { spec ->
+                            BillGridTile(
+                                spec = spec,
+                                onClick = { activeBillCategory = spec.serviceTitle to spec.refLabel },
+                                modifier = Modifier.weight(1f)
                             )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (cardFrozen) ErrorRed.copy(alpha = 0.22f) else SuccessMint.copy(alpha = 0.22f)
-                        ) {
-                            Text(
-                                text = if (cardFrozen) "FROZEN" else "ACTIVE",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (cardFrozen) ErrorRed else SuccessMint,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "Monthly spend limit: $${"%,.0f".format(bankAccount?.monthlySpendLimit ?: 5000.0)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MistGray
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = onToggleCardFrozen,
-                            modifier = Modifier.weight(1f).testTag("toggle_card_freeze_button")
-                        ) {
-                            Icon(
-                                imageVector = if (cardFrozen) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
-                                contentDescription = null,
-                                tint = if (cardFrozen) SuccessMint else WarningAmber,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (cardFrozen) "Unfreeze" else "Freeze Card", color = Color.White)
-                        }
-                        OutlinedButton(
-                            onClick = { showLimitDialog = true },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Set Limit", color = NeonCyan)
                         }
                     }
                 }
             }
+        }
+
+        // Live Financial Calculators (FX, Loan EMI, Savings Growth)
+        item {
+            FinancialCalculatorsCard()
+        }
+
+        // Creator Payouts, Statement Export, Ads & Activity
+        item {
+            Text(
+                text = "Financial Services",
+                style = MaterialTheme.typography.titleMedium,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+
+        item {
+            ServiceActionRowCard(
+                title = "Export Account Statement",
+                subtitle = "Share net worth, vaults, credit & recent ledger summary",
+                icon = Icons.Rounded.Description,
+                accent = NeonCyan,
+                buttonLabel = "Export",
+                onClick = {
+                    val statement = StatementShareHelper.buildStatementText(
+                        bankAccount = bankAccount,
+                        vaults = savingsVaults,
+                        loans = loans,
+                        transactions = transactions
+                    )
+                    StatementShareHelper.shareText(
+                        context = context,
+                        subject = "VibeReel Account Statement",
+                        body = statement
+                    )
+                },
+                testTag = "service_export_statement_button"
+            )
+        }
+
+        item {
+            ServiceActionRowCard(
+                title = "Creator Rewards & Payouts",
+                subtitle = "Claim instant earnings from your reel engagement",
+                icon = Icons.Rounded.AutoAwesome,
+                accent = SuccessMint,
+                buttonLabel = "Claim",
+                onClick = onClaimCreatorEarnings,
+                testTag = "service_claim_rewards_button"
+            )
+        }
+
+        item {
+            ServiceActionRowCard(
+                title = "Promote Reels with VibeReel Ads",
+                subtitle = "Launch targeted ad campaigns for the 10-reel feed break",
+                icon = Icons.Rounded.Campaign,
+                accent = PulseCoral,
+                buttonLabel = "Open Ads",
+                onClick = onOpenAds,
+                testTag = "service_open_ads_button"
+            )
+        }
+
+        item {
+            ServiceActionRowCard(
+                title = "Likes, Saves & Follows Activity",
+                subtitle = "Review your recent social interactions",
+                icon = Icons.Rounded.History,
+                accent = MistGray,
+                buttonLabel = "View",
+                onClick = onOpenActivity,
+                testTag = "service_open_activity_button"
+            )
         }
 
         item {
@@ -595,88 +656,6 @@ fun MoreServicesSectionContent(
                 testTag = "service_open_architecture"
             )
         }
-
-        item {
-            Text(
-                text = "More Creator & Payment Services",
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-        }
-
-        item {
-            ServiceActionRowCard(
-                title = "Creator Rewards & Payouts",
-                subtitle = "Claim instant earnings from your reel engagement",
-                icon = Icons.Rounded.AutoAwesome,
-                accent = SuccessMint,
-                buttonLabel = "Claim",
-                onClick = onClaimCreatorEarnings,
-                testTag = "service_claim_rewards_button"
-            )
-        }
-
-        item {
-            ServiceActionRowCard(
-                title = "Airtime & Mobile Data",
-                subtitle = "Instant top-up for mobile calls and 5G bundles",
-                icon = Icons.Rounded.PhoneAndroid,
-                accent = NeonCyan,
-                buttonLabel = "Top Up",
-                onClick = { activeBillCategory = "Airtime & Data Top-Up" to "Phone Number" },
-                testTag = "service_airtime_button"
-            )
-        }
-
-        item {
-            ServiceActionRowCard(
-                title = "Fiber Internet & Studio Wi-Fi",
-                subtitle = "Pay home or studio broadband bills seamlessly",
-                icon = Icons.Rounded.Wifi,
-                accent = ElectricViolet,
-                buttonLabel = "Pay Bill",
-                onClick = { activeBillCategory = "Studio Fiber Internet" to "Account / Router ID" },
-                testTag = "service_internet_button"
-            )
-        }
-
-        item {
-            ServiceActionRowCard(
-                title = "Electricity & Utility Bills",
-                subtitle = "Settle power & studio utility meters in one tap",
-                icon = Icons.Rounded.Bolt,
-                accent = WarningAmber,
-                buttonLabel = "Pay",
-                onClick = { activeBillCategory = "Studio Power Utility" to "Meter Number" },
-                testTag = "service_power_button"
-            )
-        }
-
-        item {
-            ServiceActionRowCard(
-                title = "Promote Reels with VibeReel Ads",
-                subtitle = "Launch targeted ad campaigns for the 10-reel feed break",
-                icon = Icons.Rounded.Campaign,
-                accent = PulseCoral,
-                buttonLabel = "Open Ads",
-                onClick = onOpenAds,
-                testTag = "service_open_ads_button"
-            )
-        }
-
-        item {
-            ServiceActionRowCard(
-                title = "Likes, Saves & Follows Activity",
-                subtitle = "Review your recent social interactions",
-                icon = Icons.Rounded.History,
-                accent = MistGray,
-                buttonLabel = "View",
-                onClick = onOpenActivity,
-                testTag = "service_open_activity_button"
-            )
-        }
     }
 
     activeBillCategory?.let { (serviceTitle, refLabel) ->
@@ -691,10 +670,19 @@ fun MoreServicesSectionContent(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Bank Balance: $${"%,.2f".format(bankAccount?.balance ?: 0.0)}",
+                        text = "Checking Balance: $${"%,.2f".format(bankAccount?.balance ?: 0.0)}",
                         style = MaterialTheme.typography.labelMedium,
                         color = NeonCyan
                     )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(listOf(10, 25, 50, 100, 250)) { preset ->
+                            FilterChip(
+                                selected = amountInput == preset.toString(),
+                                onClick = { amountInput = preset.toString() },
+                                label = { Text("$$preset") }
+                            )
+                        }
+                    }
                     OutlinedTextField(
                         value = referenceInput,
                         onValueChange = { referenceInput = it },
@@ -722,7 +710,7 @@ fun MoreServicesSectionContent(
                     enabled = referenceInput.isNotBlank() && parsed > 0.0,
                     colors = ButtonDefaults.buttonColors(containerColor = PulseCoral)
                 ) {
-                    Text("Pay Now")
+                    Text("Pay $${if (parsed > 0) "%,.0f".format(parsed) else "0"}")
                 }
             },
             dismissButton = {
@@ -842,6 +830,64 @@ private fun ServiceActionRowCard(
                     color = accent,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+        }
+    }
+}
+
+private data class BillTileSpec(
+    val shortTitle: String,
+    val serviceTitle: String,
+    val refLabel: String,
+    val icon: ImageVector,
+    val accent: Color,
+    val testTag: String
+)
+
+@Composable
+private fun BillGridTile(
+    spec: BillTileSpec,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = ObsidianSurface,
+        modifier = modifier
+            .border(1.dp, ObsidianOutline, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .minimumInteractiveComponentSize()
+            .testTag(spec.testTag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(spec.accent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(spec.icon, contentDescription = spec.shortTitle, tint = spec.accent, modifier = Modifier.size(20.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = spec.shortTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Pay now",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MistGray
                 )
             }
         }

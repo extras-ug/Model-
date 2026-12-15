@@ -123,10 +123,12 @@ import com.example.ui.components.InvitableLiveUser
 import com.example.ui.components.LiveCameraStagePreview
 import com.example.ui.components.LiveGuestsBottomSheet
 import com.example.ui.components.LiveHostInviteBanner
+import android.net.Uri
 import com.example.ui.components.LiveMiniShopCard
 import com.example.ui.components.LiveShopBottomSheet
 import com.example.ui.components.LiveStageGuestsOverlay
 import com.example.ui.components.ReelVideoPlayer
+import com.example.ui.components.ShopItemShowcaseDialog
 import com.example.ui.components.formatCompactCount
 import com.example.ui.components.parseHexColor
 import com.example.ui.theme.ElectricViolet
@@ -196,19 +198,36 @@ fun LiveHubAndRoomScreen(
         priceUsd: Double,
         stock: Int,
         pinImmediately: Boolean,
+        mediaType: String,
+        imageUri: Uri?,
+        videoUri: Uri?,
+        videoUrl: String,
         onDone: () -> Unit
-    ) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
     onPinShopItem: (stream: LiveStream, item: LiveShopItem, pin: Boolean) -> Unit = { _, _, _ -> },
     onRestockShopItem: (stream: LiveStream, item: LiveShopItem, newStock: Int) -> Unit = { _, _, _ -> },
     onDeleteShopItem: (stream: LiveStream, item: LiveShopItem) -> Unit = { _, _ -> },
     onBuyShopItem: (stream: LiveStream, item: LiveShopItem, qty: Int) -> Unit = { _, _, _ -> }
 ) {
-    var showGoLiveSetup by remember(startInGoLiveSetup) { mutableStateOf(startInGoLiveSetup) }
+    var autoStartAttempted by remember(currentUserId, startInGoLiveSetup) { mutableStateOf(false) }
+
+    val startInstantLive: () -> Unit = {
+        val sampleStageUrl = VibeReelCatalog.libraryVideoClips.random().videoUrl
+        val defaultTitle = "LIVE • ${myDisplayName.ifBlank { "Creator" }}"
+        onStartLive(defaultTitle, "Chatting", "#FF2D55", sampleStageUrl)
+    }
+
+    val shouldAutoBroadcast = hostStream == null && (startInGoLiveSetup || streams.isEmpty())
+    LaunchedEffect(shouldAutoBroadcast, isStartingLive) {
+        if (shouldAutoBroadcast && !autoStartAttempted && !isStartingLive) {
+            autoStartAttempted = true
+            startInstantLive()
+        }
+    }
 
     BackHandler {
         when {
             hostStream != null -> onEndHostLive()
-            showGoLiveSetup -> showGoLiveSetup = false
             else -> {
                 onLeaveStream()
                 onClose()
@@ -245,8 +264,8 @@ fun LiveHubAndRoomScreen(
                 onRespondToInvite = { accept -> onRespondToInvite(liveSynced, accept) },
                 onRemoveOrLeaveGuest = { g -> onRemoveOrLeaveGuest(liveSynced, g) },
                 onToggleGuestMedia = { g, muted, cam -> onToggleGuestMedia(liveSynced, g, muted, cam) },
-                onAddShopItem = { title, desc, cat, emoji, price, stock, pin, done ->
-                    onAddShopItem(liveSynced, title, desc, cat, emoji, price, stock, pin, done)
+                onAddShopItem = { title, desc, cat, emoji, price, stock, pin, mediaType, imgUri, vidUri, vidUrl, done ->
+                    onAddShopItem(liveSynced, title, desc, cat, emoji, price, stock, pin, mediaType, imgUri, vidUri, vidUrl, done)
                 },
                 onPinShopItem = { item, pin -> onPinShopItem(liveSynced, item, pin) },
                 onRestockShopItem = { item, newStock -> onRestockShopItem(liveSynced, item, newStock) },
@@ -255,25 +274,14 @@ fun LiveHubAndRoomScreen(
             )
         }
 
-        showGoLiveSetup -> {
-            GoLiveSetupScreen(
-                hostName = myDisplayName,
-                isStarting = isStartingLive,
-                onBack = {
-                    showGoLiveSetup = false
-                    if (startInGoLiveSetup && streams.isEmpty()) onClose()
+        shouldAutoBroadcast -> {
+            StartingLiveSplash(
+                isStarting = isStartingLive || !autoStartAttempted,
+                onRetry = {
+                    autoStartAttempted = true
+                    startInstantLive()
                 },
-                onGoLive = { title, category, accentHex, stageUrl ->
-                    showGoLiveSetup = false
-                    onStartLive(title, category, accentHex, stageUrl)
-                }
-            )
-        }
-
-        streams.isEmpty() -> {
-            EmptyLiveHubScreen(
-                onClose = onClose,
-                onGoLive = { showGoLiveSetup = true }
+                onClose = onClose
             )
         }
 
@@ -325,15 +333,15 @@ fun LiveHubAndRoomScreen(
                         if (stream.hostUid == currentUserId) onOpenMessages()
                         else onMessageHost(stream)
                     },
-                    onOpenGoLive = { showGoLiveSetup = true },
+                    onOpenGoLive = startInstantLive,
                     onRequestJoinLive = { onRequestJoinLive(stream) },
                     onApproveOrDeclineGuest = { g, approve -> onApproveOrDeclineGuest(stream, g, approve) },
                     onInviteOrAddGuest = { u, direct -> onInviteOrAddGuest(stream, u, direct) },
                     onRespondToInvite = { accept -> onRespondToInvite(stream, accept) },
                     onRemoveOrLeaveGuest = { g -> onRemoveOrLeaveGuest(stream, g) },
                     onToggleGuestMedia = { g, muted, cam -> onToggleGuestMedia(stream, g, muted, cam) },
-                    onAddShopItem = { title, desc, cat, emoji, price, stock, pin, done ->
-                        onAddShopItem(stream, title, desc, cat, emoji, price, stock, pin, done)
+                    onAddShopItem = { title, desc, cat, emoji, price, stock, pin, mediaType, imgUri, vidUri, vidUrl, done ->
+                        onAddShopItem(stream, title, desc, cat, emoji, price, stock, pin, mediaType, imgUri, vidUri, vidUrl, done)
                     },
                     onPinShopItem = { item, pin -> onPinShopItem(stream, item, pin) },
                     onRestockShopItem = { item, newStock -> onRestockShopItem(stream, item, newStock) },
@@ -346,15 +354,16 @@ fun LiveHubAndRoomScreen(
 }
 
 @Composable
-private fun EmptyLiveHubScreen(
-    onClose: () -> Unit,
-    onGoLive: () -> Unit
+private fun StartingLiveSplash(
+    isStarting: Boolean,
+    onRetry: () -> Unit,
+    onClose: () -> Unit
 ) {
-    val pulse by rememberInfiniteTransition(label = "live_empty_pulse").animateFloat(
+    val pulse by rememberInfiniteTransition(label = "live_start_pulse").animateFloat(
         initialValue = 0.94f,
         targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "live_empty_scale"
+        animationSpec = infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "live_start_scale"
     )
 
     Box(
@@ -367,6 +376,7 @@ private fun EmptyLiveHubScreen(
             )
             .statusBarsPadding()
             .navigationBarsPadding()
+            .testTag("starting_live_splash")
     ) {
         IconButton(
             onClick = onClose,
@@ -390,7 +400,7 @@ private fun EmptyLiveHubScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .size(92.dp)
+                    .size(88.dp)
                     .scale(pulse)
                     .clip(CircleShape)
                     .background(PulseCoral.copy(alpha = 0.22f))
@@ -398,232 +408,27 @@ private fun EmptyLiveHubScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.LiveTv,
+                    imageVector = Icons.Rounded.RadioButtonChecked,
                     contentDescription = null,
                     tint = PulseCoral,
-                    modifier = Modifier.size(42.dp)
+                    modifier = Modifier.size(40.dp)
                 )
             }
             Text(
-                text = "Go LIVE on VibeReel",
-                style = MaterialTheme.typography.headlineSmall,
+                text = if (isStarting) "Going LIVE…" else "Couldn't start LIVE",
+                style = MaterialTheme.typography.titleLarge,
                 color = Color.White,
                 fontWeight = FontWeight.Bold
             )
-            Text(
-                text = "No one is streaming right now. Start a live broadcast with real-time chat, hearts, and virtual gifts.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MistGray,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Button(
-                onClick = onGoLive,
-                colors = ButtonDefaults.buttonColors(containerColor = PulseCoral),
-                shape = RoundedCornerShape(999.dp),
-                contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
-                modifier = Modifier.testTag("live_empty_go_live_button")
-            ) {
-                Icon(Icons.Rounded.RadioButtonChecked, contentDescription = null, tint = Color.White)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Go LIVE Now", color = Color.White, fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-}
-
-@Composable
-private fun GoLiveSetupScreen(
-    hostName: String,
-    isStarting: Boolean,
-    onBack: () -> Unit,
-    onGoLive: (title: String, category: String, accentHex: String, stageVideoUrl: String) -> Unit
-) {
-    val context = LocalContext.current
-    var title by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf(LiveAndStoriesCatalog.liveCategories.first()) }
-    var useFrontCamera by remember { mutableStateOf(true) }
-    var hasCameraPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        )
-    }
-
-    val permLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { perms ->
-        hasCameraPermission = perms[Manifest.permission.CAMERA] == true
-    }
-
-    LaunchedEffect(Unit) {
-        if (!hasCameraPermission) {
-            permLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(ObsidianBlack)
-    ) {
-        if (hasCameraPermission) {
-            LiveCameraStagePreview(
-                useFrontCamera = useFrontCamera,
-                accentColor = PulseCoral,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Brush.verticalGradient(listOf(Color(0xFF3A0B1B), ObsidianBlack, Color(0xFF0A1D2B))))
-            )
-        }
-
-        // Scrim for legibility
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.Black.copy(alpha = 0.55f),
-                            Color.Transparent,
-                            Color.Black.copy(alpha = 0.85f)
-                        )
-                    )
-                )
-        )
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-                .align(Alignment.TopCenter),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.45f))
-            ) {
-                Icon(Icons.Rounded.Close, contentDescription = "Cancel", tint = Color.White)
-            }
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = PulseCoral
-            ) {
-                Text(
-                    text = "LIVE",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                )
-            }
-            IconButton(
-                onClick = { useFrontCamera = !useFrontCamera },
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.45f))
-            ) {
-                Icon(Icons.Rounded.Cameraswitch, contentDescription = "Flip camera", tint = Color.White)
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = ObsidianSurface.copy(alpha = 0.88f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, ObsidianOutline, RoundedCornerShape(20.dp))
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+            if (!isStarting) {
+                Button(
+                    onClick = onRetry,
+                    colors = ButtonDefaults.buttonColors(containerColor = PulseCoral),
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.testTag("live_retry_start_button")
                 ) {
-                    Text(
-                        text = "Add a title to go LIVE",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
-                    )
-                    OutlinedTextField(
-                        value = title,
-                        onValueChange = { if (it.length <= 100) title = it },
-                        placeholder = { Text("Live with ${hostName.ifBlank { "me" }}…", color = MistGray) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = PulseCoral,
-                            unfocusedBorderColor = ObsidianOutline,
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedContainerColor = ObsidianElevated,
-                            unfocusedContainerColor = ObsidianElevated
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("go_live_title_input")
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(LiveAndStoriesCatalog.liveCategories) { cat ->
-                            FilterChip(
-                                selected = selectedCategory == cat,
-                                onClick = { selectedCategory = cat },
-                                label = { Text(cat, maxLines = 1) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = PulseCoral.copy(alpha = 0.28f),
-                                    selectedLabelColor = Color.White,
-                                    containerColor = ObsidianElevated,
-                                    labelColor = MistGray
-                                )
-                            )
-                        }
-                    }
+                    Text("Retry", color = Color.White, fontWeight = FontWeight.Bold)
                 }
-            }
-
-            Button(
-                onClick = {
-                    val sampleStageUrl = VibeReelCatalog.libraryVideoClips.random().videoUrl
-                    onGoLive(
-                        title.trim().ifBlank { "LIVE • $selectedCategory" },
-                        selectedCategory,
-                        "#FF2D55",
-                        sampleStageUrl
-                    )
-                },
-                enabled = !isStarting,
-                colors = ButtonDefaults.buttonColors(containerColor = PulseCoral),
-                shape = RoundedCornerShape(999.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .testTag("confirm_go_live_button")
-            ) {
-                Icon(Icons.Rounded.RadioButtonChecked, contentDescription = null, tint = Color.White)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (isStarting) "Starting LIVE…" else "Go LIVE",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
-                )
             }
         }
     }
@@ -665,8 +470,12 @@ private fun LiveStageRoom(
         priceUsd: Double,
         stock: Int,
         pinImmediately: Boolean,
+        mediaType: String,
+        imageUri: Uri?,
+        videoUri: Uri?,
+        videoUrl: String,
         onDone: () -> Unit
-    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _ -> },
     onPinShopItem: (LiveShopItem, Boolean) -> Unit = { _, _ -> },
     onRestockShopItem: (LiveShopItem, Int) -> Unit = { _, _ -> },
     onDeleteShopItem: (LiveShopItem) -> Unit = {},
@@ -679,6 +488,7 @@ private fun LiveStageRoom(
     var useFrontCamera by remember { mutableStateOf(true) }
     var elapsedSec by remember(stream.id) { mutableLongStateOf(0L) }
     var tapBuffer by remember(stream.id) { mutableIntStateOf(0) }
+    var inspectedMiniShopItem by remember { mutableStateOf<LiveShopItem?>(null) }
     var showGuestsSheet by remember { mutableStateOf(false) }
     var showShopSheet by remember { mutableStateOf(false) }
     var isMiniShopCollapsed by remember(stream.id) { mutableStateOf(false) }
@@ -692,8 +502,20 @@ private fun LiveStageRoom(
     }
 
     val accent = remember(stream.accentColorHex) { parseHexColor(stream.accentColorHex, PulseCoral) }
-    val hasCameraPermission = remember {
-        ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    var hasCameraPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val hostPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { perms ->
+        hasCameraPermission = perms[Manifest.permission.CAMERA] == true
+    }
+    LaunchedEffect(isHost, stream.id) {
+        if (isHost && !hasCameraPermission) {
+            hostPermLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+        }
     }
 
     LaunchedEffect(stream.id) {
@@ -1059,7 +881,8 @@ private fun LiveStageRoom(
                     isCollapsed = isMiniShopCollapsed,
                     onToggleCollapse = { isMiniShopCollapsed = !isMiniShopCollapsed },
                     onOpenShop = { showShopSheet = true },
-                    onQuickBuy = { item -> onBuyShopItem(item, 1) }
+                    onQuickBuy = { item -> onBuyShopItem(item, 1) },
+                    onInspectItem = { item -> inspectedMiniShopItem = item }
                 )
             }
 
@@ -1356,6 +1179,24 @@ private fun LiveStageRoom(
                 onDeleteItem = onDeleteShopItem,
                 onBuyItem = onBuyShopItem,
                 onDismiss = { showShopSheet = false }
+            )
+        }
+
+        inspectedMiniShopItem?.let { item ->
+            ShopItemShowcaseDialog(
+                item = item,
+                isHost = isHost,
+                isProcessing = isShopProcessing,
+                onBuy = { qty -> onBuyShopItem(item, qty) },
+                onPinToggle = {
+                    onPinShopItem(item, !item.isPinned)
+                    inspectedMiniShopItem = null
+                },
+                onRestock = { newStock ->
+                    onRestockShopItem(item, newStock)
+                    inspectedMiniShopItem = null
+                },
+                onDismiss = { inspectedMiniShopItem = null }
             )
         }
     }

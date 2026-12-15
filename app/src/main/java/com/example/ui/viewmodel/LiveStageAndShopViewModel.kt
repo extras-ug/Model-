@@ -1,5 +1,7 @@
 package com.example.ui.viewmodel
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.LiveGuest
@@ -183,6 +185,11 @@ class LiveStageAndShopViewModel(
         priceUsd: Double,
         stock: Int,
         pinImmediately: Boolean = true,
+        context: Context? = null,
+        mediaType: String = "EMOJI",
+        imageUri: Uri? = null,
+        videoUri: Uri? = null,
+        videoUrl: String = "",
         onAdded: () -> Unit = {},
         onSystemNote: (String) -> Unit = {}
     ) {
@@ -198,10 +205,20 @@ class LiveStageAndShopViewModel(
                 emoji = emoji,
                 priceUsd = priceUsd,
                 stock = stock,
-                pinImmediately = pinImmediately
+                pinImmediately = pinImmediately,
+                context = context,
+                mediaType = mediaType,
+                imageUri = imageUri,
+                videoUri = videoUri,
+                videoUrl = videoUrl
             ).onSuccess { item ->
-                _statusMessage.value = "Listed ${item.emoji} ${item.title} ($${"%,.2f".format(item.priceUsd)})"
-                onSystemNote("pinned ${item.emoji} ${item.title} for $${"%,.2f".format(item.priceUsd)}")
+                val mediaTag = when (item.mediaType) {
+                    "IMAGE" -> "photo item"
+                    "VIDEO" -> "video item"
+                    else -> item.emoji
+                }
+                _statusMessage.value = "Listed $mediaTag ${item.title} ($${"%,.2f".format(item.priceUsd)})"
+                onSystemNote("pinned ${item.title} for $${"%,.2f".format(item.priceUsd)}")
                 onAdded()
             }.onFailure { err ->
                 _statusMessage.value = err.localizedMessage ?: "Could not list item"

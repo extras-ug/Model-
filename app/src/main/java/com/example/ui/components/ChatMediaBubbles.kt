@@ -533,7 +533,7 @@ fun AudioMessageContent(
     var isPlaying by remember { mutableStateOf(false) }
     var positionMs by remember { mutableLongStateOf(0L) }
     var totalDurationMs by remember(message.mediaDurationMs) { mutableLongStateOf(message.mediaDurationMs) }
-    val exoPlayer = remember(message.id) { ExoPlayer.Builder(context).build() }
+    val exoPlayer = remember(message.id) { buildSafeExoPlayer(context) }
 
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
@@ -758,7 +758,7 @@ fun ToneMessageContent(
         }
     }
     var isPlaying by remember { mutableStateOf(false) }
-    val exoPlayer = remember(message.id) { ExoPlayer.Builder(context).build() }
+    val exoPlayer = remember(message.id) { buildSafeExoPlayer(context) }
 
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
@@ -962,7 +962,7 @@ fun FullscreenVideoDialog(
         if (source.startsWith("/")) Uri.fromFile(File(source)) else Uri.parse(source)
     }
     val exoPlayer = remember(source) {
-        ExoPlayer.Builder(context).build().apply {
+        buildSafeExoPlayer(context).apply {
             setMediaItem(MediaItem.fromUri(mediaUri))
             prepare()
             playWhenReady = true

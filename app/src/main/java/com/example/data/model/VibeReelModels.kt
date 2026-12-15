@@ -404,7 +404,7 @@ object VibeReelCatalog {
         "ForBiggerJoy.mp4" to "https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4",
         "ForBiggerMeltdowns.mp4" to "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4",
         "WeAreGoingOnBullrun.mp4" to "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/friday.mp4",
-        "BigBuckBunny.mp4" to "https://media.w3.org/2010/05/bunny/trailer.mp4",
+        "BigBuckBunny.mp4" to "https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4",
         "ElephantsDream.mp4" to "https://media.w3.org/2010/05/video/movie_300.mp4",
         "Sintel.mp4" to "https://media.w3.org/2010/05/sintel/trailer.mp4",
         "SubaruOutbackOnStreetAndDirt.mp4" to "https://test-videos.co.uk/vids/sintel/mp4/h264/360/Sintel_360_10s_1MB.mp4",
@@ -415,6 +415,9 @@ object VibeReelCatalog {
     fun resolvePlayableVideoUrl(rawUrl: String): String {
         val trimmed = rawUrl.trim()
         if (trimmed.isEmpty()) return DEFAULT_FALLBACK_VIDEO_URL
+        if (trimmed.contains("media.w3.org/2010/05/bunny/trailer.mp4", ignoreCase = true)) {
+            return "https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4"
+        }
         if (trimmed.contains("gtv-videos-bucket/sample/", ignoreCase = true)) {
             val fileName = trimmed.substringAfterLast('/').substringBefore('?')
             return legacyVideoUrlReplacements[fileName] ?: DEFAULT_FALLBACK_VIDEO_URL
@@ -462,7 +465,7 @@ object VibeReelCatalog {
         LibraryVideoClip(
             id = "clip_bunny",
             label = "3D Animation Reel",
-            videoUrl = "https://media.w3.org/2010/05/bunny/trailer.mp4",
+            videoUrl = "https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4",
             defaultSound = "Original Sound",
             defaultCaption = "Blender open-cinema keyframes and vibrant grading.",
             defaultHashtags = listOf("#animation", "#studio", "#edit"),
