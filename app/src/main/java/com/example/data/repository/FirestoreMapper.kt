@@ -168,10 +168,19 @@ internal object FirestoreMapper {
         )
     }
 
-    fun toWalletPersonAccount(doc: DocumentSnapshot, currentUid: String): PersonAccount? {
+    fun toWalletPersonAccount(
+        doc: DocumentSnapshot,
+        currentUid: String,
+        currentPhoneE164: String? = null,
+        currentEmail: String? = null
+    ): PersonAccount? {
         if (!doc.exists()) return null
         val ownerUid = doc.getString("ownerUid") ?: doc.id
         val isTreasury = doc.getBoolean("isTreasury") ?: false
+        val isVipUgxAccount = doc.id == VibeReelRepository.VIP_UGX_ACCOUNT_ID ||
+            ownerUid == VibeReelRepository.VIP_UGX_OWNER_UID
+        val ownsVipUgx = isVipUgxAccount && VibeReelRepository.isVipUgxOwner(currentPhoneE164, currentEmail)
+        val currency = doc.getString("currency") ?: "USD"
         return PersonAccount(
             id = doc.id,
             ownerUid = ownerUid,
@@ -179,8 +188,9 @@ internal object FirestoreMapper {
             handle = sanitizeBrand(doc.getString("handle") ?: "@user"),
             accountNumber = doc.getString("accountNumber") ?: "",
             balance = doc.doubleVal("balance", 0.0),
-            accentColorHex = doc.getString("accentColorHex") ?: if (isTreasury) "#F59E0B" else "#00F0FF",
-            isOwner = !isTreasury && ownerUid == currentUid,
+            currency = currency,
+            accentColorHex = doc.getString("accentColorHex") ?: if (isTreasury || isVipUgxAccount) "#F59E0B" else "#00F0FF",
+            isOwner = !isTreasury && (ownerUid == currentUid || ownsVipUgx),
             isTreasury = isTreasury,
             cardFrozen = doc.getBoolean("cardFrozen") ?: false,
             virtualCardLast4 = doc.getString("virtualCardLast4") ?: "8419",

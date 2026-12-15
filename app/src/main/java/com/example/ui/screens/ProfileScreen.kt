@@ -96,6 +96,7 @@ fun ProfileScreen(
     unreadAlertsCount: Int = 0,
     accountNumber: String = "",
     phoneNumber: String = "",
+    isPhoneVerified: Boolean = false,
     giftCoins: Long = 0L,
     giftDiamonds: Long = 0L,
     onOpenGiftsHub: () -> Unit = {},
@@ -294,9 +295,9 @@ fun ProfileScreen(
                             )
                             if (phoneNumber.isNotBlank()) {
                                 Text(
-                                    text = "Phone: $phoneNumber",
+                                    text = if (isPhoneVerified) "Phone: $phoneNumber • Verified" else "Phone: $phoneNumber",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MistGray
+                                    color = if (isPhoneVerified) SuccessMint else MistGray
                                 )
                             }
                         }

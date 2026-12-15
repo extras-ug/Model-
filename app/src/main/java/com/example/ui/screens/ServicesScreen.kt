@@ -74,6 +74,7 @@ import com.example.data.model.Reel
 import com.example.data.model.SavingsVault
 import com.example.data.model.ServiceSection
 import com.example.studio.StudioToolId
+import com.example.ui.components.formatWalletAmount
 import com.example.ui.theme.ElectricViolet
 import com.example.ui.theme.MistGray
 import com.example.ui.theme.NeonCyan
@@ -339,6 +340,48 @@ fun ServicesScreen(
                             accent = WarningAmber,
                             modifier = Modifier.weight(1f)
                         )
+                    }
+
+                    val vipUgxWallet = remember(people) {
+                        people.firstOrNull {
+                            it.accountNumber == "0732884316" || it.currency.equals("UGX", ignoreCase = true)
+                        }
+                    }
+                    if (vipUgxWallet != null) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = WarningAmber.copy(alpha = 0.14f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, WarningAmber.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    onSelectPerson(vipUgxWallet.id)
+                                    onSelectSection(ServiceSection.BANKING)
+                                }
+                                .testTag("hero_vip_ugx_pill")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "VIP Account • ${vipUgxWallet.accountNumber}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = WarningAmber,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (hideBalance) "••••••" else formatWalletAmount(vipUgxWallet.balance, vipUgxWallet.currency),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
             }

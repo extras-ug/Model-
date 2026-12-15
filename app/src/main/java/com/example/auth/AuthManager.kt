@@ -14,9 +14,16 @@ import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseException
+import com.google.firebase.FirebaseTooManyRequestsException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.PhoneAuthCredential
+import com.google.firebase.auth.PhoneAuthOptions
+import com.google.firebase.auth.PhoneAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -26,6 +33,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import java.util.concurrent.TimeUnit
 
 fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
@@ -35,9 +43,9 @@ fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     awaitClose { removeAuthStateListener(listener) }
 }.conflate()
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
+tailrec fun Context.findHostActivity(): Activity? = when (this) {
     is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
+    is ContextWrapper -> baseContext.findHostActivity()
     else -> null
 }
 
@@ -45,6 +53,11 @@ object PhoneLoginHelper {
     private const val PREFS_NAME = "vibereel_auth_prefs"
     private const val KEY_PENDING_PHONE = "pending_login_phone"
     private const val KEY_LAST_PHONE = "last_login_phone"
+    private const val KEY_VERIFIED_PHONE = "verified_login_phone"
+
+    const val VIP_UGX_PHONE_LOCAL = "0732884316"
+    const val VIP_UGX_PHONE_E164 = "+256732884316"
+    const val VIP_UGX_PHONE_TAIL = "732884316"
 
     fun normalizePhoneDigits(raw: String): String =
         raw.filter { it.isDigit() }
@@ -57,6 +70,43 @@ object PhoneLoginHelper {
         return len in 6..15
     }
 
+    /**
+     * Converts local or international phone formats into strict E.164 format
+     * required by Firebase Phone Authentication.
+     * Local Ugandan numbers starting with 0 (e.g. 0732884316) map to +256732884316.
+     */
+    fun toE164Phone(raw: String, defaultCountryCode: String = "256"): String {
+        val trimmed = raw.trim()
+        val digits = normalizePhoneDigits(trimmed)
+        if (digits.isEmpty()) return ""
+        return when {
+            trimmed.startsWith("+") -> "+$digits"
+            digits.startsWith("00") && digits.length > 4 -> "+${digits.drop(2)}"
+            digits.startsWith("0") && digits.length in 9..11 -> "+$defaultCountryCode${digits.drop(1)}"
+            digits.startsWith(defaultCountryCode) && digits.length == defaultCountryCode.length + 9 -> "+$digits"
+            else -> "+$digits"
+        }
+    }
+
+    fun isValidE164Phone(e164: String): Boolean =
+        e164.matches(Regex("^\\+[1-9][0-9]{6,14}$"))
+
+    fun isVipPhoneNumber(raw: String?): Boolean {
+        if (raw.isNullOrBlank()) return false
+        val digits = normalizePhoneDigits(raw)
+        return digits == VIP_UGX_PHONE_LOCAL ||
+            digits == "256$VIP_UGX_PHONE_TAIL" ||
+            (digits.length >= 9 && digits.takeLast(9) == VIP_UGX_PHONE_TAIL)
+    }
+
+    fun maskPhoneForDisplay(e164OrRaw: String): String {
+        val clean = e164OrRaw.trim()
+        if (clean.length <= 6) return clean
+        val prefix = clean.take(if (clean.startsWith("+")) 6 else 4)
+        val suffix = clean.takeLast(3)
+        return "$prefix••••$suffix"
+    }
+
     fun savePendingPhone(context: Context, rawPhone: String) {
         val clean = rawPhone.trim().take(32)
         if (!isValidLoginPhone(clean)) return
@@ -65,6 +115,46 @@ object PhoneLoginHelper {
             .edit()
             .putString(KEY_PENDING_PHONE, clean)
             .putString(KEY_LAST_PHONE, clean)
+            .apply()
+    }
+
+    fun saveVerifiedPhone(context: Context, e164Phone: String) {
+        val clean = e164Phone.trim().take(32)
+        if (!isValidLoginPhone(clean)) return
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_VERIFIED_PHONE, clean)
+            .putString(KEY_PENDING_PHONE, clean)
+            .putString(KEY_LAST_PHONE, clean)
+            .apply()
+    }
+
+    fun getVerifiedPhone(context: Context): String {
+        return context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_VERIFIED_PHONE, "")
+            .orEmpty()
+    }
+
+    fun isPhoneVerified(context: Context, candidatePhone: String? = null): Boolean {
+        val authPhone = Firebase.auth.currentUser?.phoneNumber.orEmpty()
+        if (authPhone.isNotBlank()) {
+            if (candidatePhone.isNullOrBlank()) return true
+            return toE164Phone(authPhone) == toE164Phone(candidatePhone)
+        }
+        val saved = getVerifiedPhone(context)
+        if (saved.isBlank()) return false
+        if (candidatePhone.isNullOrBlank()) return true
+        return toE164Phone(saved) == toE164Phone(candidatePhone)
+    }
+
+    fun clearVerifiedPhone(context: Context) {
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_VERIFIED_PHONE)
+            .remove(KEY_PENDING_PHONE)
             .apply()
     }
 
@@ -87,6 +177,7 @@ object PhoneLoginHelper {
 
 object AuthManager {
     private const val TAG = "ElijahAuth"
+    private const val OTP_TIMEOUT_SECONDS = 60L
 
     @Suppress("DiscouragedApi")
     private fun resolveDefaultWebClientId(context: Context): String {
@@ -96,6 +187,124 @@ object AuthManager {
             context.packageName
         )
         return if (resId != 0) context.getString(resId).trim() else ""
+    }
+
+    /**
+     * Starts real Firebase Phone Authentication SMS OTP verification.
+     * Note: Requires the Phone sign-in provider to be enabled in Firebase Console.
+     */
+    fun sendPhoneVerificationCode(
+        context: Context,
+        e164Phone: String,
+        resendToken: PhoneAuthProvider.ForceResendingToken? = null,
+        onCodeSent: (verificationId: String, token: PhoneAuthProvider.ForceResendingToken) -> Unit,
+        onAutoVerified: (credential: PhoneAuthCredential) -> Unit,
+        onFailed: (message: String) -> Unit
+    ) {
+        val activity = context.findHostActivity()
+        if (activity == null) {
+            onFailed("Unable to start phone verification from this screen. Please reopen the app.")
+            return
+        }
+        if (!PhoneLoginHelper.isValidE164Phone(e164Phone)) {
+            onFailed("Enter a valid phone number with country code (for example +256732884316).")
+            return
+        }
+
+        val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
+            override fun onVerificationCompleted(credential: PhoneAuthCredential) {
+                onAutoVerified(credential)
+            }
+
+            override fun onVerificationFailed(e: FirebaseException) {
+                Log.w(TAG, "Phone verification failed for $e164Phone", e)
+                onFailed(friendlyPhoneAuthError(e))
+            }
+
+            override fun onCodeSent(
+                verificationId: String,
+                token: PhoneAuthProvider.ForceResendingToken
+            ) {
+                onCodeSent(verificationId, token)
+            }
+        }
+
+        try {
+            val optionsBuilder = PhoneAuthOptions.newBuilder(Firebase.auth)
+                .setPhoneNumber(e164Phone)
+                .setTimeout(OTP_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .setActivity(activity)
+                .setCallbacks(callbacks)
+            if (resendToken != null) {
+                optionsBuilder.setForceResendingToken(resendToken)
+            }
+            PhoneAuthProvider.verifyPhoneNumber(optionsBuilder.build())
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to initiate PhoneAuthProvider", e)
+            onFailed(friendlyPhoneAuthError(e))
+        }
+    }
+
+    suspend fun verifyPhoneCredential(
+        context: Context,
+        credential: PhoneAuthCredential,
+        expectedE164Phone: String
+    ): Result<FirebaseUser> {
+        return try {
+            val existingUser = Firebase.auth.currentUser
+            val authResult = if (existingUser != null) {
+                existingUser.linkWithCredential(credential).await()
+            } else {
+                Firebase.auth.signInWithCredential(credential).await()
+            }
+            val user = authResult.user
+                ?: return Result.failure(IllegalStateException("Phone verification succeeded without a Firebase user."))
+            val confirmedPhone = user.phoneNumber?.takeIf { it.isNotBlank() } ?: expectedE164Phone
+            PhoneLoginHelper.saveVerifiedPhone(context, confirmedPhone)
+            Result.success(user)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Phone credential verification failed", e)
+            Result.failure(IllegalStateException(friendlyPhoneAuthError(e), e))
+        }
+    }
+
+    suspend fun verifyPhoneCode(
+        context: Context,
+        verificationId: String,
+        smsCode: String,
+        expectedE164Phone: String
+    ): Result<FirebaseUser> {
+        val cleanCode = smsCode.filter { it.isDigit() }
+        if (cleanCode.length != 6) {
+            return Result.failure(IllegalArgumentException("Enter the 6-digit verification code sent by SMS."))
+        }
+        val credential = PhoneAuthProvider.getCredential(verificationId, cleanCode)
+        return verifyPhoneCredential(context, credential, expectedE164Phone)
+    }
+
+    fun friendlyPhoneAuthError(throwable: Throwable): String {
+        val code = (throwable as? FirebaseAuthException)?.errorCode.orEmpty()
+        val rawMsg = throwable.localizedMessage.orEmpty()
+        return when {
+            code == "ERROR_OPERATION_NOT_ALLOWED" || rawMsg.contains("operation-not-allowed", ignoreCase = true) ->
+                "SMS verification is not enabled yet on this Firebase project. Enable the Phone sign-in provider in Firebase Console, or sign in with Google below."
+            code == "ERROR_INVALID_PHONE_NUMBER" ->
+                "Invalid phone number format. Include your country code (for example +256732884316)."
+            code == "ERROR_INVALID_VERIFICATION_CODE" || throwable is FirebaseAuthInvalidCredentialsException ->
+                "That verification code is incorrect. Check your SMS and try again."
+            code == "ERROR_SESSION_EXPIRED" ->
+                "This verification code expired. Tap Resend code to receive a new SMS."
+            code == "ERROR_CREDENTIAL_ALREADY_IN_USE" || code == "ERROR_ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL" ->
+                "This phone number is already linked to another Elijah account. Sign out and log in directly with that phone number."
+            throwable is FirebaseTooManyRequestsException || code == "ERROR_TOO_MANY_REQUESTS" ->
+                "Too many SMS requests from this device right now. Wait a few minutes before requesting another code."
+            code == "ERROR_APP_NOT_AUTHORIZED" || code == "ERROR_MISSING_CLIENT_IDENTIFIER" ->
+                "App verification is not configured for SMS yet. Add your app SHA-256 fingerprint in Firebase Console (or configure a test phone number), or sign in with Google below."
+            else ->
+                rawMsg.ifBlank { "Phone verification failed. Please check your number and try again." }
+        }
     }
 
     suspend fun attemptAutoSignIn(context: Context): Result<Boolean> {
@@ -111,7 +320,7 @@ object AuthManager {
             val request = GetCredentialRequest.Builder()
                 .addCredentialOption(googleIdOption)
                 .build()
-            val activityContext = context.findActivity() ?: context
+            val activityContext = context.findHostActivity() ?: context
             val result = CredentialManager.create(activityContext)
                 .getCredential(activityContext, request)
             val credential = result.credential
@@ -149,7 +358,7 @@ object AuthManager {
             val request = GetCredentialRequest.Builder()
                 .addCredentialOption(signInWithGoogleOption)
                 .build()
-            val activityContext = context.findActivity() ?: context
+            val activityContext = context.findHostActivity() ?: context
             val result = CredentialManager.create(activityContext)
                 .getCredential(activityContext, request)
             val credential = result.credential
@@ -179,6 +388,7 @@ object AuthManager {
     suspend fun signOut(context: Context) {
         withContext(NonCancellable) {
             try {
+                PhoneLoginHelper.clearVerifiedPhone(context)
                 CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {
                 Log.w(TAG, "Failed clearing credential state", e)

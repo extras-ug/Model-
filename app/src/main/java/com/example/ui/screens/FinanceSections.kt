@@ -89,6 +89,7 @@ import com.example.ui.components.TopUpDepositDialog
 import com.example.ui.components.TransactionReceiptDialog
 import com.example.ui.components.calculateLoanEmi
 import com.example.ui.components.formatTxTimestamp
+import com.example.ui.components.formatWalletAmount
 import com.example.ui.components.parseHexColor
 import com.example.ui.theme.ElectricViolet
 import com.example.ui.theme.MistGray
@@ -299,19 +300,25 @@ fun BankingSectionContent(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = if (person.isOwner) "MY WALLET" else person.handle,
+                                        text = when {
+                                            person.currency.equals("UGX", ignoreCase = true) -> "VIP • UGX"
+                                            person.isOwner -> "MY WALLET"
+                                            else -> person.handle
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MistGray,
+                                        color = if (person.currency.equals("UGX", ignoreCase = true)) WarningAmber else MistGray,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
                             Text(
-                                text = "$${"%,.2f".format(person.balance)}",
+                                text = formatWalletAmount(person.balance, person.currency),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = accent,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "ID ${person.accountNumber}",
@@ -358,9 +365,9 @@ fun BankingSectionContent(
                                 )
                             }
                             Text(
-                                text = "$${"%,.2f".format(selectedPerson.balance)}",
+                                text = formatWalletAmount(selectedPerson.balance, selectedPerson.currency),
                                 style = MaterialTheme.typography.titleLarge,
-                                color = SuccessMint,
+                                color = if (selectedPerson.currency.equals("UGX", ignoreCase = true)) WarningAmber else SuccessMint,
                                 fontWeight = FontWeight.Bold
                             )
                         }

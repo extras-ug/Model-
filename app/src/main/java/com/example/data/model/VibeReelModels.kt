@@ -65,6 +65,7 @@ data class PersonAccount(
     val handle: String = "",
     val accountNumber: String = "",
     val balance: Double = 0.0,
+    val currency: String = "USD",
     val accentColorHex: String = "#00F0FF",
     val isOwner: Boolean = false,
     val isTreasury: Boolean = false,

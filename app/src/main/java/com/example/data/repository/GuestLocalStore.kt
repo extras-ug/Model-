@@ -127,6 +127,7 @@ class GuestLocalStore {
                 handle = "@elijah_guest",
                 accountNumber = "0710884216",
                 balance = 0.0,
+                currency = "USD",
                 accentColorHex = "#FF2D55",
                 isOwner = true,
                 isTreasury = false,
@@ -135,6 +136,23 @@ class GuestLocalStore {
                 monthlySpendLimit = 5000.0,
                 createdAt = now + 1,
                 updatedAt = now + 1
+            ),
+            PersonAccount(
+                id = VibeReelRepository.VIP_UGX_ACCOUNT_ID,
+                ownerUid = VibeReelRepository.VIP_UGX_OWNER_UID,
+                name = VibeReelRepository.VIP_UGX_NAME,
+                handle = "@vip_ugx",
+                accountNumber = VibeReelRepository.VIP_UGX_ACCOUNT_NUMBER,
+                balance = VibeReelRepository.VIP_UGX_STARTING_BALANCE,
+                currency = VibeReelRepository.VIP_UGX_CURRENCY,
+                accentColorHex = "#F59E0B",
+                isOwner = false,
+                isTreasury = false,
+                cardFrozen = false,
+                virtualCardLast4 = "4316",
+                monthlySpendLimit = 100_000_000.0,
+                createdAt = now + 2,
+                updatedAt = now + 2
             )
         )
     )

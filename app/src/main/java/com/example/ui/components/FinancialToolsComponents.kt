@@ -99,6 +99,14 @@ fun formatTxTimestamp(millis: Long): String {
     return fmt.format(Date(millis))
 }
 
+fun formatWalletAmount(amount: Double, currency: String = "USD"): String {
+    return if (currency.equals("UGX", ignoreCase = true)) {
+        "UGX ${"%,.0f".format(Locale.US, amount)}"
+    } else {
+        "$${"%,.2f".format(Locale.US, amount)}"
+    }
+}
+
 data class EmiBreakdown(
     val monthlyPayment: Double,
     val totalRepayment: Double,

@@ -192,8 +192,9 @@ fun AppContent(
     val user = currentUser
     var pendingLoginPhone by rememberSaveable { mutableStateOf("") }
     if (user != null) {
-        val resolvedPhone = remember(user.uid, pendingLoginPhone) {
-            pendingLoginPhone.ifBlank { PhoneLoginHelper.consumePendingPhone(context).orEmpty() }
+        val resolvedPhone = remember(user.uid, user.phoneNumber, pendingLoginPhone) {
+            user.phoneNumber?.takeIf { it.isNotBlank() }
+                ?: pendingLoginPhone.ifBlank { PhoneLoginHelper.consumePendingPhone(context).orEmpty() }
         }
         key(user.uid) {
             ElijahMainShell(
@@ -1220,6 +1221,7 @@ fun ElijahMainShell(
                                 unreadAlertsCount = unreadMessagesCount,
                                 accountNumber = bankAccount?.accountNumber.orEmpty(),
                                 phoneNumber = myLookupPhone,
+                                isPhoneVerified = !isGuestMode && PhoneLoginHelper.isPhoneVerified(context, myLookupPhone),
                                 giftCoins = giftWallet.coinBalance,
                                 giftDiamonds = giftWallet.diamondsEarned,
                                 onOpenGiftsHub = { showGiftsHubSheet = true },

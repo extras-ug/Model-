@@ -13,7 +13,7 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == userId;
     }
 
-    // --- Shared Platform Wallets & Single Treasury Disburser ---
+    // --- Shared Platform Wallets, Preserved VIP UGX Account & Single Treasury Disburser ---
     match /wallet_accounts/{accountId} {
       allow read: if isSignedIn();
       allow create: if isSignedIn() &&
@@ -25,9 +25,16 @@ service cloud.firestore {
             request.resource.data.isTreasury == true &&
             request.resource.data.ownerUid == 'ELIJAH_TREASURY' &&
             request.resource.data.balance == 1000000.0) ||
+          (accountId == 'elijah_vip_ugx_0732884316' &&
+            request.resource.data.isTreasury == false &&
+            request.resource.data.ownerUid == 'ELIJAH_VIP_UGX_0732884316' &&
+            request.resource.data.accountNumber == '0732884316' &&
+            request.resource.data.currency == 'UGX' &&
+            request.resource.data.balance == 500000000) ||
           (accountId == request.auth.uid &&
             request.resource.data.isTreasury == false &&
             request.resource.data.ownerUid == request.auth.uid &&
+            request.resource.data.accountNumber != '0732884316' &&
             request.resource.data.balance == 0)
         );
       allow update: if isSignedIn() &&
@@ -38,8 +45,20 @@ service cloud.firestore {
         (
           (accountId == 'elijah_treasury' && resource.data.isTreasury == true &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance', 'updatedAt'])) ||
-          (resource.data.isTreasury == false && resource.data.ownerUid == request.auth.uid) ||
-          (resource.data.isTreasury == false && resource.data.ownerUid != request.auth.uid &&
+          (accountId == 'elijah_vip_ugx_0732884316' &&
+            resource.data.ownerUid == 'ELIJAH_VIP_UGX_0732884316' &&
+            (
+              (('phone_number' in request.auth.token && request.auth.token.phone_number == '+256732884316') ||
+                ('email' in request.auth.token && request.auth.token.email == 'elijahnabimanya80@gmail.com')) ||
+              (request.resource.data.balance > resource.data.balance &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance', 'updatedAt']))
+            )) ||
+          (resource.data.isTreasury == false &&
+            resource.data.ownerUid == request.auth.uid &&
+            request.resource.data.accountNumber != '0732884316') ||
+          (resource.data.isTreasury == false &&
+            accountId != 'elijah_vip_ugx_0732884316' &&
+            resource.data.ownerUid != request.auth.uid &&
             request.resource.data.balance > resource.data.balance &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance', 'updatedAt']))
         );
