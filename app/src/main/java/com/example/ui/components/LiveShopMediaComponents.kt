@@ -6,7 +6,6 @@ import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,11 +21,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -40,7 +39,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,7 +53,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,9 +64,7 @@ import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.MistGray
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.ObsidianElevated
-import com.example.ui.theme.ObsidianOutline
 import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.PulseCoral
 import com.example.ui.theme.SuccessMint
 
 @Composable
@@ -85,7 +80,7 @@ fun rememberDecodedBase64Bitmap(base64: String): ImageBitmap? {
 }
 
 /**
- * Renders a shop item's real photo, video poster frame (with play badge), or gradient emoji fallback.
+ * Renders a LIVE media entry's photo, video poster frame (with play badge), or clean media placeholder.
  */
 @Composable
 fun ShopItemMediaBox(
@@ -96,10 +91,10 @@ fun ShopItemMediaBox(
     modifier: Modifier = Modifier,
     emojiFontSize: TextUnit = 24.sp,
     showVideoBadge: Boolean = true,
-    contentDescription: String = "Product media"
+    contentDescription: String = "LIVE media"
 ) {
     val bitmap = rememberDecodedBase64Bitmap(mediaDataBase64)
-    val accent = parseHexColor(accentHex, SuccessMint)
+    val accent = parseHexColor(accentHex, NeonCyan)
     val isVideo = mediaType == "VIDEO"
 
     Box(
@@ -124,65 +119,69 @@ fun ShopItemMediaBox(
             if (isVideo && showVideoBadge) {
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.62f))
-                        .border(1.dp, Color.White.copy(alpha = 0.7f), CircleShape),
+                        .background(Color.Black.copy(alpha = 0.65f))
+                        .border(1.2.dp, Color.White.copy(alpha = 0.8f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = "Video product",
+                        contentDescription = "Play video",
                         tint = Color.White,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
         } else if (isVideo) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.58f))
+                    .border(1.dp, NeonCyan.copy(alpha = 0.7f), CircleShape),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.55f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Videocam,
-                        contentDescription = "Product video",
-                        tint = NeonCyan,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.Videocam,
+                    contentDescription = "Video",
+                    tint = NeonCyan,
+                    modifier = Modifier.size(20.dp)
+                )
             }
+        } else if (emoji.isNotBlank() && emoji != "🛍️") {
+            Text(text = emoji, fontSize = emojiFontSize)
         } else {
-            Text(text = emoji.ifBlank { "🛍️" }, fontSize = emojiFontSize)
+            Icon(
+                imageVector = Icons.Rounded.PhotoLibrary,
+                contentDescription = contentDescription,
+                tint = NeonCyan.copy(alpha = 0.85f),
+                modifier = Modifier.size(26.dp)
+            )
         }
     }
 }
 
 /**
- * Full-width product showcase dialog displaying the large product image or looping video
- * alongside details, stock, quantity selector, and Buy/Manage actions.
+ * Full-bleed Images & Videos showcase dialog displaying the photo or looping video
+ * with mute toggle, caption, creator attribution, and host pin/delete controls.
  */
 @Composable
 fun ShopItemShowcaseDialog(
     item: LiveShopItem,
     isHost: Boolean,
     isProcessing: Boolean,
-    onBuy: (Int) -> Unit,
+    onBuy: (Int) -> Unit = {},
     onPinToggle: () -> Unit,
-    onRestock: (Int) -> Unit,
+    onRestock: (Int) -> Unit = {},
+    onDelete: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    var qty by remember(item.id, item.stock) { mutableIntStateOf(1) }
-    var isMuted by remember { mutableStateOf(true) }
-    val accent = parseHexColor(item.accentHex, SuccessMint)
+    var isMuted by remember { mutableStateOf(false) }
+    val isVideo = item.mediaType == "VIDEO"
+    val accent = if (isVideo) NeonCyan else SuccessMint
     val bitmap = rememberDecodedBase64Bitmap(item.mediaDataBase64)
-    val isPlayableVideo = item.mediaType == "VIDEO" && item.mediaUrl.isNotBlank()
+    val isPlayableVideo = isVideo && item.mediaUrl.isNotBlank()
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -193,19 +192,19 @@ fun ShopItemShowcaseDialog(
             color = ObsidianSurface,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(24.dp))
-                .testTag("shop_item_showcase_dialog")
+                .padding(horizontal = 16.dp)
+                .border(1.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(24.dp))
+                .testTag("live_media_showcase_dialog")
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                // Full-bleed Product Photo / Video Hero
+                // Full-bleed Photo / Video Hero
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(260.dp)
+                        .height(340.dp)
                         .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                         .background(
-                            Brush.linearGradient(listOf(accent.copy(alpha = 0.35f), ObsidianElevated))
+                            Brush.linearGradient(listOf(accent.copy(alpha = 0.30f), ObsidianElevated))
                         ),
                     contentAlignment = Alignment.Center
                 ) {
@@ -229,11 +228,16 @@ fun ShopItemShowcaseDialog(
                             )
                         }
                         else -> {
-                            Text(text = item.emoji, fontSize = 68.sp)
+                            Icon(
+                                imageVector = if (isVideo) Icons.Rounded.Videocam else Icons.Rounded.PhotoLibrary,
+                                contentDescription = item.title,
+                                tint = accent,
+                                modifier = Modifier.size(64.dp)
+                            )
                         }
                     }
 
-                    // Top bar badges
+                    // Top bar badges & close
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -244,49 +248,47 @@ fun ShopItemShowcaseDialog(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = Color.Black.copy(alpha = 0.6f)
+                            color = Color.Black.copy(alpha = 0.65f)
                         ) {
                             Text(
-                                text = when (item.mediaType) {
-                                    "VIDEO" -> "PRODUCT VIDEO"
-                                    "IMAGE" -> "PRODUCT PHOTO"
-                                    else -> item.category.uppercase()
-                                },
+                                text = if (isVideo) "VIDEO" else "PHOTO",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (item.mediaType == "VIDEO") NeonCyan else SuccessMint,
+                                color = accent,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (isPlayableVideo) {
                                 IconButton(
                                     onClick = { isMuted = !isMuted },
                                     modifier = Modifier
-                                        .size(34.dp)
+                                        .size(38.dp)
                                         .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.6f))
+                                        .background(Color.Black.copy(alpha = 0.62f))
+                                        .testTag("showcase_video_mute_toggle")
                                 ) {
                                     Icon(
                                         imageVector = if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
-                                        contentDescription = "Toggle product video sound",
+                                        contentDescription = if (isMuted) "Unmute video" else "Mute video",
                                         tint = Color.White,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
                             IconButton(
                                 onClick = onDismiss,
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(38.dp)
                                     .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.6f))
+                                    .background(Color.Black.copy(alpha = 0.62f))
+                                    .testTag("showcase_close_icon_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Close product view",
+                                    contentDescription = "Close media view",
                                     tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
@@ -297,48 +299,27 @@ fun ShopItemShowcaseDialog(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = item.title,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = CrispWhite,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${item.category} • Sold by ${item.sellerName}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MistGray
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "$${"%,.2f".format(item.priceUsd)}",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = SuccessMint,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = CrispWhite,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Shared by ${item.sellerName}" + if (item.isPinned) " • Pinned on LIVE" else "",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MistGray
+                    )
 
                     if (item.description.isNotBlank()) {
                         Text(
                             text = item.description,
                             style = MaterialTheme.typography.bodySmall,
-                            color = CrispWhite.copy(alpha = 0.85f)
+                            color = CrispWhite.copy(alpha = 0.88f)
                         )
                     }
-
-                    Text(
-                        text = if (item.stock > 0) "${item.stock} available • ${item.soldCount} sold" else "Sold out • ${item.soldCount} sold",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (item.stock > 0) NeonCyan else ErrorRed
-                    )
 
                     if (isHost) {
                         Row(
@@ -347,78 +328,63 @@ fun ShopItemShowcaseDialog(
                         ) {
                             OutlinedButton(
                                 onClick = onPinToggle,
-                                modifier = Modifier.weight(1f)
+                                enabled = !isProcessing,
+                                shape = RoundedCornerShape(999.dp),
+                                contentPadding = PaddingValues(vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("showcase_pin_toggle_button")
                             ) {
                                 Icon(
-                                    Icons.Rounded.PushPin,
+                                    imageVector = Icons.Rounded.PushPin,
                                     contentDescription = null,
                                     tint = if (item.isPinned) SuccessMint else CrispWhite,
                                     modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(if (item.isPinned) "Unpin" else "Pin to LIVE", color = if (item.isPinned) SuccessMint else CrispWhite)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (item.isPinned) "Unpin" else "Pin to LIVE",
+                                    color = if (item.isPinned) SuccessMint else CrispWhite,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
-                            Button(
-                                onClick = { onRestock(item.stock + 5) },
-                                colors = ButtonDefaults.buttonColors(containerColor = SuccessMint),
-                                modifier = Modifier.weight(1f)
+                            OutlinedButton(
+                                onClick = {
+                                    onDelete()
+                                    onDismiss()
+                                },
+                                enabled = !isProcessing,
+                                shape = RoundedCornerShape(999.dp),
+                                contentPadding = PaddingValues(vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(0.8f)
+                                    .testTag("showcase_delete_button")
                             ) {
-                                Text("+5 Stock", color = Color.Black, fontWeight = FontWeight.Bold)
+                                Icon(
+                                    imageVector = Icons.Rounded.Delete,
+                                    contentDescription = null,
+                                    tint = ErrorRed,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Remove", color = ErrorRed, fontWeight = FontWeight.Bold)
                             }
                         }
                     } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        Button(
+                            onClick = onDismiss,
+                            colors = ButtonDefaults.buttonColors(containerColor = accent),
+                            shape = RoundedCornerShape(999.dp),
+                            contentPadding = PaddingValues(vertical = 12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("showcase_done_button")
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(ObsidianElevated)
-                                        .border(1.dp, ObsidianOutline, CircleShape)
-                                        .clickable(enabled = qty > 1) { qty-- },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Rounded.Remove, contentDescription = "Decrease quantity", tint = CrispWhite, modifier = Modifier.size(18.dp))
-                                }
-                                Text("$qty", color = CrispWhite, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(ObsidianElevated)
-                                        .border(1.dp, ObsidianOutline, CircleShape)
-                                        .clickable(enabled = qty < item.stock) { qty++ },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = "Increase quantity", tint = CrispWhite, modifier = Modifier.size(18.dp))
-                                }
-                            }
-                            Button(
-                                enabled = item.inStock && !isProcessing,
-                                onClick = {
-                                    onBuy(qty)
-                                    onDismiss()
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = PulseCoral),
-                                shape = RoundedCornerShape(999.dp),
-                                contentPadding = PaddingValues(vertical = 12.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("showcase_buy_button")
-                            ) {
-                                Text(
-                                    text = if (item.inStock) "Buy • $${"%,.2f".format(item.priceUsd * qty)}" else "Sold Out",
-                                    color = Color.White,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                            }
+                            Text(
+                                text = "Done",
+                                color = Color.Black,
+                                fontWeight = FontWeight.ExtraBold
+                            )
                         }
                     }
                 }

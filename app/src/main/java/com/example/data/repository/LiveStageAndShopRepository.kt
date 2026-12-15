@@ -430,9 +430,9 @@ class LiveStageAndShopRepository(
         videoUrl: String = ""
     ): Result<LiveShopItem> = try {
         val uid = requireUid()
-        require(stream.hostUid == uid) { "Only the host can list items on this LIVE." }
+        require(stream.hostUid == uid) { "Only the host can share images or videos on this LIVE." }
         val cleanTitle = title.trim().take(80)
-        require(cleanTitle.isNotEmpty()) { "Enter an item name." }
+        require(cleanTitle.isNotEmpty()) { "Enter a caption or title." }
         val cleanPrice = roundCents(priceUsd)
         require(cleanPrice in 0.01..50000.0) { "Enter a valid price between $0.01 and $50,000." }
         val cleanStock = stock.coerceIn(0, 9999)
@@ -465,10 +465,10 @@ class LiveStageAndShopRepository(
             id = itemId,
             streamId = stream.id,
             sellerUid = uid,
-            sellerName = sellerName.ifBlank { "Seller" }.take(60),
+            sellerName = sellerName.ifBlank { "Host" }.take(60),
             title = cleanTitle,
             description = description.trim().take(240),
-            category = category.trim().ifBlank { "Other" }.take(30),
+            category = category.trim().ifBlank { "Media" }.take(30),
             emoji = emoji.trim().ifBlank { "🛍️" }.take(8),
             accentHex = accentHex.ifBlank { "#10B981" },
             mediaType = finalMediaType,

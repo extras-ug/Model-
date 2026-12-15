@@ -212,16 +212,12 @@ class LiveStageAndShopViewModel(
                 videoUri = videoUri,
                 videoUrl = videoUrl
             ).onSuccess { item ->
-                val mediaTag = when (item.mediaType) {
-                    "IMAGE" -> "photo item"
-                    "VIDEO" -> "video item"
-                    else -> item.emoji
-                }
-                _statusMessage.value = "Listed $mediaTag ${item.title} ($${"%,.2f".format(item.priceUsd)})"
-                onSystemNote("pinned ${item.title} for $${"%,.2f".format(item.priceUsd)}")
+                val mediaLabel = if (item.mediaType == "VIDEO") "video" else "photo"
+                _statusMessage.value = "Shared $mediaLabel: ${item.title}"
+                onSystemNote("shared a $mediaLabel: ${item.title}")
                 onAdded()
             }.onFailure { err ->
-                _statusMessage.value = err.localizedMessage ?: "Could not list item"
+                _statusMessage.value = err.localizedMessage ?: "Could not share media"
             }
             _isProcessing.value = false
         }
@@ -251,8 +247,8 @@ class LiveStageAndShopViewModel(
     fun deleteShopItem(streamId: String, itemId: String) {
         viewModelScope.launch {
             repository.deleteShopItem(streamId, itemId)
-                .onSuccess { _statusMessage.value = "Removed item from LIVE shop" }
-                .onFailure { err -> _statusMessage.value = err.localizedMessage ?: "Could not remove item" }
+                .onSuccess { _statusMessage.value = "Removed from LIVE media" }
+                .onFailure { err -> _statusMessage.value = err.localizedMessage ?: "Could not remove media" }
         }
     }
 

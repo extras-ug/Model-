@@ -44,12 +44,10 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.ShoppingBag
-import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material3.Button
@@ -317,7 +315,7 @@ fun LiveHostInviteBanner(
 }
 
 /**
- * Small floating mini-shop screen pinned on the LIVE broadcast to sell items without leaving the stream.
+ * Small floating Images & Videos screen pinned on the LIVE broadcast without leaving the stream.
  */
 @Composable
 fun LiveMiniShopCard(
@@ -327,7 +325,7 @@ fun LiveMiniShopCard(
     isCollapsed: Boolean,
     onToggleCollapse: () -> Unit,
     onOpenShop: () -> Unit,
-    onQuickBuy: (LiveShopItem) -> Unit,
+    onQuickBuy: (LiveShopItem) -> Unit = {},
     onInspectItem: (LiveShopItem) -> Unit = { onOpenShop() },
     modifier: Modifier = Modifier
 ) {
@@ -337,10 +335,10 @@ fun LiveMiniShopCard(
             shape = RoundedCornerShape(14.dp),
             color = ObsidianSurface.copy(alpha = 0.88f),
             modifier = modifier
-                .border(1.dp, SuccessMint.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                .border(1.dp, NeonCyan.copy(alpha = 0.78f), RoundedCornerShape(14.dp))
                 .clip(RoundedCornerShape(14.dp))
                 .clickable(onClick = onOpenShop)
-                .testTag("live_mini_shop_empty_host_pill")
+                .testTag("live_mini_media_empty_host_pill")
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -348,13 +346,13 @@ fun LiveMiniShopCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Storefront,
-                    contentDescription = "Sell items",
-                    tint = SuccessMint,
+                    imageVector = Icons.Rounded.PhotoLibrary,
+                    contentDescription = "Add images and videos",
+                    tint = NeonCyan,
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "+ Sell items",
+                    text = "+ Images & Videos",
                     style = MaterialTheme.typography.labelMedium,
                     color = CrispWhite,
                     fontWeight = FontWeight.Bold
@@ -364,16 +362,19 @@ fun LiveMiniShopCard(
         return
     }
 
+    val isVideo = featuredItem.mediaType == "VIDEO"
+    val accent = if (isVideo) NeonCyan else SuccessMint
+
     if (isCollapsed) {
         Surface(
             shape = RoundedCornerShape(999.dp),
             color = ObsidianSurface.copy(alpha = 0.92f),
             shadowElevation = 6.dp,
             modifier = modifier
-                .border(1.dp, SuccessMint.copy(alpha = 0.8f), RoundedCornerShape(999.dp))
+                .border(1.dp, accent.copy(alpha = 0.85f), RoundedCornerShape(999.dp))
                 .clip(RoundedCornerShape(999.dp))
                 .clickable(onClick = onToggleCollapse)
-                .testTag("live_mini_shop_collapsed_pill")
+                .testTag("live_mini_media_collapsed_pill")
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
@@ -384,17 +385,18 @@ fun LiveMiniShopCard(
                     mediaType = featuredItem.mediaType,
                     mediaDataBase64 = featuredItem.mediaDataBase64,
                     emoji = featuredItem.emoji,
-                    accentHex = featuredItem.accentHex,
+                    accentHex = if (isVideo) "#00F0FF" else "#10B981",
                     emojiFontSize = 12.sp,
                     showVideoBadge = false,
+                    contentDescription = featuredItem.title,
                     modifier = Modifier
                         .size(22.dp)
                         .clip(CircleShape)
                 )
                 Text(
-                    text = "$${"%,.2f".format(featuredItem.priceUsd)}",
+                    text = if (isVideo) "Video" else "Photo",
                     style = MaterialTheme.typography.labelMedium,
-                    color = SuccessMint,
+                    color = accent,
                     fontWeight = FontWeight.ExtraBold
                 )
                 if (totalItemsCount > 1) {
@@ -420,31 +422,32 @@ fun LiveMiniShopCard(
             color = ObsidianSurface.copy(alpha = 0.95f),
             shadowElevation = 10.dp,
             modifier = Modifier
-                .width(196.dp)
-                .border(1.2.dp, SuccessMint.copy(alpha = 0.78f), RoundedCornerShape(16.dp))
+                .width(188.dp)
+                .border(1.2.dp, accent.copy(alpha = 0.82f), RoundedCornerShape(16.dp))
                 .clip(RoundedCornerShape(16.dp))
                 .clickable { onInspectItem(featuredItem) }
-                .testTag("live_mini_shop_card")
+                .testTag("live_mini_media_card")
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                // Large Product Photo / Video Hero inside the floating mini-shop screen
+                // Large Photo / Video Preview inside the floating LIVE card
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(104.dp)
+                        .height(128.dp)
                         .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
                 ) {
                     ShopItemMediaBox(
                         mediaType = featuredItem.mediaType,
                         mediaDataBase64 = featuredItem.mediaDataBase64,
                         emoji = featuredItem.emoji,
-                        accentHex = featuredItem.accentHex,
-                        emojiFontSize = 40.sp,
+                        accentHex = if (isVideo) "#00F0FF" else "#10B981",
+                        emojiFontSize = 36.sp,
                         showVideoBadge = true,
                         contentDescription = featuredItem.title,
                         modifier = Modifier.fillMaxSize()
                     )
 
+                    // Top bar badge + minimize button
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -458,125 +461,102 @@ fun LiveMiniShopCard(
                             color = Color.Black.copy(alpha = 0.65f)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .size(5.dp)
                                         .clip(CircleShape)
-                                        .background(SuccessMint)
+                                        .background(accent)
                                 )
                                 Text(
-                                    text = when {
-                                        featuredItem.mediaType == "VIDEO" -> "VIDEO"
-                                        featuredItem.isPinned -> "PINNED"
-                                        else -> "SHOP"
-                                    },
+                                    text = if (isVideo) "VIDEO" else "PHOTO",
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
-                                    color = if (featuredItem.mediaType == "VIDEO") NeonCyan else SuccessMint,
+                                    color = accent,
                                     fontWeight = FontWeight.ExtraBold
                                 )
                             }
                         }
                         Box(
                             modifier = Modifier
-                                .size(22.dp)
+                                .size(24.dp)
                                 .clip(CircleShape)
                                 .background(Color.Black.copy(alpha = 0.65f))
                                 .clickable(onClick = onToggleCollapse)
-                                .testTag("live_mini_shop_collapse_button"),
+                                .testTag("live_mini_media_collapse_button"),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "Minimize shop screen",
+                                contentDescription = "Minimize media preview",
                                 tint = CrispWhite,
-                                modifier = Modifier.size(13.dp)
+                                modifier = Modifier.size(14.dp)
                             )
                         }
                     }
+
+                    // Bottom dark gradient scrim for title readability
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.BottomCenter)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f))
+                                )
+                            )
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = featuredItem.title,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
-                Column(
-                    modifier = Modifier.padding(9.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 9.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = featuredItem.title,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = CrispWhite,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "${featuredItem.stock} left • ${featuredItem.soldCount} sold",
+                        text = if (totalItemsCount > 1) "See all ($totalItemsCount)" else "Images & Videos",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = if (featuredItem.stock > 0) MistGray else ErrorRed,
-                        maxLines = 1
+                        color = NeonCyan,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(onClick = onOpenShop)
                     )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = accent.copy(alpha = 0.2f),
+                        modifier = Modifier
+                            .border(1.dp, accent, RoundedCornerShape(999.dp))
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable {
+                                if (isHost) onOpenShop() else onInspectItem(featuredItem)
+                            }
+                            .testTag(if (isHost) "live_mini_media_manage_button" else "live_mini_media_view_button")
                     ) {
-                        Column {
-                            Text(
-                                text = "$${"%,.2f".format(featuredItem.priceUsd)}",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = CrispWhite,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            if (totalItemsCount > 1) {
-                                Text(
-                                    text = "See all ($totalItemsCount)",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                    color = NeonCyan,
-                                    modifier = Modifier.clickable(onClick = onOpenShop)
-                                )
-                            }
-                        }
-
-                        if (isHost) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = SuccessMint.copy(alpha = 0.2f),
-                                modifier = Modifier
-                                    .border(1.dp, SuccessMint, RoundedCornerShape(10.dp))
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable(onClick = onOpenShop)
-                                    .testTag("live_mini_shop_manage_button")
-                            ) {
-                                Text(
-                                    text = "Manage",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = SuccessMint,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
-                            }
-                        } else {
-                            val canBuy = featuredItem.inStock
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (canBuy) PulseCoral else ObsidianElevated,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable(enabled = canBuy) { onQuickBuy(featuredItem) }
-                                    .testTag("live_mini_shop_buy_button")
-                            ) {
-                                Text(
-                                    text = if (canBuy) "Buy" else "Sold",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (canBuy) Color.White else SubtleGray,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                )
-                            }
-                        }
+                        Text(
+                            text = if (isHost) "Manage" else "View",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = accent,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
                     }
                 }
             }
@@ -1029,7 +1009,8 @@ private fun GuestSimpleRow(
 }
 
 /**
- * Full LIVE Shop Bottom Sheet: list items, pin to mini-screen, restock, buy with Wallet USD, and inspect orders.
+ * Full LIVE Images & Videos Bottom Sheet: upload photos or videos, filter by All/Photos/Videos,
+ * pin any photo or video to the small floating screen on LIVE, and tap any item for full preview.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1060,18 +1041,13 @@ fun LiveShopBottomSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember { mutableIntStateOf(0) } // 0=All, 1=Photos, 2=Videos
     var showAddForm by remember { mutableStateOf(false) }
     var inspectedItem by remember { mutableStateOf<LiveShopItem?>(null) }
 
-    var draftTitle by remember { mutableStateOf("") }
-    var draftDesc by remember { mutableStateOf("") }
-    var draftPrice by remember { mutableStateOf("") }
-    var draftStock by remember { mutableStateOf("5") }
-    var draftCategory by remember { mutableStateOf(LiveAndStoriesCatalog.shopCategories.first()) }
-    var draftEmoji by remember { mutableStateOf(LiveAndStoriesCatalog.shopEmojiPresets.first()) }
+    var draftCaption by remember { mutableStateOf("") }
     var draftPin by remember { mutableStateOf(true) }
-    var draftMediaType by remember { mutableStateOf("IMAGE") } // IMAGE, VIDEO, EMOJI
+    var draftMediaType by remember { mutableStateOf("IMAGE") } // IMAGE, VIDEO
     var draftImageUri by remember { mutableStateOf<Uri?>(null) }
     var draftVideoUri by remember { mutableStateOf<Uri?>(null) }
     var draftVideoUrl by remember { mutableStateOf("") }
@@ -1098,7 +1074,16 @@ fun LiveShopBottomSheet(
         }
     }
 
-    val totalRevenue = remember(orders) { orders.sumOf { it.totalUsd } }
+    val photoItems = remember(items) { items.filter { it.mediaType != "VIDEO" } }
+    val videoItems = remember(items) { items.filter { it.mediaType == "VIDEO" } }
+    val visibleItems = remember(items, photoItems, videoItems, selectedTab) {
+        when (selectedTab) {
+            1 -> photoItems
+            2 -> videoItems
+            else -> items
+        }
+    }
+    val rows = remember(visibleItems) { visibleItems.chunked(2) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1122,496 +1107,393 @@ fun LiveShopBottomSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Rounded.ShoppingBag, contentDescription = null, tint = SuccessMint)
+                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = NeonCyan)
                     Text(
-                        text = if (isHost) "LIVE Shop Manager" else "LIVE Shop",
+                        text = "LIVE Images & Videos",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = CrispWhite
                     )
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("live_media_sheet_close_button")
                 ) {
-                    Surface(
-                        color = ObsidianElevated,
-                        shape = RoundedCornerShape(999.dp),
-                        modifier = Modifier.border(1.dp, ObsidianOutline, RoundedCornerShape(999.dp))
-                    ) {
-                        Text(
-                            text = if (isHost) "Sales $${"%,.2f".format(totalRevenue)}" else "Wallet $${"%,.2f".format(walletBalanceUsd)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = SuccessMint,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close shop sheet", tint = MistGray)
-                    }
+                    Icon(Icons.Rounded.Close, contentDescription = "Close images and videos", tint = MistGray)
                 }
             }
 
             TabRow(
                 selectedTabIndex = selectedTab,
                 containerColor = ObsidianSurface,
-                contentColor = SuccessMint,
+                contentColor = NeonCyan,
                 indicator = { tabPositions ->
                     SecondaryIndicator(
                         modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
-                        color = SuccessMint
+                        color = NeonCyan
                     )
                 }
             ) {
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    text = { Text("Items (${items.size})") },
-                    modifier = Modifier.testTag("live_shop_tab_items")
+                    text = { Text("All (${items.size})", maxLines = 1) },
+                    modifier = Modifier.testTag("live_media_tab_all")
                 )
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    text = { Text("Orders (${orders.size})") },
-                    modifier = Modifier.testTag("live_shop_tab_orders")
+                    text = { Text("Photos (${photoItems.size})", maxLines = 1) },
+                    modifier = Modifier.testTag("live_media_tab_photos")
+                )
+                Tab(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    text = { Text("Videos (${videoItems.size})", maxLines = 1) },
+                    modifier = Modifier.testTag("live_media_tab_videos")
                 )
             }
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            if (selectedTab == 0) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (isHost) {
-                        Button(
-                            onClick = { showAddForm = !showAddForm },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (showAddForm) ObsidianElevated else SuccessMint
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(46.dp)
-                                .testTag("live_shop_toggle_add_item")
-                        ) {
-                            Icon(
-                                imageVector = if (showAddForm) Icons.Rounded.Close else Icons.Rounded.Add,
-                                contentDescription = null,
-                                tint = if (showAddForm) CrispWhite else Color.Black
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (showAddForm) "Cancel Listing" else "List Item for Sale",
-                                color = if (showAddForm) CrispWhite else Color.Black,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
-                    if (isHost && showAddForm) {
-                        Surface(
-                            color = ObsidianElevated,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, SuccessMint.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .padding(12.dp)
-                                    .heightIn(max = 360.dp)
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                // Product Photo / Video Selector
-                                Text(
-                                    text = "Product Media (Photo or Video sells faster)",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = SuccessMint,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            imagePicker.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                            )
-                                        },
-                                        shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("shop_pick_photo_button")
-                                    ) {
-                                        Icon(Icons.Rounded.Image, contentDescription = null, tint = SuccessMint, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Text("Photo", color = if (draftMediaType == "IMAGE" && draftImageUri != null) SuccessMint else CrispWhite, style = MaterialTheme.typography.labelSmall)
-                                    }
-                                    OutlinedButton(
-                                        onClick = {
-                                            videoPicker.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                                            )
-                                        },
-                                        shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("shop_pick_video_button")
-                                    ) {
-                                        Icon(Icons.Rounded.Videocam, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Text("Video", color = if (draftMediaType == "VIDEO" && (draftVideoUri != null || draftVideoUrl.isNotBlank())) NeonCyan else CrispWhite, style = MaterialTheme.typography.labelSmall)
-                                    }
-                                    OutlinedButton(
-                                        onClick = {
-                                            draftImageUri = null
-                                            draftVideoUri = null
-                                            draftVideoUrl = ""
-                                            draftMediaType = "EMOJI"
-                                        },
-                                        shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                                        modifier = Modifier.testTag("shop_pick_emoji_button")
-                                    ) {
-                                        Text(draftEmoji, fontSize = 15.sp)
-                                    }
-                                }
-
-                                // Live Photo / Video Preview
-                                when {
-                                    draftMediaType == "IMAGE" && draftImageUri != null -> {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(128.dp)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .border(1.dp, SuccessMint.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
-                                        ) {
-                                            AsyncImage(
-                                                model = draftImageUri,
-                                                contentDescription = "Selected product photo",
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                            IconButton(
-                                                onClick = { draftImageUri = null },
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(6.dp)
-                                                    .size(28.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Color.Black.copy(alpha = 0.65f))
-                                            ) {
-                                                Icon(Icons.Rounded.Close, contentDescription = "Remove photo", tint = Color.White, modifier = Modifier.size(16.dp))
-                                            }
-                                            Surface(
-                                                color = Color.Black.copy(alpha = 0.65f),
-                                                shape = RoundedCornerShape(8.dp),
-                                                modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
-                                            ) {
-                                                Text("PHOTO READY", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = SuccessMint, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                                            }
-                                        }
-                                    }
-                                    draftMediaType == "VIDEO" && (draftVideoUri != null || draftVideoUrl.isNotBlank()) -> {
-                                        val previewUrl = draftVideoUrl.trim().ifBlank { draftVideoUri?.toString().orEmpty() }
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(128.dp)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .border(1.dp, NeonCyan.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
-                                        ) {
-                                            ReelVideoPlayer(
-                                                videoUrl = previewUrl,
-                                                isActive = true,
-                                                isPausedByUser = false,
-                                                isMuted = true,
-                                                accentColor = NeonCyan,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                            IconButton(
-                                                onClick = {
-                                                    draftVideoUri = null
-                                                    draftVideoUrl = ""
-                                                },
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(6.dp)
-                                                    .size(28.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Color.Black.copy(alpha = 0.65f))
-                                            ) {
-                                                Icon(Icons.Rounded.Close, contentDescription = "Remove video", tint = Color.White, modifier = Modifier.size(16.dp))
-                                            }
-                                            Surface(
-                                                color = Color.Black.copy(alpha = 0.65f),
-                                                shape = RoundedCornerShape(8.dp),
-                                                modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
-                                            ) {
-                                                Text("VIDEO READY", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = NeonCyan, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                                            }
-                                        }
-                                    }
-                                    draftMediaType == "EMOJI" -> {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            LiveAndStoriesCatalog.shopEmojiPresets.forEach { emoji ->
-                                                val selected = draftEmoji == emoji
-                                                Surface(
-                                                    shape = RoundedCornerShape(10.dp),
-                                                    color = if (selected) SuccessMint.copy(alpha = 0.25f) else ObsidianSurface,
-                                                    modifier = Modifier
-                                                        .size(38.dp)
-                                                        .border(1.dp, if (selected) SuccessMint else ObsidianOutline, RoundedCornerShape(10.dp))
-                                                        .clickable { draftEmoji = emoji }
-                                                ) {
-                                                    Box(contentAlignment = Alignment.Center) {
-                                                        Text(text = emoji, fontSize = 18.sp)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                if (draftMediaType == "VIDEO" && draftVideoUri == null) {
-                                    OutlinedTextField(
-                                        value = draftVideoUrl,
-                                        onValueChange = { draftVideoUrl = it },
-                                        placeholder = { Text("Or paste HTTPS product video URL", color = SubtleGray) },
-                                        singleLine = true,
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-
-                                OutlinedTextField(
-                                    value = draftTitle,
-                                    onValueChange = { if (it.length <= 80) draftTitle = it },
-                                    placeholder = { Text("Item name (e.g., Hoodie, Headphones)", color = SubtleGray) },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("live_shop_item_title_input")
-                                )
-
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(
-                                        value = draftPrice,
-                                        onValueChange = { draftPrice = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                                        placeholder = { Text("Price ($)", color = SubtleGray) },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("live_shop_item_price_input")
-                                    )
-                                    OutlinedTextField(
-                                        value = draftStock,
-                                        onValueChange = { draftStock = it.filter { ch -> ch.isDigit() } },
-                                        placeholder = { Text("Stock", color = SubtleGray) },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier
-                                            .weight(0.75f)
-                                            .testTag("live_shop_item_stock_input")
-                                    )
-                                }
-
-                                OutlinedTextField(
-                                    value = draftDesc,
-                                    onValueChange = { if (it.length <= 240) draftDesc = it },
-                                    placeholder = { Text("Short description (optional)", color = SubtleGray) },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    items(LiveAndStoriesCatalog.shopCategories) { cat ->
-                                        FilterChip(
-                                            selected = draftCategory == cat,
-                                            onClick = { draftCategory = cat },
-                                            label = { Text(cat, style = MaterialTheme.typography.labelSmall) },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = SuccessMint.copy(alpha = 0.24f),
-                                                selectedLabelColor = SuccessMint
-                                            )
-                                        )
-                                    }
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("Pin to small LIVE screen", style = MaterialTheme.typography.labelMedium, color = MistGray)
-                                    Switch(
-                                        checked = draftPin,
-                                        onCheckedChange = { draftPin = it },
-                                        colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = SuccessMint)
-                                    )
-                                }
-
-                                val priceVal = draftPrice.toDoubleOrNull() ?: 0.0
-                                val stockVal = draftStock.toIntOrNull() ?: 0
-                                val canPublish = draftTitle.isNotBlank() && priceVal > 0.0 && stockVal > 0 && !isProcessing
-
-                                Button(
-                                    enabled = canPublish,
-                                    onClick = {
-                                        val effectiveType = when {
-                                            draftMediaType == "IMAGE" && draftImageUri != null -> "IMAGE"
-                                            draftMediaType == "VIDEO" && (draftVideoUri != null || draftVideoUrl.isNotBlank()) -> "VIDEO"
-                                            else -> "EMOJI"
-                                        }
-                                        onAddItem(
-                                            draftTitle,
-                                            draftDesc,
-                                            draftCategory,
-                                            draftEmoji,
-                                            priceVal,
-                                            stockVal,
-                                            draftPin,
-                                            effectiveType,
-                                            draftImageUri,
-                                            draftVideoUri,
-                                            draftVideoUrl
-                                        ) {
-                                            draftTitle = ""
-                                            draftDesc = ""
-                                            draftPrice = ""
-                                            draftStock = "5"
-                                            draftImageUri = null
-                                            draftVideoUri = null
-                                            draftVideoUrl = ""
-                                            draftMediaType = "IMAGE"
-                                            showAddForm = false
-                                        }
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = SuccessMint),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(46.dp)
-                                        .testTag("live_shop_publish_item_button")
-                                ) {
-                                    Text(
-                                        text = if (isProcessing) "Listing…" else "Publish Item",
-                                        color = Color.Black,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    LazyColumn(
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (isHost) {
+                    Button(
+                        onClick = { showAddForm = !showAddForm },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (showAddForm) ObsidianElevated else NeonCyan
+                        ),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 320.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .height(48.dp)
+                            .testTag("live_media_toggle_add_button")
                     ) {
-                        if (items.isEmpty()) {
-                            item {
-                                Text(
-                                    text = if (isHost) "Add your first photo or video item above to show it in the LIVE mini-shop screen." else "The host hasn't listed any items yet.",
-                                    color = MistGray,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.padding(vertical = 20.dp)
+                        Icon(
+                            imageVector = if (showAddForm) Icons.Rounded.Close else Icons.Rounded.Add,
+                            contentDescription = null,
+                            tint = if (showAddForm) CrispWhite else Color.Black
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (showAddForm) "Cancel" else "Add Photo or Video",
+                            color = if (showAddForm) CrispWhite else Color.Black,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                if (isHost && showAddForm) {
+                    Surface(
+                        color = ObsidianElevated,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, NeonCyan.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .padding(12.dp)
+                                .heightIn(max = 360.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        imagePicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("media_pick_photo_button")
+                                ) {
+                                    Icon(Icons.Rounded.Image, contentDescription = null, tint = SuccessMint, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (draftMediaType == "IMAGE" && draftImageUri != null) "Change Photo" else "Pick Photo",
+                                        color = if (draftMediaType == "IMAGE" && draftImageUri != null) SuccessMint else CrispWhite,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        videoPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("media_pick_video_button")
+                                ) {
+                                    Icon(Icons.Rounded.Videocam, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (draftMediaType == "VIDEO" && draftVideoUri != null) "Change Video" else "Pick Video",
+                                        color = if (draftMediaType == "VIDEO" && (draftVideoUri != null || draftVideoUrl.isNotBlank())) NeonCyan else CrispWhite,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+
+                            when {
+                                draftMediaType == "IMAGE" && draftImageUri != null -> {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(160.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .border(1.dp, SuccessMint.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                                    ) {
+                                        AsyncImage(
+                                            model = draftImageUri,
+                                            contentDescription = "Selected photo preview",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        IconButton(
+                                            onClick = { draftImageUri = null },
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(6.dp)
+                                                .size(30.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.Black.copy(alpha = 0.65f))
+                                        ) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Remove photo", tint = Color.White, modifier = Modifier.size(16.dp))
+                                        }
+                                        Surface(
+                                            color = Color.Black.copy(alpha = 0.68f),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
+                                        ) {
+                                            Text(
+                                                text = "PHOTO READY",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                                color = SuccessMint,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                draftMediaType == "VIDEO" && (draftVideoUri != null || draftVideoUrl.isNotBlank()) -> {
+                                    val previewUrl = draftVideoUrl.trim().ifBlank { draftVideoUri?.toString().orEmpty() }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(160.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .border(1.dp, NeonCyan.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                                    ) {
+                                        ReelVideoPlayer(
+                                            videoUrl = previewUrl,
+                                            isActive = true,
+                                            isPausedByUser = false,
+                                            isMuted = true,
+                                            accentColor = NeonCyan,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                draftVideoUri = null
+                                                draftVideoUrl = ""
+                                            },
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(6.dp)
+                                                .size(30.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.Black.copy(alpha = 0.65f))
+                                        ) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Remove video", tint = Color.White, modifier = Modifier.size(16.dp))
+                                        }
+                                        Surface(
+                                            color = Color.Black.copy(alpha = 0.68f),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
+                                        ) {
+                                            Text(
+                                                text = "VIDEO READY",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                                color = NeonCyan,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (draftVideoUri == null && draftImageUri == null) {
+                                OutlinedTextField(
+                                    value = draftVideoUrl,
+                                    onValueChange = {
+                                        draftVideoUrl = it
+                                        if (it.isNotBlank()) draftMediaType = "VIDEO"
+                                    },
+                                    placeholder = { Text("Or paste HTTPS video link", color = SubtleGray) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("live_media_video_url_input")
                                 )
                             }
-                        }
-                        items(items, key = { it.id }) { item ->
-                            ShopItemCard(
-                                item = item,
-                                isHost = isHost,
-                                isProcessing = isProcessing,
-                                onInspect = { inspectedItem = item },
-                                onPin = { onPinItem(item, !item.isPinned) },
-                                onRestock = { newStock -> onRestockItem(item, newStock) },
-                                onDelete = { onDeleteItem(item) },
-                                onBuy = { qty -> onBuyItem(item, qty) }
+
+                            OutlinedTextField(
+                                value = draftCaption,
+                                onValueChange = { if (it.length <= 80) draftCaption = it },
+                                placeholder = { Text("Caption or title (optional)", color = SubtleGray) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("live_media_caption_input")
                             )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Pin to small LIVE screen", style = MaterialTheme.typography.labelMedium, color = MistGray)
+                                Switch(
+                                    checked = draftPin,
+                                    onCheckedChange = { draftPin = it },
+                                    colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = NeonCyan)
+                                )
+                            }
+
+                            val hasImage = draftMediaType == "IMAGE" && draftImageUri != null
+                            val hasVideo = draftMediaType == "VIDEO" && (draftVideoUri != null || draftVideoUrl.isNotBlank())
+                            val canPost = (hasImage || hasVideo) && !isProcessing
+
+                            Button(
+                                enabled = canPost,
+                                onClick = {
+                                    val isVideoUpload = hasVideo
+                                    val resolvedTitle = draftCaption.trim()
+                                        .ifBlank { if (isVideoUpload) "Featured Video" else "Featured Photo" }
+                                    onAddItem(
+                                        resolvedTitle,
+                                        "",
+                                        "Media",
+                                        if (isVideoUpload) "🎬" else "🖼️",
+                                        1.0,
+                                        1,
+                                        draftPin,
+                                        if (isVideoUpload) "VIDEO" else "IMAGE",
+                                        if (hasImage) draftImageUri else null,
+                                        if (hasVideo) draftVideoUri else null,
+                                        if (hasVideo) draftVideoUrl.trim() else ""
+                                    ) {
+                                        draftCaption = ""
+                                        draftImageUri = null
+                                        draftVideoUri = null
+                                        draftVideoUrl = ""
+                                        draftMediaType = "IMAGE"
+                                        showAddForm = false
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = NeonCyan),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("live_media_post_button")
+                            ) {
+                                Text(
+                                    text = if (isProcessing) "Posting…" else "Post to LIVE",
+                                    color = Color.Black,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
-            } else {
+
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 360.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .heightIn(max = 380.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (orders.isEmpty()) {
+                    if (rows.isEmpty()) {
                         item {
-                            Text(
-                                text = if (isHost) "No orders yet during this LIVE." else "You haven't bought any items in this LIVE yet.",
-                                color = MistGray,
-                                modifier = Modifier.padding(vertical = 20.dp)
-                            )
+                            Surface(
+                                color = ObsidianElevated,
+                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, ObsidianOutline, RoundedCornerShape(18.dp))
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 28.dp, horizontal = 20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = when (selectedTab) {
+                                            1 -> Icons.Rounded.Image
+                                            2 -> Icons.Rounded.Videocam
+                                            else -> Icons.Rounded.PhotoLibrary
+                                        },
+                                        contentDescription = null,
+                                        tint = NeonCyan.copy(alpha = 0.8f),
+                                        modifier = Modifier.size(36.dp)
+                                    )
+                                    Text(
+                                        text = when {
+                                            isHost && selectedTab == 1 -> "No photos yet. Tap Add Photo or Video to share images."
+                                            isHost && selectedTab == 2 -> "No videos yet. Tap Add Photo or Video to share clips."
+                                            isHost -> "Add photos or videos to showcase right on your LIVE screen."
+                                            selectedTab == 1 -> "No photos shared in this LIVE yet."
+                                            selectedTab == 2 -> "No videos shared in this LIVE yet."
+                                            else -> "No images or videos shared in this LIVE yet."
+                                        },
+                                        color = MistGray,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
                         }
                     }
-                    items(orders, key = { it.id }) { order ->
+                    items(rows, key = { pair -> pair.joinToString("_") { it.id } }) { pair ->
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(ObsidianElevated)
-                                .border(1.dp, ObsidianOutline, RoundedCornerShape(14.dp))
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            ShopItemMediaBox(
-                                mediaType = if (order.itemMediaDataBase64.isNotBlank()) "IMAGE" else "EMOJI",
-                                mediaDataBase64 = order.itemMediaDataBase64,
-                                emoji = order.itemEmoji,
-                                accentHex = "#10B981",
-                                emojiFontSize = 20.sp,
-                                showVideoBadge = false,
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${order.quantity}× ${order.itemTitle}",
-                                    color = CrispWhite,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (isHost) "Buyer: ${order.buyerName} • PAID" else "Status: PAID",
-                                    color = MistGray,
-                                    style = MaterialTheme.typography.labelSmall
+                            pair.forEach { item ->
+                                LiveMediaGridTile(
+                                    item = item,
+                                    isHost = isHost,
+                                    onInspect = { inspectedItem = item },
+                                    onPinToggle = { onPinItem(item, !item.isPinned) },
+                                    onDelete = { onDeleteItem(item) },
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
-                            Text(
-                                text = "$${"%,.2f".format(order.totalUsd)}",
-                                color = SuccessMint,
-                                fontWeight = FontWeight.ExtraBold
-                            )
+                            if (pair.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -1624,13 +1506,12 @@ fun LiveShopBottomSheet(
             item = item,
             isHost = isHost,
             isProcessing = isProcessing,
-            onBuy = { qty -> onBuyItem(item, qty) },
             onPinToggle = {
                 onPinItem(item, !item.isPinned)
                 inspectedItem = null
             },
-            onRestock = { newStock ->
-                onRestockItem(item, newStock)
+            onDelete = {
+                onDeleteItem(item)
                 inspectedItem = null
             },
             onDismiss = { inspectedItem = null }
@@ -1639,171 +1520,122 @@ fun LiveShopBottomSheet(
 }
 
 @Composable
-private fun ShopItemCard(
+private fun LiveMediaGridTile(
     item: LiveShopItem,
     isHost: Boolean,
-    isProcessing: Boolean,
     onInspect: () -> Unit,
-    onPin: () -> Unit,
-    onRestock: (Int) -> Unit,
+    onPinToggle: () -> Unit,
     onDelete: () -> Unit,
-    onBuy: (Int) -> Unit
+    modifier: Modifier = Modifier
 ) {
-    var qty by remember(item.id, item.stock) { mutableIntStateOf(1) }
+    val isVideo = item.mediaType == "VIDEO"
+    val accent = if (isVideo) NeonCyan else SuccessMint
 
-    Surface(
-        color = ObsidianElevated,
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier
-            .fillMaxWidth()
+    Box(
+        modifier = modifier
+            .height(164.dp)
+            .clip(RoundedCornerShape(16.dp))
             .border(
-                width = 1.dp,
-                color = if (item.isPinned) SuccessMint else ObsidianOutline,
+                width = if (item.isPinned) 1.5.dp else 1.dp,
+                color = if (item.isPinned) accent else ObsidianOutline,
                 shape = RoundedCornerShape(16.dp)
             )
-            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onInspect)
+            .testTag("live_media_tile_${item.id}")
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ShopItemMediaBox(
+            mediaType = item.mediaType,
+            mediaDataBase64 = item.mediaDataBase64,
+            emoji = item.emoji,
+            accentHex = if (isVideo) "#00F0FF" else "#10B981",
+            emojiFontSize = 36.sp,
+            showVideoBadge = true,
+            contentDescription = item.title,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // Top badges & host quick actions
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .padding(8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Surface(
+                color = Color.Black.copy(alpha = 0.68f),
+                shape = RoundedCornerShape(999.dp)
             ) {
-                ShopItemMediaBox(
-                    mediaType = item.mediaType,
-                    mediaDataBase64 = item.mediaDataBase64,
-                    emoji = item.emoji,
-                    accentHex = item.accentHex,
-                    emojiFontSize = 26.sp,
-                    showVideoBadge = true,
-                    contentDescription = item.title,
-                    modifier = Modifier
-                        .size(66.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .border(1.dp, ObsidianOutline, RoundedCornerShape(14.dp))
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = item.title,
-                            color = CrispWhite,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (item.isPinned) {
-                            Surface(color = SuccessMint.copy(alpha = 0.2f), shape = RoundedCornerShape(6.dp)) {
-                                Text(
-                                    text = "PINNED",
-                                    color = SuccessMint,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                    }
-                    if (item.description.isNotBlank()) {
-                        Text(
-                            text = item.description,
-                            color = MistGray,
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Text(
-                        text = "${item.category} • ${item.stock} left • ${item.soldCount} sold",
-                        color = if (item.stock > 0) SubtleGray else ErrorRed,
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
                 Text(
-                    text = "$${"%,.2f".format(item.priceUsd)}",
-                    color = SuccessMint,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.ExtraBold
+                    text = when {
+                        item.isPinned -> "PINNED"
+                        isVideo -> "VIDEO"
+                        else -> "PHOTO"
+                    },
+                    color = accent,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                 )
             }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                if (isHost) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(
-                            onClick = onPin,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                            shape = RoundedCornerShape(999.dp)
-                        ) {
-                            Icon(Icons.Rounded.PushPin, contentDescription = null, tint = if (item.isPinned) SuccessMint else MistGray, modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(if (item.isPinned) "Unpin" else "Pin", color = if (item.isPinned) SuccessMint else CrispWhite, style = MaterialTheme.typography.labelSmall)
-                        }
-                        OutlinedButton(
-                            onClick = { onRestock(item.stock + 5) },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                            shape = RoundedCornerShape(999.dp)
-                        ) {
-                            Text("+5 Stock", color = NeonCyan, style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Rounded.Delete, contentDescription = "Remove item", tint = ErrorRed, modifier = Modifier.size(18.dp))
-                    }
-                } else {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+            if (isHost) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.65f))
+                            .clickable(onClick = onPinToggle),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(ObsidianSurface)
-                                .clickable(enabled = qty > 1) { qty-- },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.Remove, contentDescription = "Decrease quantity", tint = CrispWhite, modifier = Modifier.size(15.dp))
-                        }
-                        Text("$qty", color = CrispWhite, fontWeight = FontWeight.Bold)
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(ObsidianSurface)
-                                .clickable(enabled = qty < item.stock) { qty++ },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = "Increase quantity", tint = CrispWhite, modifier = Modifier.size(15.dp))
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.PushPin,
+                            contentDescription = if (item.isPinned) "Unpin" else "Pin to LIVE",
+                            tint = if (item.isPinned) accent else Color.White,
+                            modifier = Modifier.size(14.dp)
+                        )
                     }
-                    Button(
-                        enabled = item.inStock && !isProcessing,
-                        onClick = { onBuy(qty) },
-                        colors = ButtonDefaults.buttonColors(containerColor = PulseCoral),
-                        shape = RoundedCornerShape(999.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                        modifier = Modifier.testTag("buy_item_${item.id}")
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.65f))
+                            .clickable(onClick = onDelete),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = if (item.inStock) "Buy • $${"%,.2f".format(item.priceUsd * qty)}" else "Sold Out",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.labelSmall
+                        Icon(
+                            imageVector = Icons.Rounded.Delete,
+                            contentDescription = "Remove media",
+                            tint = ErrorRed,
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                 }
             }
         }
+
+        // Bottom caption scrim
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.80f))
+                    )
+                )
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = item.title,
+                color = Color.White,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
+

@@ -59,7 +59,7 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.RadioButtonChecked
-import androidx.compose.material.icons.rounded.ShoppingBag
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material.icons.rounded.Visibility
@@ -873,7 +873,7 @@ private fun LiveStageRoom(
                     }
                 }
 
-                // Small floating screen right on LIVE to sell items
+                // Small floating screen right on LIVE to showcase images & videos
                 LiveMiniShopCard(
                     featuredItem = featuredShopItem,
                     totalItemsCount = shopItems.size,
@@ -941,9 +941,9 @@ private fun LiveStageRoom(
                             }
                         }
                         LiveHostIconChip(
-                            icon = Icons.Rounded.ShoppingBag,
-                            tint = SuccessMint,
-                            contentDescription = "LIVE Shop",
+                            icon = Icons.Rounded.PhotoLibrary,
+                            tint = NeonCyan,
+                            contentDescription = "Images & Videos",
                             onClick = { showShopSheet = true }
                         )
                     }
@@ -1015,10 +1015,10 @@ private fun LiveStageRoom(
                         shape = RoundedCornerShape(999.dp),
                         color = Color.Black.copy(alpha = 0.56f),
                         modifier = Modifier
-                            .border(1.dp, SuccessMint.copy(alpha = 0.85f), RoundedCornerShape(999.dp))
+                            .border(1.dp, NeonCyan.copy(alpha = 0.85f), RoundedCornerShape(999.dp))
                             .clip(RoundedCornerShape(999.dp))
                             .clickable { showShopSheet = true }
-                            .testTag("live_viewer_shop_button")
+                            .testTag("live_viewer_media_button")
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -1026,15 +1026,15 @@ private fun LiveStageRoom(
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.ShoppingBag,
-                                contentDescription = "Open LIVE Shop",
-                                tint = SuccessMint,
+                                imageVector = Icons.Rounded.PhotoLibrary,
+                                contentDescription = "Open Images & Videos",
+                                tint = NeonCyan,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = if (shopItems.isNotEmpty()) "Shop (${shopItems.size})" else "Shop",
+                                text = if (shopItems.isNotEmpty()) "Media (${shopItems.size})" else "Images & Videos",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = SuccessMint,
+                                color = NeonCyan,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1
                             )
@@ -1187,13 +1187,12 @@ private fun LiveStageRoom(
                 item = item,
                 isHost = isHost,
                 isProcessing = isShopProcessing,
-                onBuy = { qty -> onBuyShopItem(item, qty) },
                 onPinToggle = {
                     onPinShopItem(item, !item.isPinned)
                     inspectedMiniShopItem = null
                 },
-                onRestock = { newStock ->
-                    onRestockShopItem(item, newStock)
+                onDelete = {
+                    onDeleteShopItem(item)
                     inspectedMiniShopItem = null
                 },
                 onDismiss = { inspectedMiniShopItem = null }

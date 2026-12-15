@@ -362,7 +362,7 @@ fun FeedScreen(
                         }
                     }
 
-                    // Messages pill directly above Following | For You
+                    // Messages pill
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = ObsidianBlack.copy(alpha = 0.62f),
@@ -476,40 +476,7 @@ fun FeedScreen(
                         )
                     }
                 } else {
-                    IconButton(
-                        onClick = onToggleMute,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(ObsidianBlack.copy(alpha = 0.35f))
-                            .testTag("mute_toggle_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                            contentDescription = stringResource(if (isMuted) R.string.action_unmute else R.string.action_mute),
-                            tint = Color.White
-                        )
-                    }
-                }
-
-                if (!isOverlayViewer) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(20.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        FeedModeTab(
-                            label = stringResource(R.string.feed_following),
-                            selected = feedMode == FeedMode.FOLLOWING,
-                            onClick = { onSelectFeedMode(FeedMode.FOLLOWING) },
-                            modifier = Modifier.testTag("feed_tab_following")
-                        )
-                        FeedModeTab(
-                            label = stringResource(R.string.feed_for_you),
-                            selected = feedMode == FeedMode.FOR_YOU,
-                            onClick = { onSelectFeedMode(FeedMode.FOR_YOU) },
-                            modifier = Modifier.testTag("feed_tab_for_you")
-                        )
-                    }
+                    Spacer(modifier = Modifier.weight(1f))
                 }
 
                 Row(
