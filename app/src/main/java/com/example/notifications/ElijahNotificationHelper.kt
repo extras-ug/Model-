@@ -125,7 +125,7 @@ object ElijahNotificationHelper {
                 val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
                 val audioAttrs = AudioAttributes.Builder()
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT)
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
                     .build()
                 val msgChannel = NotificationChannel(
                     MESSAGES_CHANNEL_ID,

@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -30,11 +32,9 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -346,7 +346,7 @@ fun TransactionReceiptDialog(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Rounded.ReceiptLong, contentDescription = null, tint = NeonCyan)
+                Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = null, tint = NeonCyan)
                 Text("Transaction Receipt", fontWeight = FontWeight.Bold)
             }
         },
@@ -943,7 +943,7 @@ fun FinancialCalculatorsCard() {
     val tabs = listOf(
         Triple("FX Swap", Icons.Rounded.CurrencyExchange, NeonCyan),
         Triple("Loan EMI", Icons.Rounded.Calculate, WarningAmber),
-        Triple("Growth", Icons.Rounded.TrendingUp, SuccessMint)
+        Triple("Growth", Icons.AutoMirrored.Rounded.TrendingUp, SuccessMint)
     )
 
     Surface(

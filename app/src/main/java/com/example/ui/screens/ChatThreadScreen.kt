@@ -39,9 +39,9 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.automirrored.rounded.CallMade
+import androidx.compose.material.icons.automirrored.rounded.CallReceived
 import androidx.compose.material.icons.rounded.Call
-import androidx.compose.material.icons.rounded.CallMade
-import androidx.compose.material.icons.rounded.CallReceived
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Done
@@ -397,7 +397,7 @@ fun ChatThreadScreen(
                         onClick = { messageFilter = 1 },
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Rounded.CallMade,
+                                imageVector = Icons.AutoMirrored.Rounded.CallMade,
                                 contentDescription = null,
                                 tint = SuccessMint,
                                 modifier = Modifier.size(16.dp)
@@ -417,7 +417,7 @@ fun ChatThreadScreen(
                         onClick = { messageFilter = 2 },
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Rounded.CallReceived,
+                                imageVector = Icons.AutoMirrored.Rounded.CallReceived,
                                 contentDescription = null,
                                 tint = NeonCyan,
                                 modifier = Modifier.size(16.dp)

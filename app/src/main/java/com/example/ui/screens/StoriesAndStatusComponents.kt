@@ -161,7 +161,7 @@ fun StoriesAndLiveStrip(
                 badgeColor = SuccessMint,
                 showPlus = true,
                 onClick = {
-                    if (hasMyStories && myGroup != null) onOpenStoryGroup(myGroup) else onAddStoryClick()
+                    if (myGroup != null && myGroup.stories.isNotEmpty()) onOpenStoryGroup(myGroup) else onAddStoryClick()
                 },
                 onPlusClick = onAddStoryClick,
                 testTag = "strip_my_status_button"
