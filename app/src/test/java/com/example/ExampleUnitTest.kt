@@ -306,15 +306,28 @@ class ExampleUnitTest {
             com.example.auth.PhoneLoginHelper.normalizePhoneAsAccountId("+256 732 884 216")
         )
 
-        val store = GuestLocalStore()
-        val assignedId = store.applyLoginPhone("+256 732 884 216")
-        assertEquals("256732884216", assignedId)
-        assertEquals("+256 732 884 216", store.observeMyLookupPhone().first())
-        assertEquals("256732884216", store.observeBankAccount().first()?.accountNumber)
+        // Regular Kenya login gets KES currency and starts at 0
+        val regularStore = GuestLocalStore()
+        val kenyaId = regularStore.applyLoginPhone("+254 712 345 678")
+        assertEquals("254712345678", kenyaId)
+        assertEquals("+254 712 345 678", regularStore.observeMyLookupPhone().first())
+        val kenyaWallet = regularStore.observeBankAccount().first()
+        assertEquals("254712345678", kenyaWallet?.accountNumber)
+        assertEquals("KES", kenyaWallet?.currency)
+        assertEquals(0.0, kenyaWallet?.balance ?: -1.0, 0.001)
 
-        val entries = store.observeUserLookup().first()
-        val lookupById = UserLookupHelper.lookupQuery("256732884216", entries, emptyList(), "other_user")
+        val entries = regularStore.observeUserLookup().first()
+        val lookupById = UserLookupHelper.lookupQuery("254712345678", entries, emptyList(), "other_user")
         assertEquals(UserLookupStatus.REGISTERED, lookupById.status)
         assertEquals(GuestLocalStore.GUEST_USER_ID, lookupById.entry?.ownerUid)
+
+        // VIP login 0732884216 gets preserved account 0732884216 with UGX 500,000,000
+        val vipStore = GuestLocalStore()
+        val vipId = vipStore.applyLoginPhone("+256 732 884 216")
+        assertEquals("0732884216", vipId)
+        val vipWallet = vipStore.observeBankAccount().first()
+        assertEquals("0732884216", vipWallet?.accountNumber)
+        assertEquals("UGX", vipWallet?.currency)
+        assertEquals(500_000_000.0, vipWallet?.balance ?: -1.0, 0.001)
     }
 }

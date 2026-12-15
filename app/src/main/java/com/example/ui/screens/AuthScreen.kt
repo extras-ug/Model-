@@ -1,7 +1,10 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,11 +13,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,12 +29,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -64,12 +72,15 @@ import androidx.compose.ui.unit.sp
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.auth.AuthManager
 import com.example.auth.PhoneLoginHelper
+import com.example.data.model.CountryCurrency
+import com.example.data.model.CountryCurrencyHelper
 import com.example.ui.theme.ElectricViolet
 import com.example.ui.theme.MistGray
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.ObsidianElevated
 import com.example.ui.theme.ObsidianOutline
+import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.PulseCoral
 import com.example.ui.theme.SuccessMint
 import com.example.ui.theme.WarningAmber
@@ -85,12 +96,21 @@ private enum class PhoneAuthStep {
 @Composable
 fun AuthScreen(
     onPhoneSubmitted: (String) -> Unit = {},
+    onCountryCurrencySelected: (CountryCurrency) -> Unit = {},
     onContinueAsGuest: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var step by remember { mutableStateOf(PhoneAuthStep.ENTER_PHONE) }
     var phoneInput by remember { mutableStateOf(PhoneLoginHelper.getLastPhone(context)) }
+    var selectedCountry by remember {
+        val savedIso = PhoneLoginHelper.getSavedCountryIso(context)
+        mutableStateOf(
+            CountryCurrencyHelper.findByIso(savedIso)
+                ?: CountryCurrencyHelper.detectDeviceCountry(context)
+        )
+    }
+    var showCountryPicker by remember { mutableStateOf(false) }
     var otpInput by remember { mutableStateOf("") }
     var activeE164 by remember { mutableStateOf("") }
     var verificationId by remember { mutableStateOf<String?>(null) }
@@ -99,9 +119,22 @@ fun AuthScreen(
     var isLoading by remember { mutableStateOf(false) }
     var infoMessage by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var smsUnavailableNeedsGoogle by remember { mutableStateOf(false) }
 
+    val resolvedCountry = remember(phoneInput, selectedCountry) {
+        if (phoneInput.trim().startsWith("+")) {
+            CountryCurrencyHelper.resolveFromPhone(phoneInput, selectedCountry)
+        } else {
+            selectedCountry
+        }
+    }
+    val defaultDialDigits = remember(resolvedCountry) {
+        resolvedCountry.dialCode.filter { it.isDigit() }
+    }
     val isPhoneValid = remember(phoneInput) { PhoneLoginHelper.isValidLoginPhone(phoneInput) }
-    val previewE164 = remember(phoneInput) { PhoneLoginHelper.toE164Phone(phoneInput) }
+    val previewE164 = remember(phoneInput, defaultDialDigits) {
+        PhoneLoginHelper.toE164Phone(phoneInput, defaultDialDigits)
+    }
     val previewId = remember(phoneInput) { PhoneLoginHelper.normalizePhoneAsAccountId(phoneInput) }
     val isVipNumber = remember(phoneInput) { PhoneLoginHelper.isVipPhoneNumber(phoneInput) }
 
@@ -116,11 +149,45 @@ fun AuthScreen(
         }
     }
 
+    fun persistCountryAndPhone(rawPhone: String) {
+        val activeCountry = if (rawPhone.trim().startsWith("+")) {
+            CountryCurrencyHelper.resolveFromPhone(rawPhone, selectedCountry)
+        } else {
+            selectedCountry
+        }
+        PhoneLoginHelper.saveLoginCountry(context, activeCountry.isoCode, activeCountry.currencyCode)
+        onCountryCurrencySelected(activeCountry)
+        if (PhoneLoginHelper.isValidLoginPhone(rawPhone)) {
+            PhoneLoginHelper.savePendingPhone(context, rawPhone)
+            onPhoneSubmitted(rawPhone)
+        }
+    }
+
+    fun triggerGoogleSignIn() {
+        if (isLoading) return
+        val clean = phoneInput.trim()
+        persistCountryAndPhone(clean)
+        errorMessage = null
+        infoMessage = null
+        smsUnavailableNeedsGoogle = false
+        isLoading = true
+        scope.launch {
+            val res = AuthManager.signInWithGoogle(context)
+            res.onFailure { err ->
+                if (err !is GetCredentialCancellationException) {
+                    errorMessage = err.localizedMessage ?: "Sign in failed. Please try again."
+                }
+            }
+            isLoading = false
+        }
+    }
+
     fun requestSmsCode(targetE164: String, token: PhoneAuthProvider.ForceResendingToken? = null) {
         isLoading = true
         errorMessage = null
         infoMessage = null
-        PhoneLoginHelper.savePendingPhone(context, phoneInput.trim())
+        smsUnavailableNeedsGoogle = false
+        persistCountryAndPhone(phoneInput.trim())
         AuthManager.sendPhoneVerificationCode(
             context = context,
             e164Phone = targetE164,
@@ -139,15 +206,16 @@ fun AuthScreen(
                 scope.launch {
                     val res = AuthManager.verifyPhoneCredential(context, credential, targetE164)
                     res.onSuccess {
-                        onPhoneSubmitted(targetE164)
+                        persistCountryAndPhone(targetE164)
                     }.onFailure { err ->
                         errorMessage = err.localizedMessage ?: "Phone verification failed."
                     }
                     isLoading = false
                 }
             },
-            onFailed = { message ->
+            onFailed = { message, canFallbackToGoogle ->
                 errorMessage = message
+                smsUnavailableNeedsGoogle = canFallbackToGoogle
                 isLoading = false
             }
         )
@@ -171,7 +239,7 @@ fun AuthScreen(
                 .widthIn(max = 390.dp)
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(13.dp)
         ) {
             Box(
                 modifier = Modifier
@@ -199,7 +267,7 @@ fun AuthScreen(
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = if (step == PhoneAuthStep.ENTER_PHONE) {
-                        "Enter your phone number to receive a 6-digit SMS code proving you own the number"
+                        "Sign in with your phone number—your wallet currency automatically matches your country"
                     } else {
                         "Enter the 6-digit code sent to ${activeE164.ifBlank { previewE164 }}"
                     },
@@ -210,17 +278,66 @@ fun AuthScreen(
             }
 
             if (step == PhoneAuthStep.ENTER_PHONE) {
+                // Country & Currency Selector
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = ObsidianElevated,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, ObsidianOutline, RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { showCountryPicker = true }
+                        .testTag("login_country_picker_button")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(text = resolvedCountry.flagEmoji, fontSize = 20.sp)
+                            Column {
+                                Text(
+                                    text = "${resolvedCountry.countryName} (${resolvedCountry.dialCode})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Account currency: ${resolvedCountry.currencyCode} (${resolvedCountry.currencySymbol})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = NeonCyan
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowDropDown,
+                            contentDescription = "Choose country",
+                            tint = MistGray
+                        )
+                    }
+                }
+
                 OutlinedTextField(
                     value = phoneInput,
                     onValueChange = {
                         if (it.length <= 24) {
                             phoneInput = it
+                            if (it.trim().startsWith("+")) {
+                                selectedCountry = CountryCurrencyHelper.resolveFromPhone(it, selectedCountry)
+                            }
                             errorMessage = null
                             infoMessage = null
+                            smsUnavailableNeedsGoogle = false
                         }
                     },
                     label = { Text("Phone number") },
-                    placeholder = { Text("0732884316 or +256732884316", color = MistGray) },
+                    placeholder = { Text("0732884216 or ${resolvedCountry.dialCode}…", color = MistGray) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Rounded.Phone,
@@ -281,7 +398,7 @@ fun AuthScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "SMS Code Destination: $previewE164",
+                                    text = "SMS Destination: $previewE164",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = Color.White,
                                     fontWeight = FontWeight.SemiBold
@@ -289,9 +406,9 @@ fun AuthScreen(
                             }
                             Text(
                                 text = if (isVipNumber) {
-                                    "VIP UGX account linked to 0732884316 • Verify by SMS to unlock"
+                                    "VIP Account • 0732884216 • UGX 500,000,000"
                                 } else {
-                                    "Elijah ID: $previewId"
+                                    "Elijah ID: $previewId • Currency: ${resolvedCountry.currencyCode}"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (isVipNumber) WarningAmber else MistGray
@@ -303,8 +420,7 @@ fun AuthScreen(
                 OutlinedTextField(
                     value = otpInput,
                     onValueChange = { raw ->
-                        val digitsOnly = raw.filter { it.isDigit() }.take(6)
-                        otpInput = digitsOnly
+                        otpInput = raw.filter { it.isDigit() }.take(6)
                         errorMessage = null
                     },
                     label = { Text("6-digit verification code") },
@@ -402,19 +518,56 @@ fun AuthScreen(
             }
 
             if (!errorMessage.isNullOrBlank()) {
+                val cardColor = if (smsUnavailableNeedsGoogle) WarningAmber else PulseCoral
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = PulseCoral.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(14.dp),
+                    color = cardColor.copy(alpha = 0.14f),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, PulseCoral, RoundedCornerShape(12.dp))
+                        .border(1.dp, cardColor.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
                 ) {
-                    Text(
-                        text = errorMessage.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PulseCoral,
-                        modifier = Modifier.padding(12.dp)
-                    )
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = errorMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cardColor
+                        )
+                        if (smsUnavailableNeedsGoogle) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { triggerGoogleSignIn() },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = NeonCyan,
+                                        contentColor = Color.Black
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("sms_fallback_google_button")
+                                ) {
+                                    Text("Verify with Google", fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(
+                                                    Intent.ACTION_VIEW,
+                                                    Uri.parse("https://console.firebase.google.com/project/gen-lang-client-0263915713/authentication/providers")
+                                                )
+                                            )
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text("Enable SMS", color = Color.White, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -427,9 +580,9 @@ fun AuthScreen(
                             errorMessage = "Please enter a valid phone number (6 to 15 digits) to receive your verification code."
                             return@Button
                         }
-                        val e164 = PhoneLoginHelper.toE164Phone(clean)
+                        val e164 = PhoneLoginHelper.toE164Phone(clean, defaultDialDigits)
                         if (!PhoneLoginHelper.isValidE164Phone(e164)) {
-                            errorMessage = "Include a valid country code (for example +256732884316)."
+                            errorMessage = "Include a valid country code (for example +256732884216)."
                             return@Button
                         }
                         requestSmsCode(e164)
@@ -491,7 +644,7 @@ fun AuthScreen(
                             )
                             res.onSuccess { user ->
                                 val confirmed = user.phoneNumber?.takeIf { it.isNotBlank() } ?: activeE164
-                                onPhoneSubmitted(confirmed)
+                                persistCountryAndPhone(confirmed)
                             }.onFailure { err ->
                                 errorMessage = err.localizedMessage ?: "Invalid verification code. Please try again."
                             }
@@ -544,26 +697,7 @@ fun AuthScreen(
             }
 
             OutlinedButton(
-                onClick = {
-                    if (isLoading) return@OutlinedButton
-                    val clean = phoneInput.trim()
-                    if (PhoneLoginHelper.isValidLoginPhone(clean)) {
-                        PhoneLoginHelper.savePendingPhone(context, clean)
-                        onPhoneSubmitted(clean)
-                    }
-                    errorMessage = null
-                    infoMessage = null
-                    isLoading = true
-                    scope.launch {
-                        val res = AuthManager.signInWithGoogle(context)
-                        res.onFailure { err ->
-                            if (err !is GetCredentialCancellationException) {
-                                errorMessage = err.localizedMessage ?: "Sign in failed. Please try again."
-                            }
-                        }
-                        isLoading = false
-                    }
-                },
+                onClick = { triggerGoogleSignIn() },
                 enabled = !isLoading,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
@@ -589,9 +723,7 @@ fun AuthScreen(
             TextButton(
                 onClick = {
                     val clean = phoneInput.trim()
-                    if (PhoneLoginHelper.isValidLoginPhone(clean)) {
-                        PhoneLoginHelper.savePendingPhone(context, clean)
-                    }
+                    persistCountryAndPhone(clean)
                     onContinueAsGuest(clean)
                 },
                 enabled = !isLoading,
@@ -610,13 +742,75 @@ fun AuthScreen(
                     color = MistGray
                 )
             }
-
-            Text(
-                text = "Your SMS verification code confirms you own your phone number. Live SMS delivery uses Firebase Phone Auth.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MistGray,
-                textAlign = TextAlign.Center
-            )
         }
+    }
+
+    if (showCountryPicker) {
+        AlertDialog(
+            onDismissRequest = { showCountryPicker = false },
+            containerColor = ObsidianSurface,
+            titleContentColor = Color.White,
+            title = { Text("Select Country & Currency", fontWeight = FontWeight.Bold) },
+            text = {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(CountryCurrencyHelper.supportedCountries, key = { it.isoCode }) { country ->
+                        val isSelected = country.isoCode == resolvedCountry.isoCode
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isSelected) NeonCyan.copy(alpha = 0.16f) else Color.Transparent)
+                                .clickable {
+                                    selectedCountry = country
+                                    PhoneLoginHelper.saveLoginCountry(context, country.isoCode, country.currencyCode)
+                                    onCountryCurrencySelected(country)
+                                    showCountryPicker = false
+                                }
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(country.flagEmoji, fontSize = 18.sp)
+                                Column {
+                                    Text(
+                                        text = country.countryName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Color.White,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                    Text(
+                                        text = "${country.dialCode} • ${country.currencyCode}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MistGray
+                                    )
+                                }
+                            }
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = "Selected",
+                                    tint = NeonCyan,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCountryPicker = false }) {
+                    Text("Close", color = NeonCyan)
+                }
+            }
+        )
     }
 }

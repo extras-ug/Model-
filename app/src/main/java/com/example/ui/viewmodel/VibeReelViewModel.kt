@@ -88,7 +88,8 @@ class VibeReelViewModel(
     initialDisplayName: String? = null,
     initialPhotoUrl: String? = null,
     initialEmail: String? = null,
-    initialPhoneNumber: String? = null
+    initialPhoneNumber: String? = null,
+    initialCurrencyCode: String? = null
 ) : ViewModel() {
 
     private val _selectedTab = MutableStateFlow(MainTab.FEED)
@@ -453,7 +454,8 @@ class VibeReelViewModel(
                 displayNameHint = initialDisplayName,
                 avatarUrlHint = initialPhotoUrl,
                 emailHint = initialEmail,
-                phoneHint = initialPhoneNumber
+                phoneHint = initialPhoneNumber,
+                currencyHint = initialCurrencyCode
             ).onSuccess { assignedId ->
                 if (!initialPhoneNumber.isNullOrBlank() && assignedId.isNotBlank()) {
                     _statusMessage.value = "Welcome! Your Elijah ID is $assignedId"

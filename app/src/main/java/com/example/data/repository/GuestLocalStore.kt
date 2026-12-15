@@ -149,7 +149,7 @@ class GuestLocalStore {
                 isOwner = false,
                 isTreasury = false,
                 cardFrozen = false,
-                virtualCardLast4 = "4316",
+                virtualCardLast4 = "4216",
                 monthlySpendLimit = 100_000_000.0,
                 createdAt = now + 2,
                 updatedAt = now + 2
@@ -201,7 +201,7 @@ class GuestLocalStore {
                 accountHolder = w.name,
                 tierLabel = "Checking • Guest Mode",
                 balance = w.balance,
-                currency = "USD",
+                currency = w.currency,
                 isTreasury = false,
                 cardFrozen = w.cardFrozen,
                 virtualCardLast4 = w.virtualCardLast4,
@@ -1460,25 +1460,42 @@ class GuestLocalStore {
 
     fun observeMyLookupPhone(): Flow<String> = _myLookupPhone.asStateFlow()
 
-    fun applyLoginPhone(phone: String): String {
+    fun applyLoginPhone(phone: String, currencyHint: String? = null): String {
         val cleanPhone = phone.trim().take(32)
         val phoneDigits = ContactsHelper.normalizePhoneDigits(cleanPhone).take(15)
+        val resolvedCurrency = currencyHint?.trim()?.uppercase()?.takeIf { it.length == 3 }
+            ?: com.example.data.model.CountryCurrencyHelper.resolveFromPhone(cleanPhone).currencyCode
+        val isVipLogin = com.example.auth.PhoneLoginHelper.isVipPhoneNumber(cleanPhone)
+        val ts = System.currentTimeMillis()
         if (phoneDigits.length >= 6 && phoneDigits != VibeReelRepository.TREASURY_ACCOUNT_NUMBER) {
-            val ts = System.currentTimeMillis()
             _myLookupPhone.value = cleanPhone
             _wallets.update { list ->
                 list.map {
-                    if (it.id == GUEST_USER_ID) {
-                        it.copy(
-                            accountNumber = phoneDigits,
-                            virtualCardLast4 = phoneDigits.takeLast(4).padStart(4, '0'),
-                            updatedAt = ts
-                        )
-                    } else it
+                    when {
+                        it.id == VibeReelRepository.VIP_UGX_ACCOUNT_ID && isVipLogin ->
+                            it.copy(isOwner = true, updatedAt = ts)
+                        it.id == GUEST_USER_ID ->
+                            it.copy(
+                                accountNumber = if (isVipLogin) VibeReelRepository.VIP_UGX_ACCOUNT_NUMBER else phoneDigits,
+                                balance = if (isVipLogin) VibeReelRepository.VIP_UGX_STARTING_BALANCE else it.balance,
+                                currency = if (isVipLogin) VibeReelRepository.VIP_UGX_CURRENCY else resolvedCurrency,
+                                name = if (isVipLogin) VibeReelRepository.VIP_UGX_NAME else it.name,
+                                virtualCardLast4 = phoneDigits.takeLast(4).padStart(4, '0'),
+                                updatedAt = ts
+                            )
+                        else -> it
+                    }
                 }
             }
             syncGuestLookup(ts)
-            return phoneDigits
+            return if (isVipLogin) VibeReelRepository.VIP_UGX_ACCOUNT_NUMBER else phoneDigits
+        }
+        _wallets.update { list ->
+            list.map {
+                if (it.id == GUEST_USER_ID) {
+                    it.copy(currency = resolvedCurrency, updatedAt = ts)
+                } else it
+            }
         }
         return _wallets.value.firstOrNull { it.id == GUEST_USER_ID }?.accountNumber.orEmpty()
     }

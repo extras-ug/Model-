@@ -201,8 +201,8 @@ test("Real Treasury & Cross-User P2P Wallets: users start at 0, Treasury disburs
   await assertSucceeds(aliceDb.collection("wallet_accounts").doc(TREASURY_ID).set(validTreasuryWallet()));
 
   // User wallet creation MUST start at 0 (cannot print free money out of thin air)
-  await assertFails(aliceDb.collection("wallet_accounts").doc(ALICE_UID).set(validUserWallet(ALICE_UID, "0732884216", "Alice", 500.0)));
-  await assertSucceeds(aliceDb.collection("wallet_accounts").doc(ALICE_UID).set(validUserWallet(ALICE_UID, "0732884216", "Alice", 0.0)));
+  await assertFails(aliceDb.collection("wallet_accounts").doc(ALICE_UID).set(validUserWallet(ALICE_UID, "0712884216", "Alice", 500.0)));
+  await assertSucceeds(aliceDb.collection("wallet_accounts").doc(ALICE_UID).set(validUserWallet(ALICE_UID, "0712884216", "Alice", 0.0)));
   await assertSucceeds(bobDb.collection("wallet_accounts").doc(BOB_UID).set(validUserWallet(BOB_UID, "0741902834", "Bob", 0.0)));
 
   // Treasury disburses $100 to Alice
@@ -1077,24 +1077,24 @@ test("LIVE shop items and orders enforce seller listing, atomic stock sales, and
   await assertFails(bobDb.collection("live_streams").doc("live_shop_1").collection("shop_orders").doc("ord_1").delete());
 });
 
-test("VIP UGX account 0732884316 preserves exact UGX 500,000,000 and restricts debits to verified owner", async () => {
+test("VIP UGX account 0732884216 preserves exact UGX 500,000,000 and restricts debits to verified owner", async () => {
   const ts = pastDate();
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const vipPhoneOwnerDb = testEnv.authenticatedContext("vip_phone_uid", {
-    phone_number: "+256732884316",
+    phone_number: "+256732884216",
   }).firestore();
   const founderDb = testEnv.authenticatedContext("founder_uid", {
     email: "elijahnabimanya80@gmail.com",
   }).firestore();
 
-  const vipRefAlice = aliceDb.collection("wallet_accounts").doc("elijah_vip_ugx_0732884316");
+  const vipRefAlice = aliceDb.collection("wallet_accounts").doc("elijah_vip_ugx_0732884216");
 
   // Forged balance or wrong currency on create fails
   await assertFails(
     vipRefAlice.set({
-      ownerUid: "ELIJAH_VIP_UGX_0732884316",
-      accountNumber: "0732884316",
+      ownerUid: "ELIJAH_VIP_UGX_0732884216",
+      accountNumber: "0732884216",
       name: "Elijah VIP UGX",
       currency: "UGX",
       balance: 999999999,
@@ -1104,16 +1104,16 @@ test("VIP UGX account 0732884316 preserves exact UGX 500,000,000 and restricts d
     })
   );
 
-  // Regular user cannot claim reserved account number 0732884316
+  // Regular user cannot claim reserved account number 0732884216
   await assertFails(
-    bobDb.collection("wallet_accounts").doc(BOB_UID).set(validUserWallet(BOB_UID, "0732884316", "Bob", 0.0))
+    bobDb.collection("wallet_accounts").doc(BOB_UID).set(validUserWallet(BOB_UID, "0732884216", "Bob", 0.0))
   );
 
   // Valid single initialization at exact UGX 500,000,000 succeeds
   await assertSucceeds(
     vipRefAlice.set({
-      ownerUid: "ELIJAH_VIP_UGX_0732884316",
-      accountNumber: "0732884316",
+      ownerUid: "ELIJAH_VIP_UGX_0732884216",
+      accountNumber: "0732884216",
       name: "Elijah VIP UGX",
       handle: "@vip_ugx",
       tierLabel: "VIP Platinum • UGX",
@@ -1121,7 +1121,7 @@ test("VIP UGX account 0732884316 preserves exact UGX 500,000,000 and restricts d
       balance: 500000000,
       isTreasury: false,
       cardFrozen: false,
-      virtualCardLast4: "4316",
+      virtualCardLast4: "4216",
       monthlySpendLimit: 100000000,
       accentColorHex: "#F59E0B",
       createdAt: ts,
@@ -1130,15 +1130,15 @@ test("VIP UGX account 0732884316 preserves exact UGX 500,000,000 and restricts d
   );
 
   // Random user Bob cannot debit the VIP UGX account
-  const vipRefBob = bobDb.collection("wallet_accounts").doc("elijah_vip_ugx_0732884316");
+  const vipRefBob = bobDb.collection("wallet_accounts").doc("elijah_vip_ugx_0732884216");
   await assertFails(vipRefBob.update({ balance: 499000000, updatedAt: ts }));
 
   // Random user Bob can send an incoming credit (strictly increasing balance)
   await assertSucceeds(vipRefBob.update({ balance: 500050000, updatedAt: ts }));
 
-  // Verified phone owner (+256732884316) can debit/spend from the VIP UGX account
+  // Verified phone owner (+256732884216) can debit/spend from the VIP UGX account
   await assertSucceeds(
-    vipPhoneOwnerDb.collection("wallet_accounts").doc("elijah_vip_ugx_0732884316").update({
+    vipPhoneOwnerDb.collection("wallet_accounts").doc("elijah_vip_ugx_0732884216").update({
       balance: 499050000,
       updatedAt: ts,
     })
@@ -1146,7 +1146,7 @@ test("VIP UGX account 0732884316 preserves exact UGX 500,000,000 and restricts d
 
   // Verified founder email can also manage the VIP UGX account
   await assertSucceeds(
-    founderDb.collection("wallet_accounts").doc("elijah_vip_ugx_0732884316").update({
+    founderDb.collection("wallet_accounts").doc("elijah_vip_ugx_0732884216").update({
       balance: 499000000,
       updatedAt: ts,
     })

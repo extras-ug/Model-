@@ -54,10 +54,12 @@ object PhoneLoginHelper {
     private const val KEY_PENDING_PHONE = "pending_login_phone"
     private const val KEY_LAST_PHONE = "last_login_phone"
     private const val KEY_VERIFIED_PHONE = "verified_login_phone"
+    private const val KEY_LOGIN_COUNTRY_ISO = "login_country_iso"
+    private const val KEY_LOGIN_CURRENCY_CODE = "login_currency_code"
 
-    const val VIP_UGX_PHONE_LOCAL = "0732884316"
-    const val VIP_UGX_PHONE_E164 = "+256732884316"
-    const val VIP_UGX_PHONE_TAIL = "732884316"
+    const val VIP_UGX_PHONE_LOCAL = "0732884216"
+    const val VIP_UGX_PHONE_E164 = "+256732884216"
+    const val VIP_UGX_PHONE_TAIL = "732884216"
 
     fun normalizePhoneDigits(raw: String): String =
         raw.filter { it.isDigit() }
@@ -73,17 +75,18 @@ object PhoneLoginHelper {
     /**
      * Converts local or international phone formats into strict E.164 format
      * required by Firebase Phone Authentication.
-     * Local Ugandan numbers starting with 0 (e.g. 0732884316) map to +256732884316.
+     * Local numbers starting with 0 map using the selected country dial code (default +256 Uganda).
      */
     fun toE164Phone(raw: String, defaultCountryCode: String = "256"): String {
         val trimmed = raw.trim()
         val digits = normalizePhoneDigits(trimmed)
+        val cleanCountry = defaultCountryCode.filter { it.isDigit() }.ifBlank { "256" }
         if (digits.isEmpty()) return ""
         return when {
             trimmed.startsWith("+") -> "+$digits"
             digits.startsWith("00") && digits.length > 4 -> "+${digits.drop(2)}"
-            digits.startsWith("0") && digits.length in 9..11 -> "+$defaultCountryCode${digits.drop(1)}"
-            digits.startsWith(defaultCountryCode) && digits.length == defaultCountryCode.length + 9 -> "+$digits"
+            digits.startsWith("0") && digits.length in 9..11 -> "+$cleanCountry${digits.drop(1)}"
+            digits.startsWith(cleanCountry) && digits.length == cleanCountry.length + 9 -> "+$digits"
             else -> "+$digits"
         }
     }
@@ -97,6 +100,29 @@ object PhoneLoginHelper {
         return digits == VIP_UGX_PHONE_LOCAL ||
             digits == "256$VIP_UGX_PHONE_TAIL" ||
             (digits.length >= 9 && digits.takeLast(9) == VIP_UGX_PHONE_TAIL)
+    }
+
+    fun saveLoginCountry(context: Context, isoCode: String, currencyCode: String) {
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_LOGIN_COUNTRY_ISO, isoCode.trim().uppercase())
+            .putString(KEY_LOGIN_CURRENCY_CODE, currencyCode.trim().uppercase())
+            .apply()
+    }
+
+    fun getSavedCountryIso(context: Context): String {
+        return context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LOGIN_COUNTRY_ISO, "")
+            .orEmpty()
+    }
+
+    fun getSavedCurrencyCode(context: Context): String {
+        return context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LOGIN_CURRENCY_CODE, "")
+            .orEmpty()
     }
 
     fun maskPhoneForDisplay(e164OrRaw: String): String {
@@ -199,15 +225,15 @@ object AuthManager {
         resendToken: PhoneAuthProvider.ForceResendingToken? = null,
         onCodeSent: (verificationId: String, token: PhoneAuthProvider.ForceResendingToken) -> Unit,
         onAutoVerified: (credential: PhoneAuthCredential) -> Unit,
-        onFailed: (message: String) -> Unit
+        onFailed: (message: String, canFallbackToGoogle: Boolean) -> Unit
     ) {
         val activity = context.findHostActivity()
         if (activity == null) {
-            onFailed("Unable to start phone verification from this screen. Please reopen the app.")
+            onFailed("Unable to start phone verification from this screen. Please reopen the app.", false)
             return
         }
         if (!PhoneLoginHelper.isValidE164Phone(e164Phone)) {
-            onFailed("Enter a valid phone number with country code (for example +256732884316).")
+            onFailed("Enter a valid phone number with country code (for example +256732884216).", false)
             return
         }
 
@@ -218,7 +244,8 @@ object AuthManager {
 
             override fun onVerificationFailed(e: FirebaseException) {
                 Log.w(TAG, "Phone verification failed for $e164Phone", e)
-                onFailed(friendlyPhoneAuthError(e))
+                val needsFallback = isSmsProviderUnavailable(e)
+                onFailed(friendlyPhoneAuthError(e), needsFallback)
             }
 
             override fun onCodeSent(
@@ -241,8 +268,17 @@ object AuthManager {
             PhoneAuthProvider.verifyPhoneNumber(optionsBuilder.build())
         } catch (e: Exception) {
             Log.e(TAG, "Failed to initiate PhoneAuthProvider", e)
-            onFailed(friendlyPhoneAuthError(e))
+            onFailed(friendlyPhoneAuthError(e), isSmsProviderUnavailable(e))
         }
+    }
+
+    private fun isSmsProviderUnavailable(throwable: Throwable): Boolean {
+        val code = (throwable as? FirebaseAuthException)?.errorCode.orEmpty()
+        val rawMsg = throwable.localizedMessage.orEmpty()
+        return code == "ERROR_OPERATION_NOT_ALLOWED" ||
+            code == "ERROR_APP_NOT_AUTHORIZED" ||
+            code == "ERROR_MISSING_CLIENT_IDENTIFIER" ||
+            rawMsg.contains("operation-not-allowed", ignoreCase = true)
     }
 
     suspend fun verifyPhoneCredential(
@@ -289,9 +325,9 @@ object AuthManager {
         val rawMsg = throwable.localizedMessage.orEmpty()
         return when {
             code == "ERROR_OPERATION_NOT_ALLOWED" || rawMsg.contains("operation-not-allowed", ignoreCase = true) ->
-                "SMS verification is not enabled yet on this Firebase project. Enable the Phone sign-in provider in Firebase Console, or sign in with Google below."
+                "Live SMS is not turned on yet for this Firebase project (gen-lang-client-0263915713). Enable the Phone provider in Firebase Console to receive carrier SMS codes, or verify & continue with Google right now below."
             code == "ERROR_INVALID_PHONE_NUMBER" ->
-                "Invalid phone number format. Include your country code (for example +256732884316)."
+                "Invalid phone number format. Include your country code (for example +256732884216)."
             code == "ERROR_INVALID_VERIFICATION_CODE" || throwable is FirebaseAuthInvalidCredentialsException ->
                 "That verification code is incorrect. Check your SMS and try again."
             code == "ERROR_SESSION_EXPIRED" ->
@@ -301,7 +337,7 @@ object AuthManager {
             throwable is FirebaseTooManyRequestsException || code == "ERROR_TOO_MANY_REQUESTS" ->
                 "Too many SMS requests from this device right now. Wait a few minutes before requesting another code."
             code == "ERROR_APP_NOT_AUTHORIZED" || code == "ERROR_MISSING_CLIENT_IDENTIFIER" ->
-                "App verification is not configured for SMS yet. Add your app SHA-256 fingerprint in Firebase Console (or configure a test phone number), or sign in with Google below."
+                "SMS verification needs your SHA-256 fingerprint configured in Firebase Console (gen-lang-client-0263915713). You can verify & continue with Google right now below."
             else ->
                 rawMsg.ifBlank { "Phone verification failed. Please check your number and try again." }
         }

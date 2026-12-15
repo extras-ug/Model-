@@ -89,6 +89,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.AuthManager
 import com.example.auth.PhoneLoginHelper
 import com.example.auth.authStateFlow
+import com.example.data.model.CountryCurrencyHelper
 import com.example.data.model.ChatConversation
 import com.example.data.model.GiftTarget
 import com.example.data.model.MainTab
@@ -191,10 +192,26 @@ fun AppContent(
 
     val user = currentUser
     var pendingLoginPhone by rememberSaveable { mutableStateOf("") }
+    var pendingLoginCurrency by rememberSaveable {
+        mutableStateOf(
+            PhoneLoginHelper.getSavedCurrencyCode(context).ifBlank {
+                CountryCurrencyHelper.detectDeviceCountry(context).currencyCode
+            }
+        )
+    }
     if (user != null) {
         val resolvedPhone = remember(user.uid, user.phoneNumber, pendingLoginPhone) {
             user.phoneNumber?.takeIf { it.isNotBlank() }
                 ?: pendingLoginPhone.ifBlank { PhoneLoginHelper.consumePendingPhone(context).orEmpty() }
+        }
+        val resolvedCurrency = remember(user.uid, resolvedPhone, pendingLoginCurrency) {
+            val saved = PhoneLoginHelper.getSavedCurrencyCode(context)
+            when {
+                resolvedPhone.trim().startsWith("+") -> CountryCurrencyHelper.resolveFromPhone(resolvedPhone).currencyCode
+                pendingLoginCurrency.isNotBlank() -> pendingLoginCurrency
+                saved.isNotBlank() -> saved
+                else -> CountryCurrencyHelper.detectDeviceCountry(context).currencyCode
+            }
         }
         key(user.uid) {
             ElijahMainShell(
@@ -204,6 +221,7 @@ fun AppContent(
                 initialPhotoUrl = user.photoUrl?.toString(),
                 initialEmail = user.email,
                 initialPhoneNumber = resolvedPhone.takeIf { it.isNotBlank() },
+                initialCurrencyCode = resolvedCurrency,
                 openConversationIdFromNotification = openConversationIdFromNotification,
                 onConsumeOpenConversation = onConsumeOpenConversation,
                 onSignOut = {
@@ -217,6 +235,13 @@ fun AppContent(
             )
         }
     } else if (useGuestMode) {
+        val resolvedCurrency = remember(pendingLoginPhone, pendingLoginCurrency) {
+            when {
+                pendingLoginPhone.trim().startsWith("+") -> CountryCurrencyHelper.resolveFromPhone(pendingLoginPhone).currencyCode
+                pendingLoginCurrency.isNotBlank() -> pendingLoginCurrency
+                else -> CountryCurrencyHelper.detectDeviceCountry(context).currencyCode
+            }
+        }
         key(GuestLocalStore.GUEST_USER_ID) {
             ElijahMainShell(
                 currentUserId = GuestLocalStore.GUEST_USER_ID,
@@ -225,6 +250,7 @@ fun AppContent(
                 initialPhotoUrl = null,
                 initialEmail = null,
                 initialPhoneNumber = pendingLoginPhone.takeIf { it.isNotBlank() },
+                initialCurrencyCode = resolvedCurrency,
                 onSignOut = {
                     useGuestMode = false
                     pendingLoginPhone = ""
@@ -235,6 +261,7 @@ fun AppContent(
     } else {
         AuthScreen(
             onPhoneSubmitted = { phone -> pendingLoginPhone = phone },
+            onCountryCurrencySelected = { country -> pendingLoginCurrency = country.currencyCode },
             onContinueAsGuest = { phone ->
                 pendingLoginPhone = phone
                 useGuestMode = true
@@ -251,6 +278,7 @@ fun ElijahMainShell(
     initialPhotoUrl: String?,
     initialEmail: String? = null,
     initialPhoneNumber: String? = null,
+    initialCurrencyCode: String? = null,
     openConversationIdFromNotification: String? = null,
     onConsumeOpenConversation: () -> Unit = {},
     onSignOut: () -> Unit,
@@ -276,7 +304,8 @@ fun ElijahMainShell(
                     initialDisplayName = initialDisplayName,
                     initialPhotoUrl = initialPhotoUrl,
                     initialEmail = initialEmail,
-                    initialPhoneNumber = initialPhoneNumber
+                    initialPhoneNumber = initialPhoneNumber,
+                    initialCurrencyCode = initialCurrencyCode
                 )
             }
         }

@@ -138,10 +138,11 @@ fun ServicesScreen(
         }
     }
 
+    val walletCurrency = bankAccount?.currency?.takeIf { it.isNotBlank() } ?: "USD"
     val balanceText = if (hideBalance) {
         "••••••"
     } else {
-        "$${"%,.2f".format(netWorth)}"
+        formatWalletAmount(netWorth, walletCurrency)
     }
 
     Column(
@@ -324,28 +325,28 @@ fun ServicesScreen(
                     ) {
                         NetWorthPill(
                             label = "Checking",
-                            value = if (hideBalance) "••••" else "$${"%,.0f".format(checkingBalance)}",
+                            value = if (hideBalance) "••••" else formatWalletAmount(checkingBalance, walletCurrency, compact = true),
                             accent = NeonCyan,
                             modifier = Modifier.weight(1f)
                         )
                         NetWorthPill(
                             label = "Vaults",
-                            value = if (hideBalance) "••••" else "$${"%,.0f".format(totalSaved)}",
+                            value = if (hideBalance) "••••" else formatWalletAmount(totalSaved, walletCurrency, compact = true),
                             accent = SuccessMint,
                             modifier = Modifier.weight(1f)
                         )
                         NetWorthPill(
                             label = "Credit",
-                            value = if (hideBalance) "••••" else "$${"%,.0f".format(activeDebt)}",
+                            value = if (hideBalance) "••••" else formatWalletAmount(activeDebt, walletCurrency, compact = true),
                             accent = WarningAmber,
                             modifier = Modifier.weight(1f)
                         )
                     }
 
-                    val vipUgxWallet = remember(people) {
+                    val vipUgxWallet = remember(people, bankAccount) {
                         people.firstOrNull {
-                            it.accountNumber == "0732884316" || it.currency.equals("UGX", ignoreCase = true)
-                        }
+                            it.accountNumber == "0732884216" || it.currency.equals("UGX", ignoreCase = true)
+                        }?.takeIf { it.accountNumber != bankAccount?.accountNumber }
                     }
                     if (vipUgxWallet != null) {
                         Surface(

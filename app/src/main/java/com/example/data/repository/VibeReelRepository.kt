@@ -12,6 +12,7 @@ import com.example.data.model.CallAudioClip
 import com.example.data.model.CallSession
 import com.example.data.model.ChatConversation
 import com.example.data.model.ChatMessage
+import com.example.data.model.CountryCurrencyHelper
 import com.example.data.model.LibraryVideoClip
 import com.example.data.model.LoanRecord
 import com.example.data.model.NotificationType
@@ -456,11 +457,14 @@ class VibeReelRepository(
         displayNameHint: String? = null,
         avatarUrlHint: String? = null,
         emailHint: String? = null,
-        phoneHint: String? = null
+        phoneHint: String? = null,
+        currencyHint: String? = null
     ): Result<String> {
         val cleanPhone = phoneHint?.trim()?.take(32).orEmpty()
+        val resolvedCurrency = currencyHint?.trim()?.uppercase()?.takeIf { it.length == 3 }
+            ?: CountryCurrencyHelper.resolveFromPhone(cleanPhone).currencyCode
         if (guestStore != null) {
-            val id = if (cleanPhone.isNotBlank()) guestStore.applyLoginPhone(cleanPhone) else ""
+            val id = guestStore.applyLoginPhone(cleanPhone, resolvedCurrency)
             return Result.success(id)
         }
         return try {
@@ -522,7 +526,7 @@ class VibeReelRepository(
                 ).await()
             }
 
-            // 2b. Preserve the dedicated VIP UGX account on 0732884316 (UGX 500,000,000) alongside the USD VIP Founder account
+            // 2b. Preserve the dedicated VIP UGX account on 0732884216 (UGX 500,000,000) alongside the USD VIP Founder account
             runCatching {
                 val vipUgxSnap = vipUgxRef().get().await()
                 if (!vipUgxSnap.exists()) {
@@ -537,7 +541,7 @@ class VibeReelRepository(
                             "currency" to VIP_UGX_CURRENCY,
                             "isTreasury" to false,
                             "cardFrozen" to false,
-                            "virtualCardLast4" to "4316",
+                            "virtualCardLast4" to "4216",
                             "monthlySpendLimit" to 100_000_000.0,
                             "accentColorHex" to "#F59E0B",
                             "createdAt" to FieldValue.serverTimestamp(),
@@ -549,7 +553,7 @@ class VibeReelRepository(
                 Log.w(TAG, "VIP UGX account preservation check skipped", err)
             }
 
-            // 3. Ensure every wallet starts strictly at $0.00; only VIP VIP Member receives the VIP starting disbursement from Treasury
+            // 3. Ensure every wallet starts strictly at 0; only VIP Founder receives the USD VIP starting disbursement from Treasury
             val myWalletSnap = myWalletRef().get().await()
             val walletWasAbsent = !myWalletSnap.exists()
             val expectedTierLabel = if (isVip) VIP_TIER_LABEL else "Checking • Real Wallet"
@@ -564,6 +568,7 @@ class VibeReelRepository(
             if (walletWasAbsent) {
                 val acctNum = claimedPhoneAccountId ?: "0710${abs(uid.hashCode()) % 900000 + 100000}".take(24)
                 val last4 = acctNum.takeLast(4).padStart(4, '0')
+                val walletCurrency = if (isVip) "USD" else resolvedCurrency
                 myWalletRef().set(
                     mapOf(
                         "ownerUid" to uid,
@@ -572,7 +577,7 @@ class VibeReelRepository(
                         "handle" to defaultHandle,
                         "tierLabel" to expectedTierLabel,
                         "balance" to 0.0,
-                        "currency" to "USD",
+                        "currency" to walletCurrency,
                         "isTreasury" to false,
                         "cardFrozen" to false,
                         "virtualCardLast4" to last4,
@@ -584,9 +589,14 @@ class VibeReelRepository(
                 ).await()
             } else {
                 val currentAcctNum = myWalletSnap.getString("accountNumber").orEmpty()
+                val currentBal = (myWalletSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                val currentCurrency = myWalletSnap.getString("currency").orEmpty()
                 val walletUpdates = mutableMapOf<String, Any>()
                 if (isVip && myWalletSnap.getString("tierLabel") != VIP_TIER_LABEL) {
                     walletUpdates["tierLabel"] = VIP_TIER_LABEL
+                }
+                if (!isVip && currentBal == 0.0 && currentCurrency != resolvedCurrency) {
+                    walletUpdates["currency"] = resolvedCurrency
                 }
                 if (claimedPhoneAccountId != null && (currentAcctNum.isBlank() || currentAcctNum.startsWith("0710"))) {
                     walletUpdates["accountNumber"] = claimedPhoneAccountId
@@ -1292,7 +1302,7 @@ class VibeReelRepository(
             val cleanId = newAccountId.trim().replace(Regex("[^a-zA-Z0-9_-]"), "").take(24)
             require(cleanId.length >= 4) { "Account ID must be at least 4 characters (e.g. 0732884216)" }
             require(cleanId != TREASURY_ACCOUNT_NUMBER) { "That Account ID is reserved" }
-            require(cleanId != VIP_UGX_ACCOUNT_NUMBER) { "Account ID 0732884316 is reserved for the VIP UGX account" }
+            require(cleanId != VIP_UGX_ACCOUNT_NUMBER) { "Account ID 0732884216 is reserved for the VIP UGX account" }
 
             val existing = walletAccountsCol().whereEqualTo("accountNumber", cleanId).limit(1).get().await()
             if (!existing.isEmpty && existing.documents.first().id != uid) {
@@ -1408,7 +1418,7 @@ class VibeReelRepository(
                 isVipUgxOwner(currentUser?.phoneNumber, currentUser?.email)
             require(fromAccountId == uid || canSpendFromVipUgx) {
                 if (fromAccountId == VIP_UGX_ACCOUNT_ID) {
-                    "Verify phone number +256732884316 by SMS to send from the VIP UGX account"
+                    "Verify phone number +256732884216 or sign in as the VIP owner to send from the VIP UGX account"
                 } else {
                     "You can only transfer funds from your own wallet"
                 }
@@ -3610,11 +3620,11 @@ class VibeReelRepository(
         const val VIP_TIER_LABEL = "VIP Founder"
         const val VIP_STARTING_BALANCE_USD = 10_000.0
 
-        // Preserved secondary VIP account in UGX on 0732884316
-        const val VIP_UGX_ACCOUNT_ID = "elijah_vip_ugx_0732884316"
-        const val VIP_UGX_OWNER_UID = "ELIJAH_VIP_UGX_0732884316"
-        const val VIP_UGX_ACCOUNT_NUMBER = "0732884316"
-        const val VIP_UGX_PHONE_E164 = "+256732884316"
+        // Preserved secondary VIP account in UGX on 0732884216
+        const val VIP_UGX_ACCOUNT_ID = "elijah_vip_ugx_0732884216"
+        const val VIP_UGX_OWNER_UID = "ELIJAH_VIP_UGX_0732884216"
+        const val VIP_UGX_ACCOUNT_NUMBER = "0732884216"
+        const val VIP_UGX_PHONE_E164 = "+256732884216"
         const val VIP_UGX_NAME = "Elijah VIP UGX"
         const val VIP_UGX_TIER_LABEL = "VIP Platinum • UGX"
         const val VIP_UGX_CURRENCY = "UGX"
@@ -3640,8 +3650,8 @@ class VibeReelRepository(
             if (cleanEmail == VIP_EMAIL) return true
             val digits = phoneNumber.orEmpty().filter { it.isDigit() }
             return digits == VIP_UGX_ACCOUNT_NUMBER ||
-                digits == "256732884316" ||
-                (digits.length >= 9 && digits.takeLast(9) == "732884316")
+                digits == "256732884216" ||
+                (digits.length >= 9 && digits.takeLast(9) == "732884216")
         }
     }
 }
