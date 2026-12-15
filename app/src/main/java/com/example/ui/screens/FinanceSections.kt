@@ -729,7 +729,7 @@ fun BankingSectionContent(
             onShare = {
                 StatementShareHelper.shareText(
                     context = context,
-                    subject = "VibeReel Receipt — ${tx.title}",
+                    subject = "Elijah Receipt — ${tx.title}",
                     body = StatementShareHelper.buildReceiptText(tx)
                 )
             },
@@ -1088,7 +1088,7 @@ fun LoansSectionContent(
                     ) {
                         Column {
                             Text(
-                                text = "Pre-Approved VibeReel Credit",
+                                text = "Pre-Approved Elijah Credit",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = WarningAmber
                             )

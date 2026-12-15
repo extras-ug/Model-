@@ -167,7 +167,7 @@ class GiftViewModel(
             _isProcessing.value = true
             repository.cashOutDiamondsToWallet(amount)
                 .onSuccess { usd ->
-                    _statusMessage.value = "Cashed out $${"%.2f".format(usd)} to your VibeReel Wallet!"
+                    _statusMessage.value = "Cashed out $${"%.2f".format(usd)} to your Elijah Wallet!"
                 }
                 .onFailure { err ->
                     _statusMessage.value = err.localizedMessage ?: "Could not cash out diamonds"

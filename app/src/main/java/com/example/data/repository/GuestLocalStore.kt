@@ -51,9 +51,9 @@ class GuestLocalStore {
     private val _userProfile = MutableStateFlow<UserProfile?>(
         UserProfile(
             userId = GUEST_USER_ID,
-            handle = "@vibereel_guest",
+            handle = "@elijah_guest",
             displayName = "Guest Creator",
-            bio = "Using VibeReel locally without login • Sign in with Google anytime to sync",
+            bio = "Using Elijah locally without login • Sign in with Google anytime to sync",
             avatarUrl = null,
             followersCount = 0L,
             followingCount = 0L,
@@ -74,10 +74,10 @@ class GuestLocalStore {
                 id = "guest_notif_welcome",
                 userId = GUEST_USER_ID,
                 senderId = VibeReelRepository.TREASURY_UID,
-                senderName = "VibeReel",
-                senderHandle = "@vibereel",
+                senderName = "Elijah",
+                senderHandle = "@elijah",
                 type = NotificationType.DISBURSEMENT,
-                title = "Welcome to VibeReel",
+                title = "Welcome to Elijah",
                 body = "Your wallet starts at $0.00. Only verified VIP accounts start with a funded balance. Sign in with Google to receive funds or chat with real users.",
                 isRead = false,
                 createdAt = now
@@ -94,7 +94,7 @@ class GuestLocalStore {
         UserLookupHelper.buildEntriesForUser(
             uid = GUEST_USER_ID,
             displayName = "Guest Creator",
-            handle = "@vibereel_guest",
+            handle = "@elijah_guest",
             accountNumber = "0710884216",
             phoneNumber = "",
             updatedAt = now
@@ -124,7 +124,7 @@ class GuestLocalStore {
                 id = GUEST_USER_ID,
                 ownerUid = GUEST_USER_ID,
                 name = "Guest Creator",
-                handle = "@vibereel_guest",
+                handle = "@elijah_guest",
                 accountNumber = "0710884216",
                 balance = 0.0,
                 accentColorHex = "#FF2D55",
@@ -303,7 +303,7 @@ class GuestLocalStore {
         val reel = Reel(
             id = reelId,
             userId = GUEST_USER_ID,
-            creatorHandle = profile?.handle?.takeIf { it.length in 2..32 } ?: "@vibereel_guest",
+            creatorHandle = profile?.handle?.takeIf { it.length in 2..32 } ?: "@elijah_guest",
             creatorName = profile?.displayName?.takeIf { it.isNotBlank() }?.take(50) ?: "Guest Creator",
             creatorAvatarUrl = profile?.avatarUrl,
             videoUrl = cleanUrl,
@@ -364,7 +364,7 @@ class GuestLocalStore {
         val comment = ReelComment(
             id = "comment_${UUID.randomUUID()}",
             userId = GUEST_USER_ID,
-            authorHandle = profile?.handle?.takeIf { it.length in 2..32 } ?: "@vibereel_guest",
+            authorHandle = profile?.handle?.takeIf { it.length in 2..32 } ?: "@elijah_guest",
             authorAvatarUrl = profile?.avatarUrl,
             reelVisibility = reel.visibility,
             text = cleanText,
@@ -652,7 +652,7 @@ class GuestLocalStore {
             fromName = vault.name,
             toName = guest.name,
             title = "Withdrew from ${vault.name}".take(120),
-            subtitle = "Transferred back to VibeReel Wallet",
+            subtitle = "Transferred back to Elijah Wallet",
             category = TransactionCategory.SAVINGS,
             amount = rounded
         )
@@ -676,7 +676,7 @@ class GuestLocalStore {
             toId = GUEST_USER_ID,
             fromNum = treasury.accountNumber,
             toNum = guest.accountNumber,
-            fromName = "VibeReel Savings",
+            fromName = "Elijah Savings",
             toName = "${vault.name} Vault",
             title = "Interest Earned: ${vault.name}".take(120),
             subtitle = "${vault.apyPercent}% APY yield credited",
@@ -717,10 +717,10 @@ class GuestLocalStore {
         moveFunds(treasury.id, guest.id, roundedPrincipal)
         _loans.update { listOf(loan) + it }
         appendLedger(
-            from = treasury.copy(name = "VibeReel Credit"),
+            from = treasury.copy(name = "Elijah Credit"),
             to = guest,
             title = "Loan Disbursed: $cleanPurpose".take(120),
-            subtitle = "$termMonths mo @ $apr% APR • VibeReel Credit",
+            subtitle = "$termMonths mo @ $apr% APR • Elijah Credit",
             category = TransactionCategory.LOAN,
             amount = roundedPrincipal
         )
@@ -750,7 +750,7 @@ class GuestLocalStore {
         }
         appendLedger(
             from = guest,
-            to = treasury.copy(name = "VibeReel Credit"),
+            to = treasury.copy(name = "Elijah Credit"),
             title = "Loan Repayment: ${loan.purpose}".take(120),
             subtitle = if (newStatus == "PAID") "Paid in full" else "Remaining: $${"%.2f".format(finalRemaining)}",
             category = TransactionCategory.LOAN,
@@ -775,7 +775,7 @@ class GuestLocalStore {
         val treasury = treasuryWallet() ?: return Result.failure(IllegalStateException("Ad service unavailable"))
         if (guest.balance < totalBudget) return Result.failure(IllegalArgumentException("Insufficient wallet balance (needs $${"%.2f".format(totalBudget)})"))
         val cleanTitle = campaignTitle.trim().take(60).ifBlank { "Reel Boost Campaign" }
-        val cleanAudience = targetAudience.trim().ifBlank { "#vibereel" }.take(64)
+        val cleanAudience = targetAudience.trim().ifBlank { "#elijah" }.take(64)
         val ts = System.currentTimeMillis()
         val campaign = AdCampaign(
             id = "ad_${UUID.randomUUID()}",
@@ -795,7 +795,7 @@ class GuestLocalStore {
         _adCampaigns.update { listOf(campaign) + it }
         appendLedger(
             from = guest,
-            to = treasury.copy(name = "VibeReel Ads"),
+            to = treasury.copy(name = "Elijah Ads"),
             title = "Ad Boost: $cleanTitle".take(120),
             subtitle = "$durationDays days • $goal • $cleanAudience".take(160),
             category = TransactionCategory.AD_SPEND,
@@ -1233,7 +1233,7 @@ class GuestLocalStore {
             status = "ACTIVE",
             callerUid = GUEST_USER_ID,
             callerName = myName.ifBlank { "Guest Creator" },
-            callerHandle = myHandle.ifBlank { "@vibereel_guest" },
+            callerHandle = myHandle.ifBlank { "@elijah_guest" },
             calleeUid = otherUid,
             calleeName = conversation.otherName(GUEST_USER_ID),
             calleeHandle = conversation.otherHandle(GUEST_USER_ID),
@@ -1407,7 +1407,7 @@ class GuestLocalStore {
             phoneNumber = contact.phoneNumber.trim().take(32),
             handle = contact.handle.trim().take(32),
             accountNumber = contact.accountNumber.trim().take(24),
-            about = contact.about.trim().ifBlank { "Hey there! I am using VibeReel" }.take(120),
+            about = contact.about.trim().ifBlank { "Hey there! I am using Elijah" }.take(120),
             createdAt = existing?.createdAt ?: ts,
             updatedAt = ts
         )
@@ -1481,7 +1481,7 @@ class GuestLocalStore {
         val entries = UserLookupHelper.buildEntriesForUser(
             uid = GUEST_USER_ID,
             displayName = prof?.displayName ?: wallet?.name ?: "Guest Creator",
-            handle = prof?.handle ?: wallet?.handle ?: "@vibereel_guest",
+            handle = prof?.handle ?: wallet?.handle ?: "@elijah_guest",
             accountNumber = wallet?.accountNumber ?: "",
             phoneNumber = _myLookupPhone.value,
             updatedAt = ts
@@ -1512,18 +1512,18 @@ class GuestLocalStore {
                 Triple("@studio_films", "Studio Films", "#FF2D55")
             )
             val starterVideos = listOf(
-                Triple("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4", "Chasing botanical golden hour motion. Shot handheld at 60fps #cinematography #vibereel", VibeReelCatalog.sounds[0].title),
+                Triple("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4", "Chasing botanical golden hour motion. Shot handheld at 60fps #cinematography #elijah", VibeReelCatalog.sounds[0].title),
                 Triple("https://flutter.github.io/assets-for-api-docs/assets/videos/butterfly.mp4", "Monarch wing speed ramp & emerald color grade breakdown #travel #edit", VibeReelCatalog.sounds[1].title),
-                Triple("https://test-videos.co.uk/vids/jellyfish/mp4/h264/360/Jellyfish_360_10s_1MB.mp4", "Bioluminescent pulse synced cleanly to the snare drop #music #vibereel", VibeReelCatalog.sounds[3].title),
+                Triple("https://test-videos.co.uk/vids/jellyfish/mp4/h264/360/Jellyfish_360_10s_1MB.mp4", "Bioluminescent pulse synced cleanly to the snare drop #music #elijah", VibeReelCatalog.sounds[3].title),
                 Triple("https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4", "Sunday studio ritual: sunlit macro lens, lo-fi chords, zero rush #lifestyle #music", VibeReelCatalog.sounds[2].title),
                 Triple("https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4", "Testing focus pulls & keyframe pacing on our mobile cinema rig #tech #cinematography", VibeReelCatalog.sounds[0].title),
                 Triple("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/friday.mp4", "Afternoon studio sprint straight into twilight grading #travel #edit", VibeReelCatalog.sounds[1].title),
-                Triple("https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4", "3D character animation pass & keyframe lighting breakdown #edit #vibereel", VibeReelCatalog.sounds[4].title),
+                Triple("https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4", "3D character animation pass & keyframe lighting breakdown #edit #elijah", VibeReelCatalog.sounds[4].title),
                 Triple("https://media.w3.org/2010/05/video/movie_300.mp4", "Architectural light study & spatial room acoustic pass #architecture #tech", VibeReelCatalog.sounds[2].title),
                 Triple("https://media.w3.org/2010/05/sintel/trailer.mp4", "Epic fantasy color grading before & after LUT compare #cinematography #edit", VibeReelCatalog.sounds[0].title),
                 Triple("https://test-videos.co.uk/vids/sintel/mp4/h264/360/Sintel_360_10s_1MB.mp4", "Wide anamorphic crop & film grain texture test #travel #lifestyle", VibeReelCatalog.sounds[3].title),
                 Triple("https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4", "VFX compositing layers and futuristic skyline tracking #tech #cinematography", VibeReelCatalog.sounds[1].title),
-                Triple("https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4", "Behind the scenes: mastering 4:3/16:9 adaptive reel exports on VibeReel #lifestyle #vibereel", VibeReelCatalog.sounds[4].title)
+                Triple("https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4", "Behind the scenes: mastering 4:3/16:9 adaptive reel exports on Elijah #lifestyle #elijah", VibeReelCatalog.sounds[4].title)
             )
             return starterVideos.mapIndexed { idx, videoTriple ->
                 val creator = starterCreators[idx]

@@ -112,7 +112,7 @@ fun AuthScreen(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = "VibeReel logo",
+                    contentDescription = "Elijah logo",
                     tint = Color.White,
                     modifier = Modifier.size(50.dp)
                 )
@@ -120,7 +120,7 @@ fun AuthScreen(
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "VibeReel",
+                    text = "Elijah",
                     style = MaterialTheme.typography.headlineMedium,
                     color = Color.White,
                     fontWeight = FontWeight.Bold
@@ -197,7 +197,7 @@ fun AuthScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "Your VibeReel ID will be: $previewId",
+                            text = "Your Elijah ID will be: $previewId",
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White,
                             fontWeight = FontWeight.SemiBold
@@ -335,7 +335,7 @@ fun AuthScreen(
             }
 
             Text(
-                text = "Your phone number becomes your VibeReel ID and matches friends automatically. Verified securely with your Google account.",
+                text = "Your phone number becomes your Elijah ID and matches friends automatically. Verified securely with your Google account.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MistGray,
                 textAlign = TextAlign.Center

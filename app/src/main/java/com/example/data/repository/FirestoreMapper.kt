@@ -82,16 +82,16 @@ internal object FirestoreMapper {
             .replace(Regex("Elijah\\s+Creator\\s+Fund", RegexOption.IGNORE_CASE), "Creator Fund")
             .replace(Regex("Elijah\\s+Creator", RegexOption.IGNORE_CASE), "Creator")
             .replace(Regex("Elijah\\s+Checking", RegexOption.IGNORE_CASE), "Checking")
-            .replace(Regex("Elijah\\s+Credit", RegexOption.IGNORE_CASE), "VibeReel Credit")
-            .replace(Regex("Elijah\\s+Ads", RegexOption.IGNORE_CASE), "VibeReel Ads")
+            .replace(Regex("Elijah\\s+Credit", RegexOption.IGNORE_CASE), "Elijah Credit")
+            .replace(Regex("Elijah\\s+Ads", RegexOption.IGNORE_CASE), "Elijah Ads")
             .replace(Regex("Elijah\\s+ID", RegexOption.IGNORE_CASE), "Account ID")
             .replace(Regex("Elijah\\s+Account\\s+ID", RegexOption.IGNORE_CASE), "Account ID")
             .replace(Regex("@elijah_treasury", RegexOption.IGNORE_CASE), "@platform")
             .replace(Regex("@elijah_studio", RegexOption.IGNORE_CASE), "@studio_films")
-            .replace(Regex("@elijah_creator", RegexOption.IGNORE_CASE), "@vibereel_creator")
-            .replace(Regex("@elijah", RegexOption.IGNORE_CASE), "@vibereel")
-            .replace(Regex("#elijah", RegexOption.IGNORE_CASE), "#vibereel")
-            .replace(Regex("Elijah", RegexOption.IGNORE_CASE), "VibeReel")
+            .replace(Regex("@elijah_creator", RegexOption.IGNORE_CASE), "@elijah_creator")
+            .replace(Regex("@elijah", RegexOption.IGNORE_CASE), "@elijah")
+            .replace(Regex("#elijah", RegexOption.IGNORE_CASE), "#elijah")
+            .replace(Regex("Elijah", RegexOption.IGNORE_CASE), "Elijah")
     }
 
     fun toUserProfile(doc: DocumentSnapshot): UserProfile? {
@@ -99,7 +99,7 @@ internal object FirestoreMapper {
         return UserProfile(
             id = doc.id,
             userId = doc.getString("userId") ?: doc.id,
-            handle = sanitizeBrand(doc.getString("handle") ?: "@vibereel_creator"),
+            handle = sanitizeBrand(doc.getString("handle") ?: "@elijah_creator"),
             displayName = sanitizeBrand(doc.getString("displayName") ?: "Creator"),
             bio = sanitizeBrand(doc.getString("bio") ?: ""),
             avatarUrl = doc.getString("avatarUrl"),
@@ -175,7 +175,7 @@ internal object FirestoreMapper {
         return PersonAccount(
             id = doc.id,
             ownerUid = ownerUid,
-            name = sanitizeBrand(doc.getString("name") ?: "VibeReel Wallet"),
+            name = sanitizeBrand(doc.getString("name") ?: "Elijah Wallet"),
             handle = sanitizeBrand(doc.getString("handle") ?: "@user"),
             accountNumber = doc.getString("accountNumber") ?: "",
             balance = doc.doubleVal("balance", 0.0),
@@ -260,7 +260,7 @@ internal object FirestoreMapper {
             reelId = doc.getString("reelId") ?: "",
             campaignTitle = sanitizeBrand(doc.getString("campaignTitle") ?: ""),
             goal = doc.getString("goal") ?: "Views",
-            targetAudience = sanitizeBrand(doc.getString("targetAudience") ?: "#vibereel"),
+            targetAudience = sanitizeBrand(doc.getString("targetAudience") ?: "#elijah"),
             dailyBudget = doc.doubleVal("dailyBudget", 25.0),
             totalBudget = doc.doubleVal("totalBudget", 100.0),
             impressions = doc.longVal("impressions", 0L),
@@ -460,8 +460,8 @@ internal object FirestoreMapper {
             id = doc.id,
             userId = doc.getString("userId") ?: "",
             senderId = doc.getString("senderId") ?: "",
-            senderName = sanitizeBrand(doc.getString("senderName") ?: "VibeReel"),
-            senderHandle = sanitizeBrand(doc.getString("senderHandle") ?: "@vibereel"),
+            senderName = sanitizeBrand(doc.getString("senderName") ?: "Elijah"),
+            senderHandle = sanitizeBrand(doc.getString("senderHandle") ?: "@elijah"),
             type = type,
             title = sanitizeBrand(doc.getString("title") ?: "Notification"),
             body = sanitizeBrand(doc.getString("body") ?: ""),
@@ -542,10 +542,10 @@ internal object FirestoreMapper {
             status = doc.getString("status") ?: "RINGING",
             callerUid = doc.getString("callerUid") ?: "",
             callerName = sanitizeBrand(doc.getString("callerName") ?: "Member"),
-            callerHandle = sanitizeBrand(doc.getString("callerHandle") ?: "@vibereel"),
+            callerHandle = sanitizeBrand(doc.getString("callerHandle") ?: "@elijah"),
             calleeUid = doc.getString("calleeUid") ?: "",
             calleeName = sanitizeBrand(doc.getString("calleeName") ?: "Member"),
-            calleeHandle = sanitizeBrand(doc.getString("calleeHandle") ?: "@vibereel"),
+            calleeHandle = sanitizeBrand(doc.getString("calleeHandle") ?: "@elijah"),
             participantUids = participants,
             callerMuted = doc.getBoolean("callerMuted") ?: false,
             calleeMuted = doc.getBoolean("calleeMuted") ?: false,

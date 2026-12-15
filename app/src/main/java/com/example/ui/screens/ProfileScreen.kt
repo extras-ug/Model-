@@ -130,8 +130,8 @@ fun ProfileScreen(
     }
 
     val displayName = userProfile?.displayName?.ifBlank { "Creator" } ?: "Creator"
-    val handle = userProfile?.handle?.ifBlank { "@vibereel_creator" } ?: "@vibereel_creator"
-    val bio = userProfile?.bio?.ifBlank { "Creating reels, mixes & designs on VibeReel" } ?: "Creating reels, mixes & designs on VibeReel"
+    val handle = userProfile?.handle?.ifBlank { "@elijah_creator" } ?: "@elijah_creator"
+    val bio = userProfile?.bio?.ifBlank { "Creating reels, mixes & designs on Elijah" } ?: "Creating reels, mixes & designs on Elijah"
 
     Column(
         modifier = Modifier
@@ -287,7 +287,7 @@ fun ProfileScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "VibeReel ID: ${accountNumber.ifBlank { "Assigning…" }}",
+                                text = "Elijah ID: ${accountNumber.ifBlank { "Assigning…" }}",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold
@@ -304,7 +304,7 @@ fun ProfileScreen(
                             IconButton(
                                 onClick = {
                                     clipboard.setText(AnnotatedString(accountNumber))
-                                    Toast.makeText(context, "Copied VibeReel ID: $accountNumber", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Copied Elijah ID: $accountNumber", Toast.LENGTH_SHORT).show()
                                 },
                                 modifier = Modifier
                                     .size(40.dp)
@@ -312,7 +312,7 @@ fun ProfileScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.ContentCopy,
-                                    contentDescription = "Copy VibeReel ID",
+                                    contentDescription = "Copy Elijah ID",
                                     tint = NeonCyan,
                                     modifier = Modifier.size(18.dp)
                                 )

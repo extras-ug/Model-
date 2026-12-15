@@ -456,7 +456,7 @@ class VibeReelViewModel(
                 phoneHint = initialPhoneNumber
             ).onSuccess { assignedId ->
                 if (!initialPhoneNumber.isNullOrBlank() && assignedId.isNotBlank()) {
-                    _statusMessage.value = "Welcome! Your VibeReel ID is $assignedId"
+                    _statusMessage.value = "Welcome! Your Elijah ID is $assignedId"
                 }
             }.onFailure { err ->
                 Log.w(TAG, "Initial seed warning", err)
@@ -1410,7 +1410,7 @@ class VibeReelViewModel(
         }
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@vibereel" } ?: "@vibereel"
+        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
         viewModelScope.launch {
             repository.getOrCreateConversation(
                 otherUid = person.ownerUid,
@@ -1430,7 +1430,7 @@ class VibeReelViewModel(
         val conv = _activeConversation.value ?: return
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@vibereel" } ?: "@vibereel"
+        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
         viewModelScope.launch {
             repository.sendMessage(
                 conversation = conv,
@@ -1454,7 +1454,7 @@ class VibeReelViewModel(
         if (conversation.id.isBlank() || clean.isEmpty()) return
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@vibereel" } ?: "@vibereel"
+        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
         viewModelScope.launch {
             repository.sendMessage(
                 conversation = conversation,
@@ -1481,7 +1481,7 @@ class VibeReelViewModel(
         if (otherUid.isBlank() || otherUid == currentUserId || text.isBlank()) return
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@vibereel" } ?: "@vibereel"
+        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
         viewModelScope.launch {
             repository.getOrCreateConversation(
                 otherUid = otherUid,
@@ -1520,7 +1520,7 @@ class VibeReelViewModel(
         }
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@vibereel" } ?: "@vibereel"
+        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
         viewModelScope.launch {
             _chatUploadState.value = ChatUploadState(isUploading = true, progress = 0.05f, statusLabel = "Reading file…")
             val mediaResult = withContext(Dispatchers.IO) {
@@ -1574,7 +1574,7 @@ class VibeReelViewModel(
         }
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@vibereel" } ?: "@vibereel"
+        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
         viewModelScope.launch {
             _chatUploadState.value = ChatUploadState(isUploading = true, fileName = audioFile.name, progress = 0.1f, statusLabel = "Sending voice note…")
             val mediaResult = withContext(Dispatchers.IO) {
@@ -1619,7 +1619,7 @@ class VibeReelViewModel(
         val conv = _activeConversation.value ?: return
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@vibereel" } ?: "@vibereel"
+        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
         viewModelScope.launch {
             repository.sendVideoLinkMessage(
                 conversation = conv,
@@ -1698,7 +1698,7 @@ class VibeReelViewModel(
         }
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@vibereel" } ?: "@vibereel"
+        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
         viewModelScope.launch {
             _chatUploadState.value = ChatUploadState(
                 isUploading = true,
@@ -1749,7 +1749,7 @@ class VibeReelViewModel(
         if (conversation.id.isBlank()) return
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@vibereel" } ?: "@vibereel"
+        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
         viewModelScope.launch {
             repository.startCall(
                 conversation = conversation,
@@ -1854,7 +1854,7 @@ class VibeReelViewModel(
             repository.upsertContact(contact)
                 .onSuccess { saved ->
                     _statusMessage.value = if (saved.isOnVibeReel) {
-                        "Saved ${saved.displayName} (On VibeReel)"
+                        "Saved ${saved.displayName} (On Elijah)"
                     } else {
                         "Saved ${saved.displayName} to contacts"
                     }
@@ -1872,7 +1872,7 @@ class VibeReelViewModel(
             handle = person.handle,
             accountNumber = person.accountNumber,
             linkedUid = person.ownerUid,
-            about = "On VibeReel • ${person.handle}",
+            about = "On Elijah • ${person.handle}",
             source = "DIRECTORY"
         )
         saveContact(contact)
@@ -1888,7 +1888,7 @@ class VibeReelViewModel(
             handle = conv.otherHandle(currentUserId),
             accountNumber = matched?.accountNumber.orEmpty(),
             linkedUid = otherUid,
-            about = "On VibeReel • ${conv.otherHandle(currentUserId)}",
+            about = "On Elijah • ${conv.otherHandle(currentUserId)}",
             source = "MANUAL"
         )
         saveContact(contact)
@@ -1979,7 +1979,7 @@ class VibeReelViewModel(
                     }
                 }
                 _lastAutoSyncSummary.value = if (matchedTotal > 0) {
-                    "Auto-synced ${entries.size} contacts • $matchedTotal on VibeReel"
+                    "Auto-synced ${entries.size} contacts • $matchedTotal on Elijah"
                 } else {
                     "Auto-synced ${entries.size} phone contacts"
                 }
@@ -2029,9 +2029,9 @@ class VibeReelViewModel(
                 if (repository.upsertContact(u).isSuccess) updatedCount++
             }
             _statusMessage.value = if (updatedCount == 1) {
-                "1 contact is now registered on VibeReel (green tick updated)"
+                "1 contact is now registered on Elijah (green tick updated)"
             } else {
-                "$updatedCount contacts are now registered on VibeReel (green ticks updated)"
+                "$updatedCount contacts are now registered on Elijah (green ticks updated)"
             }
         }
     }
@@ -2067,7 +2067,7 @@ class VibeReelViewModel(
             handle = entry.handle,
             accountNumber = entry.accountNumber,
             linkedUid = entry.ownerUid,
-            about = "On VibeReel • ${entry.handle.ifBlank { "Verified" }}",
+            about = "On Elijah • ${entry.handle.ifBlank { "Verified" }}",
             source = "DIRECTORY"
         )
         saveContact(contact)
@@ -2080,7 +2080,7 @@ class VibeReelViewModel(
             id = entry.ownerUid,
             ownerUid = entry.ownerUid,
             name = entry.displayName,
-            handle = entry.handle.ifBlank { "@vibereel" },
+            handle = entry.handle.ifBlank { "@elijah" },
             accountNumber = entry.accountNumber
         )
         startChatWithUser(person)
@@ -2100,17 +2100,17 @@ class VibeReelViewModel(
 
     fun startChatWithContact(contact: SavedContact) {
         if (!contact.isOnVibeReel) {
-            _statusMessage.value = "${contact.displayName} isn't on VibeReel yet — send an invite!"
+            _statusMessage.value = "${contact.displayName} isn't on Elijah yet — send an invite!"
             return
         }
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@vibereel" } ?: "@vibereel"
+        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
         viewModelScope.launch {
             repository.getOrCreateConversation(
                 otherUid = contact.linkedUid,
                 otherName = contact.displayName,
-                otherHandle = contact.handle.ifBlank { "@vibereel" },
+                otherHandle = contact.handle.ifBlank { "@elijah" },
                 myName = myName,
                 myHandle = myHandle
             ).onSuccess { conv ->
@@ -2123,17 +2123,17 @@ class VibeReelViewModel(
 
     fun startCallWithContact(contact: SavedContact, callType: String) {
         if (!contact.isOnVibeReel) {
-            _statusMessage.value = "${contact.displayName} isn't on VibeReel yet — send an invite!"
+            _statusMessage.value = "${contact.displayName} isn't on Elijah yet — send an invite!"
             return
         }
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@vibereel" } ?: "@vibereel"
+        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
         viewModelScope.launch {
             repository.getOrCreateConversation(
                 otherUid = contact.linkedUid,
                 otherName = contact.displayName,
-                otherHandle = contact.handle.ifBlank { "@vibereel" },
+                otherHandle = contact.handle.ifBlank { "@elijah" },
                 myName = myName,
                 myHandle = myHandle
             ).onSuccess { conv ->

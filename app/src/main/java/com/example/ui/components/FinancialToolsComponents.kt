@@ -163,7 +163,7 @@ object StatementShareHelper {
         val netWorth = checking + totalSaved - activeDebt
         val dateStr = SimpleDateFormat("MMM d, yyyy HH:mm", Locale.getDefault()).format(Date())
         return buildString {
-            appendLine("VibeReel Account Statement")
+            appendLine("Elijah Account Statement")
             appendLine("Generated: $dateStr")
             appendLine("Account Holder: ${bankAccount?.accountHolder ?: "Member"}")
             appendLine("Account ID: ${bankAccount?.accountNumber?.ifBlank { "Pending" } ?: "Pending"}")
@@ -184,7 +184,7 @@ object StatementShareHelper {
     }
 
     fun buildReceiptText(tx: BankTransaction): String = buildString {
-        appendLine("VibeReel Transaction Receipt")
+        appendLine("Elijah Transaction Receipt")
         appendLine("------------------------------")
         appendLine("Status: Completed")
         appendLine("Title: ${tx.title}")
@@ -547,7 +547,7 @@ fun VirtualBankCardView(
     val last4 = bankAccount?.virtualCardLast4?.takeLast(4)?.ifBlank { "8419" } ?: "8419"
     val limit = (bankAccount?.monthlySpendLimit ?: 5000.0).coerceAtLeast(100.0)
     val usedFraction = (totalSpentThisMonth / limit).toFloat().coerceIn(0f, 1f)
-    val holderName = bankAccount?.accountHolder?.ifBlank { "VIBEREEL MEMBER" }?.uppercase() ?: "VIBEREEL MEMBER"
+    val holderName = bankAccount?.accountHolder?.ifBlank { "ELIJAH MEMBER" }?.uppercase() ?: "ELIJAH MEMBER"
     val accountId = bankAccount?.accountNumber?.ifBlank { "PENDING" } ?: "PENDING"
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -609,7 +609,7 @@ fun VirtualBankCardView(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "VIBEREEL",
+                            text = "ELIJAH",
                             style = MaterialTheme.typography.titleMedium,
                             color = Color.White,
                             fontWeight = FontWeight.ExtraBold,

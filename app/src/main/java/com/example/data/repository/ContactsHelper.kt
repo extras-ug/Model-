@@ -177,9 +177,9 @@ object ContactsHelper {
             accountNumber = matchedAcct,
             linkedUid = linkedUid,
             about = if (isRegistered) {
-                "On VibeReel • ${matchedHandle.ifBlank { "Verified" }}"
+                "On Elijah • ${matchedHandle.ifBlank { "Verified" }}"
             } else {
-                "Hey there! I am using VibeReel"
+                "Hey there! I am using Elijah"
             },
             source = source
         )
@@ -263,12 +263,12 @@ object ContactsHelper {
 
     fun shareInvite(context: Context, contactName: String) {
         val cleanName = contactName.trim().ifBlank { "there" }
-        val shareText = "Hey $cleanName! Join me on VibeReel to chat, share videos, send audio tones, and make audio/video calls in real time."
+        val shareText = "Hey $cleanName! Join me on Elijah to chat, share videos, send audio tones, and make audio/video calls in real time."
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, shareText)
         }
-        val chooser = Intent.createChooser(intent, "Invite $cleanName to VibeReel").apply {
+        val chooser = Intent.createChooser(intent, "Invite $cleanName to Elijah").apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { context.startActivity(chooser) }

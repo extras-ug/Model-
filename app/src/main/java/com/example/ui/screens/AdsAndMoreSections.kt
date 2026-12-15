@@ -304,7 +304,7 @@ fun AdsSectionContent(
         var selectedReelId by remember { mutableStateOf(availableReels.firstOrNull()?.id.orEmpty()) }
         var titleInput by remember { mutableStateOf("Spotlight Boost") }
         var selectedGoal by remember { mutableStateOf("Views") }
-        var audienceTag by remember { mutableStateOf("#vibereel") }
+        var audienceTag by remember { mutableStateOf("#elijah") }
         var dailyBudgetInput by remember { mutableStateOf("20") }
         var durationDays by remember { mutableIntStateOf(5) }
 
@@ -531,7 +531,7 @@ fun MoreServicesSectionContent(
                     )
                     StatementShareHelper.shareText(
                         context = context,
-                        subject = "VibeReel Account Statement",
+                        subject = "Elijah Account Statement",
                         body = statement
                     )
                 },
@@ -553,7 +553,7 @@ fun MoreServicesSectionContent(
 
         item {
             ServiceActionRowCard(
-                title = "Promote Reels with VibeReel Ads",
+                title = "Promote Reels with Elijah Ads",
                 subtitle = "Launch targeted ad campaigns for the 10-reel feed break",
                 icon = Icons.Rounded.Campaign,
                 accent = PulseCoral,

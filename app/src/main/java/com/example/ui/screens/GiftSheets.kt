@@ -553,7 +553,7 @@ fun CoinTopUpBottomSheet(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Converts from your in-app VibeReel Wallet",
+                        text = "Converts from your in-app Elijah Wallet",
                         style = MaterialTheme.typography.bodySmall,
                         color = MistGray
                     )
@@ -675,7 +675,7 @@ fun CoinTopUpBottomSheet(
             ) {
                 Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, tint = NeonCyan)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Open VibeReel Wallet", color = Color.White)
+                Text("Open Elijah Wallet", color = Color.White)
             }
             Spacer(modifier = Modifier.height(10.dp))
         }
@@ -845,7 +845,7 @@ fun CreatorGiftsHubSheet(
                     ) {
                         Column {
                             Text(
-                                text = "Cash Out to VibeReel Wallet",
+                                text = "Cash Out to Elijah Wallet",
                                 color = SuccessMint,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold

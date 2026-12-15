@@ -96,7 +96,7 @@ fun RegistrationTickBadge(
     ) {
         Icon(
             imageVector = if (isRegistered) Icons.Rounded.CheckCircle else Icons.Rounded.Cancel,
-            contentDescription = if (isRegistered) "Registered on VibeReel" else "Not registered on VibeReel",
+            contentDescription = if (isRegistered) "Registered on Elijah" else "Not registered on Elijah",
             tint = if (isRegistered) SuccessMint else ErrorRed,
             modifier = Modifier.size(size - 2.dp)
         )
@@ -158,9 +158,9 @@ fun LookupStatusBanner(
                 Text(
                     text = when {
                         isChecking -> "Checking registration directory…"
-                        isSelf -> "This is your own VibeReel account"
-                        isRegistered -> "Registered on VibeReel: ${result.entry?.displayName.orEmpty()}"
-                        else -> "Not registered on VibeReel"
+                        isSelf -> "This is your own Elijah account"
+                        isRegistered -> "Registered on Elijah: ${result.entry?.displayName.orEmpty()}"
+                        else -> "Not registered on Elijah"
                     },
                     style = MaterialTheme.typography.labelLarge,
                     color = Color.White,
@@ -309,16 +309,16 @@ fun LookupResultCard(
                     )
                     Text(
                         text = when {
-                            isChecking -> "Checking VibeReel directory"
+                            isChecking -> "Checking Elijah directory"
                             isSelf -> "Registered • Your own account"
                             isRegistered -> {
                                 val meta = listOfNotNull(
                                     result.entry?.handle?.takeIf { it.isNotBlank() },
                                     result.entry?.accountNumber?.takeIf { it.isNotBlank() }?.let { "ID $it" }
                                 ).joinToString(" • ")
-                                if (meta.isNotBlank()) "Registered on VibeReel • $meta" else "Registered on VibeReel"
+                                if (meta.isNotBlank()) "Registered on Elijah • $meta" else "Registered on Elijah"
                             }
-                            else -> "Not registered on VibeReel"
+                            else -> "Not registered on Elijah"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = accent,
@@ -537,7 +537,7 @@ fun MyDiscoverabilitySheet(
                             if (currentLookupPhone.isNotBlank()) append(" • Phone: $currentLookupPhone")
                         }
                         clipboard.setText(AnnotatedString(card))
-                        Toast.makeText(context, "Copied VibeReel contact card", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Copied Elijah contact card", Toast.LENGTH_SHORT).show()
                     },
                     modifier = Modifier
                         .weight(1f)
@@ -550,7 +550,7 @@ fun MyDiscoverabilitySheet(
                 OutlinedButton(
                     onClick = {
                         val shareText = buildString {
-                            append("Add me on VibeReel!")
+                            append("Add me on Elijah!")
                             if (myHandle.isNotBlank()) append(" Handle: $myHandle")
                             if (myAccountNumber.isNotBlank()) append(" | ID: $myAccountNumber")
                             if (currentLookupPhone.isNotBlank()) append(" | Phone: $currentLookupPhone")
@@ -560,7 +560,7 @@ fun MyDiscoverabilitySheet(
                             putExtra(Intent.EXTRA_TEXT, shareText)
                         }
                         runCatching {
-                            context.startActivity(Intent.createChooser(intent, "Share my VibeReel contact").apply {
+                            context.startActivity(Intent.createChooser(intent, "Share my Elijah contact").apply {
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             })
                         }

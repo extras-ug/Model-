@@ -272,7 +272,7 @@ fun InboxScreen(
                     id = entry.ownerUid,
                     ownerUid = entry.ownerUid,
                     name = entry.displayName.ifBlank { entry.handle.ifBlank { "Member" } },
-                    handle = entry.handle.ifBlank { "@vibereel" },
+                    handle = entry.handle.ifBlank { "@elijah" },
                     accountNumber = entry.accountNumber
                 )
             }
@@ -789,7 +789,7 @@ fun InboxScreen(
                                         QuickContactActionRow(
                                             icon = Icons.Rounded.VerifiedUser,
                                             tint = SuccessMint,
-                                            title = if (myAccountNumber.isNotBlank()) "My ID: $myAccountNumber" else "My VibeReel ID & phone",
+                                            title = if (myAccountNumber.isNotBlank()) "My ID: $myAccountNumber" else "My Elijah ID & phone",
                                             subtitle = if (myLookupPhone.isNotBlank()) {
                                                 "Phone: $myLookupPhone • Friends see green tick"
                                             } else {
@@ -825,7 +825,7 @@ fun InboxScreen(
                             if (savedOnApp.isNotEmpty()) {
                                 item(key = "section_saved_on_app") {
                                     Text(
-                                        text = "Contacts on VibeReel (${savedOnApp.size})",
+                                        text = "Contacts on Elijah (${savedOnApp.size})",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = SuccessMint,
                                         fontWeight = FontWeight.Bold,
@@ -1149,7 +1149,7 @@ fun InboxScreen(
                     }
                     if (matchingSaved.isEmpty() && filteredUsers.isEmpty() && pickerLookupResult == null) {
                         Text(
-                            text = "No contacts on VibeReel yet. Search by phone, @handle, or ID above.",
+                            text = "No contacts on Elijah yet. Search by phone, @handle, or ID above.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MistGray,
                             modifier = Modifier.padding(vertical = 8.dp)

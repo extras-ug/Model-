@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/vibereel_launcher_fg_1796826330123"
+        android:drawable="@drawable/elijah_launcher_fg"
         android:gravity="center" />
 </layer-list>

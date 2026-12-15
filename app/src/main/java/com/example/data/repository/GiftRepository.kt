@@ -449,7 +449,7 @@ class GiftRepository(
                         "fromAccountNumber" to acctNum,
                         "toAccountNumber" to "0700000001",
                         "fromName" to name,
-                        "toName" to "VibeReel Coin Store",
+                        "toName" to "Elijah Coin Store",
                         "participantUids" to listOf(uid),
                         "title" to "Bought ${pack.coins} Gift Coins",
                         "subtitle" to pack.bonusLabel.ifBlank { "In-app coin pack" },
@@ -577,7 +577,7 @@ class GiftRepository(
                         "toName" to name,
                         "participantUids" to listOf(uid),
                         "title" to "Diamond Cash-Out ($amount diamonds)",
-                        "subtitle" to "Credited to VibeReel Wallet",
+                        "subtitle" to "Credited to Elijah Wallet",
                         "category" to "GIFT_PAYOUT",
                         "amount" to usdValue,
                         "createdAt" to FieldValue.serverTimestamp()

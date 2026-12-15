@@ -85,7 +85,7 @@ fun resolveFeedSlot(
         reelId = featuredReel.id,
         campaignTitle = "Featured Spotlight • ${featuredReel.creatorHandle}",
         goal = "Views",
-        targetAudience = featuredReel.hashtags.firstOrNull() ?: "#vibereel",
+        targetAudience = featuredReel.hashtags.firstOrNull() ?: "#elijah",
         dailyBudget = 0.0,
         totalBudget = 0.0,
         impressions = featuredReel.likesCount * 12L,
@@ -142,8 +142,8 @@ fun resolveFeedSlotWithLives(
  */
 fun buildAdNarrationScript(campaign: AdCampaign, linkedReel: Reel): String {
     val body = linkedReel.caption.trim().ifBlank {
-        "Featured campaign targeting ${campaign.targetAudience} on VibeReel."
+        "Featured campaign targeting ${campaign.targetAudience} on Elijah."
     }
-    val headline = campaign.campaignTitle.trim().ifBlank { "Featured on VibeReel" }
+    val headline = campaign.campaignTitle.trim().ifBlank { "Featured on Elijah" }
     return "Sponsored message. $headline. $body. Tap Explore Offer to learn more."
 }

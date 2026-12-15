@@ -621,7 +621,7 @@ fun CreativeStudioScreen(
                                 colors = ButtonDefaults.buttonColors(containerColor = PulseCoral),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Publish Cut to VibeReel Reels")
+                                Text("Publish Cut to Elijah Reels")
                             }
                         }
 
