@@ -50,6 +50,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.LiveTv
@@ -59,6 +60,9 @@ import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -152,7 +156,10 @@ fun LiveHubAndRoomScreen(
     onToggleHostControls: (isMuted: Boolean, isCameraOn: Boolean) -> Unit,
     onSendComment: (streamId: String, text: String) -> Unit,
     onSendLikeBurst: (streamId: String, count: Int) -> Unit,
-    onSendGift: (streamId: String, gift: LiveGiftOption) -> Unit
+    onSendGift: (streamId: String, gift: LiveGiftOption) -> Unit,
+    onOpenGiftSheet: (stream: LiveStream, initialTab: Int) -> Unit = { _, _ -> },
+    onMessageHost: (stream: LiveStream) -> Unit = {},
+    onOpenMessages: () -> Unit = {}
 ) {
     var showGoLiveSetup by remember(startInGoLiveSetup) { mutableStateOf(startInGoLiveSetup) }
 
@@ -180,6 +187,8 @@ fun LiveHubAndRoomScreen(
                 onSendComment = { text -> onSendComment(liveSynced.id, text) },
                 onSendLikeBurst = { count -> onSendLikeBurst(liveSynced.id, count) },
                 onSendGift = { gift -> onSendGift(liveSynced.id, gift) },
+                onOpenGiftSheet = { tab -> onOpenGiftSheet(liveSynced, tab) },
+                onMessageHost = { onOpenMessages() },
                 onOpenGoLive = {}
             )
         }
@@ -242,6 +251,11 @@ fun LiveHubAndRoomScreen(
                     onSendComment = { text -> onSendComment(stream.id, text) },
                     onSendLikeBurst = { count -> onSendLikeBurst(stream.id, count) },
                     onSendGift = { gift -> onSendGift(stream.id, gift) },
+                    onOpenGiftSheet = { tab -> onOpenGiftSheet(stream, tab) },
+                    onMessageHost = {
+                        if (stream.hostUid == currentUserId) onOpenMessages()
+                        else onMessageHost(stream)
+                    },
                     onOpenGoLive = { showGoLiveSetup = true }
                 )
             }
@@ -422,7 +436,7 @@ private fun GoLiveSetupScreen(
                 color = PulseCoral
             ) {
                 Text(
-                    text = "LIVE STUDIO",
+                    text = "LIVE",
                     style = MaterialTheme.typography.labelMedium,
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
@@ -545,6 +559,8 @@ private fun LiveStageRoom(
     onSendComment: (String) -> Unit,
     onSendLikeBurst: (Int) -> Unit,
     onSendGift: (LiveGiftOption) -> Unit,
+    onOpenGiftSheet: (initialTab: Int) -> Unit = {},
+    onMessageHost: () -> Unit = {},
     onOpenGoLive: () -> Unit
 ) {
     val context = LocalContext.current
@@ -552,7 +568,6 @@ private fun LiveStageRoom(
     val commentsListState = rememberLazyListState()
     var commentDraft by remember { mutableStateOf("") }
     var useFrontCamera by remember { mutableStateOf(true) }
-    var showGiftSheet by remember { mutableStateOf(false) }
     var elapsedSec by remember(stream.id) { mutableLongStateOf(0L) }
     var tapBuffer by remember(stream.id) { mutableIntStateOf(0) }
     val floatingHearts = remember { mutableStateListOf<FloatingHeart>() }
@@ -690,7 +705,11 @@ private fun LiveStageRoom(
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = Color.Black.copy(alpha = 0.48f),
-                modifier = Modifier.border(1.dp, PulseCoral.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                modifier = Modifier
+                    .border(1.dp, PulseCoral.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(onClick = onMessageHost)
+                    .testTag("live_host_profile_chip")
             ) {
                 Row(
                     modifier = Modifier.padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
@@ -804,6 +823,29 @@ private fun LiveStageRoom(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             PulsingLiveBadge(elapsedSec = elapsedSec, showTimer = isHost)
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color.Black.copy(alpha = 0.5f),
+                modifier = Modifier
+                    .border(1.dp, WarningAmber.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable { onOpenGiftSheet(1) }
+                    .testTag("live_leaderboard_pill")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(text = "🎁", fontSize = 11.sp)
+                    Text(
+                        text = formatCompactCount(stream.giftsCount),
+                        color = WarningAmber,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
             if (stream.title.isNotBlank()) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
@@ -912,9 +954,26 @@ private fun LiveStageRoom(
                 OutlinedTextField(
                     value = commentDraft,
                     onValueChange = { if (it.length <= 200) commentDraft = it },
-                    placeholder = { Text("Say something…", color = Color.White.copy(alpha = 0.72f)) },
+                    placeholder = {
+                        Text(
+                            text = "Message on LIVE…",
+                            color = Color.White.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(999.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(
+                        onSend = {
+                            val text = commentDraft.trim()
+                            if (text.isNotEmpty()) {
+                                commentDraft = ""
+                                onSendComment(text)
+                            }
+                        }
+                    ),
                     trailingIcon = {
                         if (commentDraft.isNotBlank()) {
                             IconButton(
@@ -925,7 +984,7 @@ private fun LiveStageRoom(
                                 },
                                 modifier = Modifier.testTag("live_send_comment_button")
                             ) {
-                                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send", tint = SuccessMint)
+                                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send live message", tint = SuccessMint)
                             }
                         }
                     },
@@ -944,12 +1003,32 @@ private fun LiveStageRoom(
 
                 Surface(
                     shape = CircleShape,
+                    color = SuccessMint.copy(alpha = 0.24f),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .border(1.dp, SuccessMint.copy(alpha = 0.8f), CircleShape)
+                        .clip(CircleShape)
+                        .clickable(onClick = onMessageHost)
+                        .testTag("live_direct_message_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.ChatBubble,
+                            contentDescription = if (isHost) "Open messages" else "Message host",
+                            tint = SuccessMint,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = CircleShape,
                     color = WarningAmber.copy(alpha = 0.24f),
                     modifier = Modifier
                         .size(48.dp)
                         .border(1.dp, WarningAmber.copy(alpha = 0.7f), CircleShape)
                         .clip(CircleShape)
-                        .clickable { showGiftSheet = true }
+                        .clickable { onOpenGiftSheet(0) }
                         .testTag("live_gift_button")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -971,78 +1050,6 @@ private fun LiveStageRoom(
                         Icon(Icons.Rounded.Favorite, contentDescription = "Send heart", tint = PulseCoral)
                     }
                 }
-            }
-        }
-    }
-
-    if (showGiftSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showGiftSheet = false },
-            sheetState = sheetState,
-            containerColor = ObsidianSurface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "Send a Live Gift",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
-                )
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(210.dp)
-                ) {
-                    items(LiveAndStoriesCatalog.liveGifts, key = { it.id }) { gift ->
-                        val tint = parseHexColor(gift.accentHex, WarningAmber)
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = ObsidianElevated,
-                            modifier = Modifier
-                                .border(1.dp, tint.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable {
-                                    showGiftSheet = false
-                                    scope.launch {
-                                        onSendGift(gift)
-                                        repeat(3) { spawnHeart() }
-                                    }
-                                    Toast.makeText(context, "Sent ${gift.emoji} ${gift.name}!", Toast.LENGTH_SHORT).show()
-                                }
-                                .testTag("live_gift_item_${gift.id}")
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(text = gift.emoji, fontSize = 26.sp)
-                                Text(
-                                    text = gift.name,
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = "${gift.coins} coins",
-                                    color = tint,
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            }
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(14.dp))
             }
         }
     }

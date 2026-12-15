@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import com.example.data.model.AdCampaign
+import com.example.data.model.LiveStream
 import com.example.data.model.Reel
 
 const val REELS_PER_AD = 10
@@ -18,6 +19,11 @@ sealed interface FeedSlot {
         val linkedReel: Reel,
         val afterReelNumber: Int,
         val adCycleNumber: Int
+    ) : FeedSlot
+
+    data class LiveEntry(
+        val slotId: String,
+        val stream: LiveStream
     ) : FeedSlot
 }
 
@@ -92,6 +98,42 @@ fun resolveFeedSlot(
         linkedReel = featuredReel,
         afterReelNumber = REELS_PER_AD,
         adCycleNumber = cycleNumber
+    )
+}
+
+/**
+ * Interleaves active [LiveStream]s into the main vertical scrolling feed so users encounter
+ * live people immediately while scrolling (e.g., on the second swipe and every 3rd slot thereafter),
+ * while preserving the existing [resolveFeedSlot] contract for ads and unit tests.
+ */
+fun resolveFeedSlotWithLives(
+    page: Int,
+    displayedReels: List<Reel>,
+    allReelsById: Map<String, Reel>,
+    activeCampaigns: List<AdCampaign>,
+    activeLiveStreams: List<LiveStream>
+): FeedSlot {
+    val safePage = page.coerceAtLeast(0)
+    if (activeLiveStreams.isNotEmpty() && safePage % 3 == 1) {
+        val streamIndex = ((safePage / 3) % activeLiveStreams.size).coerceIn(0, activeLiveStreams.lastIndex)
+        val stream = activeLiveStreams[streamIndex]
+        return FeedSlot.LiveEntry(
+            slotId = "live_slot_${safePage}_${stream.id}",
+            stream = stream
+        )
+    }
+    if (displayedReels.isEmpty() && activeLiveStreams.isNotEmpty()) {
+        val stream = activeLiveStreams[safePage % activeLiveStreams.size]
+        return FeedSlot.LiveEntry(
+            slotId = "live_only_${safePage}_${stream.id}",
+            stream = stream
+        )
+    }
+    return resolveFeedSlot(
+        page = page,
+        displayedReels = displayedReels,
+        allReelsById = allReelsById,
+        activeCampaigns = activeCampaigns
     )
 }
 

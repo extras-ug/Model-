@@ -86,23 +86,29 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.AuthManager
 import com.example.auth.PhoneLoginHelper
 import com.example.auth.authStateFlow
+import com.example.data.model.GiftTarget
 import com.example.data.model.MainTab
+import com.example.data.model.PersonAccount
 import com.example.data.model.Reel
 import com.example.data.model.ServiceSection
 import com.example.data.model.UiState
+import com.example.data.repository.GiftRepository
 import com.example.data.repository.GuestLocalStore
 import com.example.data.repository.LiveAndStoriesRepository
 import com.example.data.repository.VibeReelRepository
 import com.example.notifications.ElijahNotificationHelper
 import com.example.studio.StudioToolId
 import com.example.ui.components.ActiveCallOverlay
+import com.example.ui.components.GiftBurstOverlay
 import com.example.ui.components.IncomingCallBanner
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ChatThreadScreen
+import com.example.ui.screens.CoinTopUpBottomSheet
 import com.example.ui.screens.CommentsBottomSheet
 import com.example.ui.screens.CreateReelScreen
 import com.example.ui.screens.CreateStoryScreen
 import com.example.ui.screens.CreativeStudioScreen
+import com.example.ui.screens.CreatorGiftsHubSheet
 import com.example.ui.screens.CreatorProfileBottomSheet
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.ElijahScienceAiScreen
@@ -113,12 +119,14 @@ import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.ServicesScreen
 import com.example.ui.screens.SoundDetailBottomSheet
 import com.example.ui.screens.StoryViewerOverlay
+import com.example.ui.screens.UniversalGiftBottomSheet
 import com.example.ui.theme.MistGray
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.PulseCoral
 import com.example.ui.theme.VibeReelTheme
+import com.example.ui.viewmodel.GiftViewModel
 import com.example.ui.viewmodel.LiveAndStoriesViewModel
 import com.example.ui.viewmodel.VibeReelViewModel
 import com.example.ui.viewmodel.creatorFollowKey
@@ -292,6 +300,31 @@ fun ElijahMainShell(
     val isPublishingStory by liveStoriesViewModel.isPublishingStory.collectAsStateWithLifecycle()
     val liveStatusMessage by liveStoriesViewModel.statusMessage.collectAsStateWithLifecycle()
 
+    val giftViewModel: GiftViewModel = viewModel(
+        key = "gifts_${currentUserId}_${isGuestMode}",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                GiftViewModel(
+                    repository = GiftRepository(
+                        context = app,
+                        userId = currentUserId,
+                        isGuestMode = isGuestMode
+                    ),
+                    currentUserId = currentUserId
+                )
+            }
+        }
+    )
+    val giftWallet by giftViewModel.giftWallet.collectAsStateWithLifecycle()
+    val myGiftTransactions by giftViewModel.myGiftTransactions.collectAsStateWithLifecycle()
+    val liveRoomLeaderboard by giftViewModel.liveRoomLeaderboard.collectAsStateWithLifecycle()
+    val activeGiftBurst by giftViewModel.activeBurst.collectAsStateWithLifecycle()
+    val isGiftProcessing by giftViewModel.isProcessing.collectAsStateWithLifecycle()
+    val giftStatusMessage by giftViewModel.statusMessage.collectAsStateWithLifecycle()
+
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val selectedServiceSection by viewModel.selectedServiceSection.collectAsStateWithLifecycle()
     val feedMode by viewModel.feedMode.collectAsStateWithLifecycle()
@@ -354,6 +387,10 @@ fun ElijahMainShell(
     var initialLiveStreamId by remember { mutableStateOf<String?>(null) }
     var activeStoryOwnerUid by remember { mutableStateOf<String?>(null) }
     var showCreateStory by remember { mutableStateOf(false) }
+    var activeGiftTarget by remember { mutableStateOf<GiftTarget?>(null) }
+    var giftSheetInitialTab by remember { mutableStateOf(0) }
+    var showCoinTopUpSheet by remember { mutableStateOf(false) }
+    var showGiftsHubSheet by remember { mutableStateOf(false) }
     var inboxInitialTab by remember { mutableStateOf(0) }
     var activeStudioTool by remember { mutableStateOf<StudioToolId?>(null) }
     var activeSoundTitle by remember { mutableStateOf<String?>(null) }
@@ -524,11 +561,12 @@ fun ElijahMainShell(
 
     var localToastMessage by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(statusMessage, liveStatusMessage, localToastMessage) {
-        val msg = localToastMessage ?: liveStatusMessage ?: statusMessage
+    LaunchedEffect(statusMessage, liveStatusMessage, giftStatusMessage, localToastMessage) {
+        val msg = localToastMessage ?: giftStatusMessage ?: liveStatusMessage ?: statusMessage
         if (!msg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(msg)
             localToastMessage = null
+            if (giftStatusMessage != null) giftViewModel.consumeStatusMessage()
             if (liveStatusMessage != null) liveStoriesViewModel.consumeStatusMessage()
             if (statusMessage != null) viewModel.clearStatusMessage()
         }
@@ -538,7 +576,7 @@ fun ElijahMainShell(
         BackHandler { showCreateStory = false }
     } else if (activeStoryOwnerUid != null) {
         BackHandler { activeStoryOwnerUid = null }
-    } else if (showLiveHub && hostLiveStream == null) {
+    } else if (showLiveHub && hostLiveStream == null && activeConversation == null && !showActivityOverlay) {
         BackHandler {
             showLiveHub = false
             openGoLiveDirectly = false
@@ -640,6 +678,20 @@ fun ElijahMainShell(
                             },
                             onStartAudioCall = viewModel::startAudioCall,
                             onStartVideoCall = viewModel::startVideoCall,
+                            onOpenGift = {
+                                val peerUid = openConv.otherUid(currentUserId)
+                                val peerName = openConv.otherName(currentUserId).ifBlank { "Friend" }
+                                val peerHandle = openConv.otherHandle(currentUserId).ifBlank { "@friend" }
+                                giftSheetInitialTab = 0
+                                activeGiftTarget = GiftTarget(
+                                    recipientUid = peerUid,
+                                    recipientName = peerName,
+                                    recipientHandle = peerHandle,
+                                    sourceType = "CHAT",
+                                    sourceId = openConv.id,
+                                    contextLabel = "Direct Chat gift"
+                                )
+                            },
                             isContactSaved = remember(contacts, openConv, currentUserId) {
                                 val peerUid = openConv.otherUid(currentUserId)
                                 contacts.any { it.linkedUid == peerUid }
@@ -687,6 +739,17 @@ fun ElijahMainShell(
                             onOpenAdsManager = {
                                 overlayReelId = null
                                 viewModel.openServicesSection(ServiceSection.ADS)
+                            },
+                            onOpenGift = { reel ->
+                                giftSheetInitialTab = 0
+                                activeGiftTarget = GiftTarget(
+                                    recipientUid = reel.userId.ifBlank { currentUserId },
+                                    recipientName = reel.creatorName.ifBlank { reel.creatorHandle },
+                                    recipientHandle = reel.creatorHandle,
+                                    sourceType = "REEL",
+                                    sourceId = reel.id,
+                                    contextLabel = "Reel by ${reel.creatorHandle}"
+                                )
                             }
                         )
                     } else if (activeStudioTool != null) {
@@ -864,11 +927,45 @@ fun ElijahMainShell(
                                     showActivityOverlay = true
                                 },
                                 activeLiveCount = activeLiveStreams.size,
+                                activeLiveStreams = activeLiveStreams,
                                 hasUnviewedStories = storyGroups.any { it.hasUnviewed },
                                 onOpenLive = {
                                     initialLiveStreamId = null
                                     openGoLiveDirectly = false
                                     showLiveHub = true
+                                },
+                                onOpenLiveStream = { stream ->
+                                    initialLiveStreamId = stream.id
+                                    openGoLiveDirectly = false
+                                    showLiveHub = true
+                                },
+                                onMessageLiveHost = { stream ->
+                                    if (stream.hostUid.isBlank() || stream.hostUid == currentUserId) {
+                                        inboxInitialTab = 0
+                                        showAddUserDirectory = false
+                                        showActivityOverlay = true
+                                    } else {
+                                        val target = people.firstOrNull { it.ownerUid == stream.hostUid }
+                                            ?: PersonAccount(
+                                                id = stream.hostUid,
+                                                ownerUid = stream.hostUid,
+                                                name = stream.hostName.ifBlank { "Creator" },
+                                                handle = stream.hostHandle.ifBlank { "@creator" }
+                                            )
+                                        viewModel.startChatWithUser(target)
+                                    }
+                                },
+                                onGiftLiveHost = { stream ->
+                                    giftViewModel.observeLiveStream(stream.id)
+                                    giftSheetInitialTab = 0
+                                    activeGiftTarget = GiftTarget(
+                                        recipientUid = stream.hostUid.ifBlank { currentUserId },
+                                        recipientName = stream.hostName,
+                                        recipientHandle = stream.hostHandle,
+                                        sourceType = "LIVE",
+                                        sourceId = stream.id,
+                                        contextLabel = "LIVE • ${stream.title.ifBlank { stream.category }}"
+                                    )
                                 },
                                 onOpenStories = {
                                     val unviewed = storyGroups.firstOrNull { it.hasUnviewed } ?: storyGroups.firstOrNull()
@@ -877,6 +974,17 @@ fun ElijahMainShell(
                                     } else {
                                         showCreateStory = true
                                     }
+                                },
+                                onOpenGift = { reel ->
+                                    giftSheetInitialTab = 0
+                                    activeGiftTarget = GiftTarget(
+                                        recipientUid = reel.userId.ifBlank { currentUserId },
+                                        recipientName = reel.creatorName.ifBlank { reel.creatorHandle },
+                                        recipientHandle = reel.creatorHandle,
+                                        sourceType = "REEL",
+                                        sourceId = reel.id,
+                                        contextLabel = "Reel by ${reel.creatorHandle}"
+                                    )
                                 }
                             )
 
@@ -972,6 +1080,9 @@ fun ElijahMainShell(
                                 unreadAlertsCount = unreadMessagesCount,
                                 accountNumber = bankAccount?.accountNumber.orEmpty(),
                                 phoneNumber = myLookupPhone,
+                                giftCoins = giftWallet.coinBalance,
+                                giftDiamonds = giftWallet.diamondsEarned,
+                                onOpenGiftsHub = { showGiftsHubSheet = true },
                                 onUpdateProfile = viewModel::updateProfile,
                                 onDeleteReel = viewModel::deleteMyReel,
                                 onSelectReel = { reel -> overlayReelId = reel.id },
@@ -1083,7 +1194,7 @@ fun ElijahMainShell(
         }
 
         // Global TikTok-style LIVE Hub & Broadcast Room overlay
-        if (showLiveHub || hostLiveStream != null) {
+        if ((showLiveHub || hostLiveStream != null) && activeConversation == null && !showActivityOverlay) {
             LiveHubAndRoomScreen(
                 streams = activeLiveStreams,
                 activeComments = activeLiveComments,
@@ -1100,13 +1211,17 @@ fun ElijahMainShell(
                     initialLiveStreamId = null
                 },
                 onJoinStream = { stream ->
+                    giftViewModel.observeLiveStream(stream.id)
                     liveStoriesViewModel.joinLiveStream(
                         stream = stream,
                         viewerName = userProfile?.displayName ?: initialDisplayName.orEmpty().ifBlank { "Viewer" },
                         viewerHandle = userProfile?.handle.orEmpty().ifBlank { "@viewer" }
                     )
                 },
-                onLeaveStream = { liveStoriesViewModel.leaveLiveStream() },
+                onLeaveStream = {
+                    giftViewModel.observeLiveStream(null)
+                    liveStoriesViewModel.leaveLiveStream()
+                },
                 onStartLive = { title, category, accentHex, stageUrl ->
                     liveStoriesViewModel.startLiveStream(
                         title = title,
@@ -1114,11 +1229,13 @@ fun ElijahMainShell(
                         hostName = userProfile?.displayName ?: initialDisplayName.orEmpty().ifBlank { "Creator" },
                         hostHandle = userProfile?.handle.orEmpty().ifBlank { "@creator" },
                         accentColorHex = accentHex,
-                        stageVideoUrl = stageUrl
+                        stageVideoUrl = stageUrl,
+                        onStarted = { started -> giftViewModel.observeLiveStream(started.id) }
                     )
                 },
                 onEndHostLive = {
                     liveStoriesViewModel.endHostLiveStream {
+                        giftViewModel.observeLiveStream(null)
                         showLiveHub = false
                         openGoLiveDirectly = false
                     }
@@ -1144,6 +1261,39 @@ fun ElijahMainShell(
                         senderName = userProfile?.displayName ?: initialDisplayName.orEmpty().ifBlank { "Viewer" },
                         senderHandle = userProfile?.handle.orEmpty().ifBlank { "@viewer" }
                     )
+                },
+                onOpenGiftSheet = { stream, initialTab ->
+                    giftViewModel.observeLiveStream(stream.id)
+                    giftSheetInitialTab = initialTab
+                    activeGiftTarget = GiftTarget(
+                        recipientUid = stream.hostUid.ifBlank { currentUserId },
+                        recipientName = stream.hostName,
+                        recipientHandle = stream.hostHandle,
+                        sourceType = "LIVE",
+                        sourceId = stream.id,
+                        contextLabel = "LIVE • ${stream.title.ifBlank { stream.category }}"
+                    )
+                },
+                onMessageHost = { stream ->
+                    if (stream.hostUid.isBlank() || stream.hostUid == currentUserId) {
+                        inboxInitialTab = 0
+                        showAddUserDirectory = false
+                        showActivityOverlay = true
+                    } else {
+                        val target = people.firstOrNull { it.ownerUid == stream.hostUid }
+                            ?: PersonAccount(
+                                id = stream.hostUid,
+                                ownerUid = stream.hostUid,
+                                name = stream.hostName.ifBlank { "Creator" },
+                                handle = stream.hostHandle.ifBlank { "@creator" }
+                            )
+                        viewModel.startChatWithUser(target)
+                    }
+                },
+                onOpenMessages = {
+                    inboxInitialTab = 0
+                    showAddUserDirectory = false
+                    showActivityOverlay = true
                 }
             )
         }
@@ -1167,6 +1317,17 @@ fun ElijahMainShell(
                         otherHandle = target?.handle ?: story.authorHandle,
                         text = text,
                         replyToText = "Status: ${story.caption.ifBlank { story.mediaType }.take(60)}"
+                    )
+                },
+                onOpenGift = { story ->
+                    giftSheetInitialTab = 0
+                    activeGiftTarget = GiftTarget(
+                        recipientUid = story.userId,
+                        recipientName = story.authorName,
+                        recipientHandle = story.authorHandle,
+                        sourceType = "STORY",
+                        sourceId = story.id,
+                        contextLabel = "24h Status gift"
                     )
                 }
             )
@@ -1219,6 +1380,91 @@ fun ElijahMainShell(
                     onDecline = { viewModel.declineIncomingCall(currentIncoming) }
                 )
             }
+        }
+
+        // Universal Gifting Sheet (LIVE / Reels / Stories / Chat)
+        val giftTarget = activeGiftTarget
+        if (giftTarget != null) {
+            UniversalGiftBottomSheet(
+                target = giftTarget,
+                giftWallet = giftWallet,
+                walletBalanceUsd = bankAccount?.balance ?: 0.0,
+                leaderboard = if (giftTarget.sourceType == "LIVE") liveRoomLeaderboard else emptyList(),
+                initialTab = giftSheetInitialTab,
+                isProcessing = isGiftProcessing,
+                onSendGift = { gift, qty, note ->
+                    val myName = userProfile?.displayName ?: initialDisplayName.orEmpty().ifBlank { "Supporter" }
+                    val myHandle = userProfile?.handle.orEmpty().ifBlank { "@supporter" }
+                    giftViewModel.sendGift(
+                        target = giftTarget,
+                        gift = gift,
+                        quantity = qty,
+                        note = note,
+                        senderName = myName,
+                        senderHandle = myHandle,
+                        onSent = { tx ->
+                            activeGiftTarget = null
+                            if (tx.sourceType == "CHAT") {
+                                val qtyText = if (tx.quantity > 1) "${tx.quantity}× " else ""
+                                val noteSuffix = if (tx.note.isNotBlank()) " — \"${tx.note}\"" else ""
+                                viewModel.sendChatMessage(
+                                    text = "${tx.giftEmoji} Sent $qtyText${tx.giftName} (${tx.totalCoins} coins)$noteSuffix",
+                                    replyToText = "Gift"
+                                )
+                            }
+                        }
+                    )
+                },
+                onOpenTopUp = { showCoinTopUpSheet = true },
+                onDismiss = { activeGiftTarget = null }
+            )
+        }
+
+        // Creator Gifts, Coins & Diamonds Hub Sheet (opened from Profile)
+        if (showGiftsHubSheet) {
+            CreatorGiftsHubSheet(
+                currentUserId = currentUserId,
+                giftWallet = giftWallet,
+                walletBalanceUsd = bankAccount?.balance ?: 0.0,
+                transactions = myGiftTransactions,
+                isProcessing = isGiftProcessing,
+                onOpenTopUp = { showCoinTopUpSheet = true },
+                onConvertDiamondsToCoins = { amt -> giftViewModel.convertDiamondsToCoins(amt) },
+                onCashOutDiamonds = { amt -> giftViewModel.cashOutDiamonds(amt) },
+                onDismiss = { showGiftsHubSheet = false }
+            )
+        }
+
+        // Coin Top-Up Bottom Sheet (converts VibeReel Wallet USD -> Gift Coins)
+        if (showCoinTopUpSheet) {
+            CoinTopUpBottomSheet(
+                giftWallet = giftWallet,
+                walletBalanceUsd = bankAccount?.balance ?: 0.0,
+                isProcessing = isGiftProcessing,
+                onSelectPack = { pack ->
+                    giftViewModel.topUpCoins(pack) {
+                        showCoinTopUpSheet = false
+                    }
+                },
+                onOpenWalletServices = {
+                    showCoinTopUpSheet = false
+                    showGiftsHubSheet = false
+                    activeGiftTarget = null
+                    showLiveHub = false
+                    showActivityOverlay = false
+                    viewModel.openServicesSection(ServiceSection.BANKING)
+                },
+                onDismiss = { showCoinTopUpSheet = false }
+            )
+        }
+
+        // Celebratory tier-scaled gift burst overlay
+        val burst = activeGiftBurst
+        if (burst != null) {
+            GiftBurstOverlay(
+                event = burst,
+                onFinished = { giftViewModel.clearBurst() }
+            )
         }
     }
 }

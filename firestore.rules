@@ -279,7 +279,7 @@ service cloud.firestore {
             (!('giftsCount' in request.resource.data.diff(resource.data).affectedKeys()) ||
               (request.resource.data.giftsCount is int &&
                 request.resource.data.giftsCount >= resource.data.giftsCount &&
-                request.resource.data.giftsCount - resource.data.giftsCount <= 100))
+                request.resource.data.giftsCount - resource.data.giftsCount <= 99000))
           )
         );
       allow delete: if isSignedIn() && resource.data.hostUid == request.auth.uid;
@@ -321,6 +321,73 @@ service cloud.firestore {
           )
         );
       allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+
+    // --- Virtual Gifting Economy (Coins, Diamonds & Gift Ledger) ---
+    match /gift_wallets/{walletUid} {
+      allow read: if isSignedIn();
+      allow create: if isOwner(walletUid) &&
+        request.resource.data.userId == walletUid &&
+        request.resource.data.coinBalance is int &&
+        request.resource.data.coinBalance == 200 &&
+        request.resource.data.diamondsEarned == 0 &&
+        request.resource.data.totalGiftsSent == 0 &&
+        request.resource.data.totalGiftsReceived == 0 &&
+        request.resource.data.totalCoinsSpent == 0;
+      allow update: if isSignedIn() &&
+        request.resource.data.userId == resource.data.userId && (
+          (
+            isOwner(walletUid) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'coinBalance', 'diamondsEarned', 'totalGiftsSent',
+              'totalGiftsReceived', 'totalCoinsSpent', 'updatedAt'
+            ]) &&
+            request.resource.data.coinBalance is int &&
+            request.resource.data.coinBalance >= 0 &&
+            request.resource.data.diamondsEarned is int &&
+            request.resource.data.diamondsEarned >= 0 &&
+            request.resource.data.totalGiftsSent is int &&
+            request.resource.data.totalGiftsSent >= resource.data.totalGiftsSent &&
+            request.resource.data.totalGiftsReceived is int &&
+            request.resource.data.totalGiftsReceived >= resource.data.totalGiftsReceived &&
+            request.resource.data.totalCoinsSpent is int &&
+            request.resource.data.totalCoinsSpent >= resource.data.totalCoinsSpent &&
+            request.resource.data.coinBalance - resource.data.coinBalance <= 10000
+          ) ||
+          (
+            !isOwner(walletUid) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'diamondsEarned', 'totalGiftsReceived', 'updatedAt'
+            ]) &&
+            request.resource.data.diamondsEarned is int &&
+            request.resource.data.diamondsEarned >= resource.data.diamondsEarned &&
+            request.resource.data.diamondsEarned - resource.data.diamondsEarned <= 99000 &&
+            request.resource.data.totalGiftsReceived is int &&
+            request.resource.data.totalGiftsReceived >= resource.data.totalGiftsReceived &&
+            request.resource.data.totalGiftsReceived - resource.data.totalGiftsReceived <= 99
+          )
+        );
+    }
+
+    match /gift_transactions/{txId} {
+      allow read: if isSignedIn() && (
+        request.auth.uid in resource.data.participantUids ||
+        resource.data.sourceType == 'LIVE'
+      );
+      allow create: if isSignedIn() &&
+        request.resource.data.senderUid == request.auth.uid &&
+        request.resource.data.participantUids is list &&
+        request.auth.uid in request.resource.data.participantUids &&
+        request.resource.data.sourceType in ['LIVE', 'REEL', 'STORY', 'CHAT'] &&
+        request.resource.data.quantity is int &&
+        request.resource.data.quantity >= 1 &&
+        request.resource.data.quantity <= 99 &&
+        request.resource.data.unitCoins is int &&
+        request.resource.data.unitCoins >= 1 &&
+        request.resource.data.unitCoins <= 1000 &&
+        request.resource.data.totalCoins is int &&
+        request.resource.data.totalCoins == request.resource.data.quantity * request.resource.data.unitCoins &&
+        (!('note' in request.resource.data) || (request.resource.data.note is string && request.resource.data.note.size() <= 140));
     }
   }
 }

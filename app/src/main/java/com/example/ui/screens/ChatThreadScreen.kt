@@ -42,6 +42,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallMade
 import androidx.compose.material.icons.rounded.CallReceived
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
@@ -130,6 +131,7 @@ fun ChatThreadScreen(
     onSendTone: (wavBytes: ByteArray, fileName: String, durationMs: Long, label: String, replyToText: String) -> Unit = { _, _, _, _, _ -> },
     onStartAudioCall: () -> Unit = {},
     onStartVideoCall: () -> Unit = {},
+    onOpenGift: () -> Unit = {},
     isContactSaved: Boolean = true,
     onSaveContact: () -> Unit = {},
     onLoadMedia: (message: ChatMessage, onReady: (File) -> Unit) -> Unit = { _, _ -> },
@@ -323,6 +325,18 @@ fun ChatThreadScreen(
                             tint = WarningAmber
                         )
                     }
+                }
+                IconButton(
+                    onClick = onOpenGift,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .testTag("chat_gift_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CardGiftcard,
+                        contentDescription = "Send gift",
+                        tint = WarningAmber
+                    )
                 }
                 IconButton(
                     onClick = onStartAudioCall,

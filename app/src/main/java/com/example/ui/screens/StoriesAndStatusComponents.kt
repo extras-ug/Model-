@@ -39,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.RadioButtonChecked
@@ -291,7 +292,8 @@ fun StoryViewerOverlay(
     onViewed: (StoryItem) -> Unit,
     onReact: (storyId: String, emoji: String) -> Unit,
     onDelete: (storyId: String) -> Unit,
-    onReplyToStory: (StoryItem, String) -> Unit = { _, _ -> }
+    onReplyToStory: (StoryItem, String) -> Unit = { _, _ -> },
+    onOpenGift: (StoryItem) -> Unit = {}
 ) {
     BackHandler(onBack = onClose)
 
@@ -590,37 +592,61 @@ fun StoryViewerOverlay(
                         }
                     }
                 }
-                OutlinedTextField(
-                    value = replyDraft,
-                    onValueChange = { if (it.length <= 200) replyDraft = it },
-                    placeholder = { Text("Reply to status…", color = Color.White.copy(alpha = 0.72f)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(999.dp),
-                    trailingIcon = {
-                        if (replyDraft.isNotBlank()) {
-                            IconButton(
-                                onClick = {
-                                    val text = replyDraft.trim()
-                                    replyDraft = ""
-                                    onReplyToStory(story, text)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = replyDraft,
+                        onValueChange = { if (it.length <= 200) replyDraft = it },
+                        placeholder = { Text("Reply to status…", color = Color.White.copy(alpha = 0.72f)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(999.dp),
+                        trailingIcon = {
+                            if (replyDraft.isNotBlank()) {
+                                IconButton(
+                                    onClick = {
+                                        val text = replyDraft.trim()
+                                        replyDraft = ""
+                                        onReplyToStory(story, text)
+                                    }
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send reply", tint = SuccessMint)
                                 }
-                            ) {
-                                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send reply", tint = SuccessMint)
                             }
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color.Black.copy(alpha = 0.55f),
+                            unfocusedContainerColor = Color.Black.copy(alpha = 0.45f),
+                            focusedBorderColor = SuccessMint,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("story_reply_input")
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = WarningAmber.copy(alpha = 0.28f),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .border(1.dp, WarningAmber.copy(alpha = 0.8f), CircleShape)
+                            .clip(CircleShape)
+                            .clickable { onOpenGift(story) }
+                            .testTag("story_gift_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.CardGiftcard,
+                                contentDescription = "Send gift",
+                                tint = WarningAmber
+                            )
                         }
-                    },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Color.Black.copy(alpha = 0.55f),
-                        unfocusedContainerColor = Color.Black.copy(alpha = 0.45f),
-                        focusedBorderColor = SuccessMint,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("story_reply_input")
-                )
+                    }
+                }
             }
         }
     }

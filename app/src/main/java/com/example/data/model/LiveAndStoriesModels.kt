@@ -41,7 +41,8 @@ data class LiveGiftOption(
     val name: String,
     val emoji: String,
     val coins: Int,
-    val accentHex: String
+    val accentHex: String,
+    val tier: String = "CLASSIC"
 )
 
 data class StoryItem(
@@ -103,14 +104,8 @@ object LiveAndStoriesCatalog {
         "Q&A"
     )
 
-    val liveGifts = listOf(
-        LiveGiftOption("rose", "Rose", "🌹", 1, "#FF2D55"),
-        LiveGiftOption("heart", "Heart Pop", "💖", 5, "#FF5E7E"),
-        LiveGiftOption("fire", "Flame", "🔥", 10, "#F59E0B"),
-        LiveGiftOption("mic", "Golden Mic", "🎤", 25, "#00F0FF"),
-        LiveGiftOption("rocket", "Rocket", "🚀", 50, "#8B5CF6"),
-        LiveGiftOption("crown", "Crown", "👑", 100, "#FBBF24")
-    )
+    val liveGifts: List<LiveGiftOption>
+        get() = GiftCatalog.allGifts
 
     val storyReactions = listOf("❤️", "🔥", "😂", "😍", "👏")
 

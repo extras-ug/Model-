@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -59,6 +61,8 @@ import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -99,6 +103,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AdCampaign
 import com.example.data.model.FeedMode
+import com.example.data.model.LiveStream
 import com.example.data.model.Reel
 import com.example.data.model.UiState
 import com.example.ui.components.AdAudioEqualizerBars
@@ -152,9 +157,14 @@ fun FeedScreen(
     unreadMessagesCount: Int = 0,
     onOpenMessages: () -> Unit = onOpenInbox,
     activeLiveCount: Int = 0,
+    activeLiveStreams: List<LiveStream> = emptyList(),
     hasUnviewedStories: Boolean = false,
     onOpenLive: () -> Unit = {},
-    onOpenStories: () -> Unit = {}
+    onOpenLiveStream: (LiveStream) -> Unit = { onOpenLive() },
+    onMessageLiveHost: (LiveStream) -> Unit = {},
+    onGiftLiveHost: (LiveStream) -> Unit = {},
+    onOpenStories: () -> Unit = {},
+    onOpenGift: (Reel) -> Unit = {}
 ) {
     Box(
         modifier = Modifier
@@ -194,7 +204,7 @@ fun FeedScreen(
                     }
                 }
 
-                if (displayedReels.isEmpty()) {
+                if (displayedReels.isEmpty() && activeLiveStreams.isEmpty()) {
                     FeedEmptyState(
                         isFollowingEmpty = feedMode == FeedMode.FOLLOWING && !isOverlayViewer,
                         onSwitchToForYou = { onSelectFeedMode(FeedMode.FOR_YOU) }
@@ -208,12 +218,14 @@ fun FeedScreen(
                     val isInfinite = !isOverlayViewer
                     val virtualCount = if (isInfinite) Int.MAX_VALUE else displayedReels.size
                     val initialReelIndex = remember(initialReelId, displayedReels) {
-                        if (initialReelId == null) 0
+                        if (initialReelId == null || displayedReels.isEmpty()) 0
                         else displayedReels.indexOfFirst { it.id == initialReelId }.coerceAtLeast(0)
                     }
-                    val startIndex = remember(initialReelId, isInfinite) {
-                        if (isInfinite) {
+                    val startIndex = remember(initialReelId, isInfinite, displayedReels.size) {
+                        if (isInfinite && displayedReels.isNotEmpty()) {
                             resolveInfiniteStartPage(displayedReels.size, initialReelIndex)
+                        } else if (isInfinite) {
+                            (Int.MAX_VALUE / 2)
                         } else {
                             initialReelIndex
                         }
@@ -232,11 +244,12 @@ fun FeedScreen(
                     ) { page ->
                         val isCurrentPage = pagerState.settledPage == page
                         val slot = if (isInfinite) {
-                            resolveFeedSlot(
+                            resolveFeedSlotWithLives(
                                 page = page,
                                 displayedReels = displayedReels,
                                 allReelsById = reelsById,
-                                activeCampaigns = activeCampaigns
+                                activeCampaigns = activeCampaigns,
+                                activeLiveStreams = activeLiveStreams
                             )
                         } else {
                             val idx = page.coerceIn(0, displayedReels.lastIndex)
@@ -260,7 +273,19 @@ fun FeedScreen(
                                     onRecordShare = { onRecordShare(reel) },
                                     onOpenSound = { onOpenSound(reel.soundTitle) },
                                     onOpenCreator = { onOpenCreator(reel) },
-                                    onTapHashtag = onTapHashtag
+                                    onTapHashtag = onTapHashtag,
+                                    onOpenGift = { onOpenGift(reel) }
+                                )
+                            }
+
+                            is FeedSlot.LiveEntry -> {
+                                LivePreviewPageItem(
+                                    stream = slot.stream,
+                                    isActive = isCurrentPage,
+                                    isMuted = isMuted,
+                                    onWatchLive = { onOpenLiveStream(slot.stream) },
+                                    onMessageHost = { onMessageLiveHost(slot.stream) },
+                                    onGiftHost = { onGiftLiveHost(slot.stream) }
                                 )
                             }
 
@@ -506,6 +531,245 @@ fun FeedScreen(
                         )
                     }
                 }
+            }
+
+            if (!isOverlayViewer && activeLiveStreams.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("feed_live_people_strip"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(activeLiveStreams, key = { it.id }) { stream ->
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = ObsidianBlack.copy(alpha = 0.68f),
+                            modifier = Modifier
+                                .border(1.5.dp, PulseCoral, RoundedCornerShape(999.dp))
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { onOpenLiveStream(stream) }
+                                .testTag("feed_live_person_chip_${stream.id}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(Brush.linearGradient(listOf(PulseCoral, WarningAmber))),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = stream.hostName.firstOrNull()?.uppercaseChar()?.toString() ?: "L",
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = stream.hostName,
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "LIVE • ${formatCompactCount(stream.viewerCount)}",
+                                        color = PulseCoral,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LivePreviewPageItem(
+    stream: LiveStream,
+    isActive: Boolean,
+    isMuted: Boolean,
+    onWatchLive: () -> Unit,
+    onMessageHost: () -> Unit,
+    onGiftHost: () -> Unit
+) {
+    val accent = parseHexColor(stream.accentColorHex, PulseCoral)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBlack)
+            .clickable(onClick = onWatchLive)
+            .testTag("feed_live_page_${stream.id}")
+    ) {
+        if (stream.stageVideoUrl.isNotBlank()) {
+            ReelVideoPlayer(
+                videoUrl = stream.stageVideoUrl,
+                isActive = isActive,
+                isPausedByUser = false,
+                isMuted = isMuted,
+                accentColor = accent,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(accent.copy(alpha = 0.5f), ObsidianBlack, Color(0xFF0A1624))
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(110.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(PulseCoral, NeonCyan)))
+                        .border(3.dp, Color.White, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stream.hostName.firstOrNull()?.uppercaseChar()?.toString() ?: "L",
+                        style = MaterialTheme.typography.displaySmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.52f),
+                        0.32f to Color.Transparent,
+                        0.62f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.88f)
+                    )
+                )
+        )
+
+        // Right Action Rail (Message + Gift)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 12.dp, bottom = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            ReelActionIcon(
+                icon = Icons.Rounded.ChatBubble,
+                tint = SuccessMint,
+                countText = "Message",
+                contentDescription = "Message live host",
+                onClick = onMessageHost,
+                modifier = Modifier.testTag("feed_live_message_${stream.id}")
+            )
+            ReelActionIcon(
+                icon = Icons.Rounded.CardGiftcard,
+                tint = WarningAmber,
+                countText = "Gift",
+                contentDescription = "Gift live host",
+                onClick = onGiftHost,
+                modifier = Modifier.testTag("feed_live_gift_${stream.id}")
+            )
+        }
+
+        // Bottom Live Info + Tap to Watch CTA
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth(0.78f)
+                .padding(start = 16.dp, bottom = 26.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(shape = RoundedCornerShape(6.dp), color = PulseCoral) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.RadioButtonChecked,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = "LIVE",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                Surface(shape = RoundedCornerShape(999.dp), color = Color.Black.copy(alpha = 0.56f)) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Visibility,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "${formatCompactCount(stream.viewerCount)} watching",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+            Text(
+                text = stream.hostName,
+                style = MaterialTheme.typography.titleLarge,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (stream.title.isNotBlank()) {
+                Text(
+                    text = "${stream.title} • ${stream.category}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.9f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Button(
+                onClick = onWatchLive,
+                colors = ButtonDefaults.buttonColors(containerColor = PulseCoral),
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("feed_watch_live_button_${stream.id}")
+            ) {
+                Icon(Icons.Rounded.RadioButtonChecked, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Tap to Watch LIVE", color = Color.White, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -873,7 +1137,8 @@ private fun ReelPageItem(
     onRecordShare: () -> Unit,
     onOpenSound: () -> Unit,
     onOpenCreator: () -> Unit,
-    onTapHashtag: (String) -> Unit
+    onTapHashtag: (String) -> Unit,
+    onOpenGift: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val accent = parseHexColor(reel.accentColorHex)
@@ -1074,6 +1339,15 @@ private fun ReelPageItem(
                     context.startActivity(Intent.createChooser(shareIntent, "Share Reel"))
                 },
                 modifier = Modifier.testTag("reel_share_button_${reel.id}")
+            )
+
+            ReelActionIcon(
+                icon = Icons.Rounded.CardGiftcard,
+                tint = WarningAmber,
+                countText = "Gift",
+                contentDescription = "Send gift to creator",
+                onClick = onOpenGift,
+                modifier = Modifier.testTag("reel_gift_button_${reel.id}")
             )
 
             Box(

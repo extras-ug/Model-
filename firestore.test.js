@@ -703,4 +703,171 @@ test("Stories enforce owner-only edits/deletes while allowing signed-in view tra
   await assertSucceeds(storyRef.delete());
 });
 
+test("Gift wallets enforce starter balance, owner spending, and cross-user diamond credits only", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const anonDb = testEnv.unauthenticatedContext().firestore();
+  const ts = pastDate();
+
+  // Cannot mint arbitrary coins on creation
+  await assertFails(
+    aliceDb.collection("gift_wallets").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      coinBalance: 99999,
+      diamondsEarned: 0,
+      totalGiftsSent: 0,
+      totalGiftsReceived: 0,
+      totalCoinsSpent: 0,
+      updatedAt: ts,
+    })
+  );
+
+  // Valid starter wallet creation (200 welcome coins)
+  await assertSucceeds(
+    aliceDb.collection("gift_wallets").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      coinBalance: 200,
+      diamondsEarned: 0,
+      totalGiftsSent: 0,
+      totalGiftsReceived: 0,
+      totalCoinsSpent: 0,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("gift_wallets").doc(BOB_UID).set({
+      userId: BOB_UID,
+      coinBalance: 200,
+      diamondsEarned: 0,
+      totalGiftsSent: 0,
+      totalGiftsReceived: 0,
+      totalCoinsSpent: 0,
+      updatedAt: ts,
+    })
+  );
+
+  await assertFails(anonDb.collection("gift_wallets").doc(ALICE_UID).get());
+
+  // Alice spends 50 coins to gift Bob -> debit Alice, strictly credit Bob's diamonds/received count
+  await assertSucceeds(
+    aliceDb.collection("gift_wallets").doc(ALICE_UID).update({
+      coinBalance: 150,
+      totalGiftsSent: 1,
+      totalCoinsSpent: 50,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("gift_wallets").doc(BOB_UID).update({
+      diamondsEarned: 50,
+      totalGiftsReceived: 1,
+      updatedAt: ts,
+    })
+  );
+
+  // Alice CANNOT steal Bob's coins or decrease Bob's diamonds
+  await assertFails(
+    aliceDb.collection("gift_wallets").doc(BOB_UID).update({
+      coinBalance: 0,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("gift_wallets").doc(BOB_UID).update({
+      diamondsEarned: 10,
+      updatedAt: ts,
+    })
+  );
+});
+
+test("Gift transactions are immutable, validate math, and allow LIVE leaderboard reads", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext("charlie_789").firestore();
+  const ts = pastDate();
+
+  // Bad totalCoins math rejected
+  await assertFails(
+    aliceDb.collection("gift_transactions").doc("gtx_bad").set({
+      senderUid: ALICE_UID,
+      senderName: "Alice",
+      senderHandle: "@alice",
+      recipientUid: BOB_UID,
+      recipientName: "Bob",
+      recipientHandle: "@bob",
+      participantUids: [ALICE_UID, BOB_UID],
+      giftId: "rocket",
+      giftName: "Rocket",
+      giftEmoji: "🚀",
+      giftTier: "PREMIUM",
+      accentHex: "#8B5CF6",
+      quantity: 5,
+      unitCoins: 50,
+      totalCoins: 50,
+      sourceType: "LIVE",
+      sourceId: "live_1",
+      note: "Go Bob!",
+      createdAt: ts,
+    })
+  );
+
+  // Valid LIVE gift transaction readable by viewers (for Top Gifters leaderboard)
+  await assertSucceeds(
+    aliceDb.collection("gift_transactions").doc("gtx_live_1").set({
+      senderUid: ALICE_UID,
+      senderName: "Alice",
+      senderHandle: "@alice",
+      recipientUid: BOB_UID,
+      recipientName: "Bob",
+      recipientHandle: "@bob",
+      participantUids: [ALICE_UID, BOB_UID],
+      giftId: "rocket",
+      giftName: "Rocket",
+      giftEmoji: "🚀",
+      giftTier: "PREMIUM",
+      accentHex: "#8B5CF6",
+      quantity: 2,
+      unitCoins: 50,
+      totalCoins: 100,
+      sourceType: "LIVE",
+      sourceId: "live_1",
+      note: "Go Bob!",
+      createdAt: ts,
+    })
+  );
+  await assertSucceeds(charlieDb.collection("gift_transactions").where("sourceType", "==", "LIVE").get());
+
+  // Valid CHAT gift transaction is private to participants
+  await assertSucceeds(
+    aliceDb.collection("gift_transactions").doc("gtx_chat_1").set({
+      senderUid: ALICE_UID,
+      senderName: "Alice",
+      senderHandle: "@alice",
+      recipientUid: BOB_UID,
+      recipientName: "Bob",
+      recipientHandle: "@bob",
+      participantUids: [ALICE_UID, BOB_UID],
+      giftId: "rose",
+      giftName: "Rose",
+      giftEmoji: "🌹",
+      giftTier: "CLASSIC",
+      accentHex: "#FF2D55",
+      quantity: 3,
+      unitCoins: 1,
+      totalCoins: 3,
+      sourceType: "CHAT",
+      sourceId: "conv_1",
+      note: "Thanks!",
+      createdAt: ts,
+    })
+  );
+  await assertSucceeds(bobDb.collection("gift_transactions").doc("gtx_chat_1").get());
+  await assertFails(charlieDb.collection("gift_transactions").doc("gtx_chat_1").get());
+
+  // Immutable: cannot update or delete
+  await assertFails(aliceDb.collection("gift_transactions").doc("gtx_chat_1").delete());
+  await assertFails(aliceDb.collection("gift_transactions").doc("gtx_chat_1").update({ note: "Edited" }));
+});
+
+
 
