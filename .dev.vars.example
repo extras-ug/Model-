@@ -1,0 +1,2 @@
+OBPAY_SECRET_KEY=replace_with_your_obpay_secret
+GITHUB_TOKEN=replace_with_a_github_token
