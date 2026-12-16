@@ -500,5 +500,142 @@ service cloud.firestore {
         request.resource.data.totalCoins == request.resource.data.quantity * request.resource.data.unitCoins &&
         (!('note' in request.resource.data) || (request.resource.data.note is string && request.resource.data.note.size() <= 140));
     }
+
+    // --- Jumia / Jiji Style Marketplace & Pay-First Delivery Orders ---
+    match /market_items/{itemId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+        (
+          request.resource.data.sellerUid == request.auth.uid ||
+          (
+            itemId.matches('^mkt_express_[a-zA-Z0-9_]+$') &&
+            request.resource.data.sellerUid == 'ELIJAH_MARKET_HUB' &&
+            request.resource.data.sellerWalletId == 'elijah_treasury'
+          )
+        ) &&
+        request.resource.data.sellerWalletId is string &&
+        request.resource.data.sellerWalletId.size() >= 1 &&
+        request.resource.data.sellerWalletId.size() <= 128 &&
+        request.resource.data.title is string &&
+        request.resource.data.title.size() >= 2 &&
+        request.resource.data.title.size() <= 100 &&
+        request.resource.data.description is string &&
+        request.resource.data.description.size() <= 500 &&
+        request.resource.data.category is string &&
+        request.resource.data.category.size() >= 1 &&
+        request.resource.data.category.size() <= 40 &&
+        request.resource.data.condition in ['Brand New', 'Like New', 'Verified Used'] &&
+        request.resource.data.location is string &&
+        request.resource.data.location.size() >= 1 &&
+        request.resource.data.location.size() <= 80 &&
+        request.resource.data.priceUgx is number &&
+        request.resource.data.priceUgx >= 1000 &&
+        request.resource.data.priceUgx <= 500000000 &&
+        request.resource.data.deliveryFeeUgx is number &&
+        request.resource.data.deliveryFeeUgx >= 0 &&
+        request.resource.data.deliveryFeeUgx <= 5000000 &&
+        request.resource.data.stock is int &&
+        request.resource.data.stock >= 1 &&
+        request.resource.data.stock <= 9999 &&
+        request.resource.data.soldCount == 0 &&
+        request.resource.data.status == 'ACTIVE' &&
+        (!('imageBase64' in request.resource.data) ||
+          (request.resource.data.imageBase64 is string && request.resource.data.imageBase64.size() <= 350000));
+      allow update: if isSignedIn() &&
+        request.resource.data.sellerUid == resource.data.sellerUid &&
+        request.resource.data.sellerWalletId == resource.data.sellerWalletId &&
+        (
+          (
+            resource.data.sellerUid == request.auth.uid &&
+            request.resource.data.priceUgx is number &&
+            request.resource.data.priceUgx >= 1000 &&
+            request.resource.data.priceUgx <= 500000000 &&
+            request.resource.data.stock is int &&
+            request.resource.data.stock >= 0 &&
+            request.resource.data.status in ['ACTIVE', 'PAUSED', 'SOLD_OUT']
+          ) ||
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock', 'soldCount', 'status', 'updatedAt']) &&
+            request.resource.data.stock is int &&
+            request.resource.data.stock >= 0 &&
+            request.resource.data.stock < resource.data.stock &&
+            request.resource.data.soldCount is int &&
+            request.resource.data.soldCount > resource.data.soldCount &&
+            (resource.data.stock - request.resource.data.stock) == (request.resource.data.soldCount - resource.data.soldCount) &&
+            request.resource.data.status in ['ACTIVE', 'SOLD_OUT']
+          )
+        );
+      allow delete: if isSignedIn() && resource.data.sellerUid == request.auth.uid;
+    }
+
+    match /market_orders/{orderId} {
+      allow read: if isSignedIn() && (
+        request.auth.uid in resource.data.participantUids ||
+        resource.data.buyerUid == request.auth.uid ||
+        resource.data.sellerUid == request.auth.uid
+      );
+      allow create: if isSignedIn() &&
+        request.resource.data.buyerUid == request.auth.uid &&
+        request.resource.data.sellerUid is string &&
+        request.resource.data.sellerUid.size() >= 1 &&
+        request.resource.data.buyerUid != request.resource.data.sellerUid &&
+        request.resource.data.participantUids is list &&
+        request.auth.uid in request.resource.data.participantUids &&
+        request.resource.data.deliveryAddress is string &&
+        request.resource.data.deliveryAddress.size() >= 4 &&
+        request.resource.data.deliveryAddress.size() <= 200 &&
+        request.resource.data.buyerPhone is string &&
+        request.resource.data.buyerPhone.size() >= 7 &&
+        request.resource.data.buyerPhone.size() <= 25 &&
+        request.resource.data.quantity is int &&
+        request.resource.data.quantity >= 1 &&
+        request.resource.data.quantity <= 99 &&
+        request.resource.data.unitPriceUgx is number &&
+        request.resource.data.unitPriceUgx >= 1000 &&
+        request.resource.data.deliveryFeeUgx is number &&
+        request.resource.data.deliveryFeeUgx >= 0 &&
+        request.resource.data.totalUgx is number &&
+        request.resource.data.totalUgx >= request.resource.data.unitPriceUgx &&
+        request.resource.data.paymentMethod in ['ELIJAH_WALLET', 'MOBILE_MONEY'] &&
+        (
+          (request.resource.data.paymentStatus == 'PAID' && request.resource.data.deliveryStatus == 'PAID_CONFIRMED') ||
+          (request.resource.data.paymentStatus == 'AWAITING_PIN' && request.resource.data.deliveryStatus == 'AWAITING_PAYMENT')
+        );
+      allow update: if isSignedIn() &&
+        request.resource.data.buyerUid == resource.data.buyerUid &&
+        request.resource.data.sellerUid == resource.data.sellerUid &&
+        request.resource.data.totalUgx == resource.data.totalUgx &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'paymentMethod', 'paymentStatus', 'deliveryStatus', 'courierName', 'updatedAt'
+        ]) &&
+        (
+          (
+            resource.data.sellerUid == request.auth.uid &&
+            resource.data.paymentStatus == 'PAID' &&
+            request.resource.data.paymentStatus == 'PAID' &&
+            request.resource.data.deliveryStatus in ['PAID_CONFIRMED', 'PACKED', 'IN_TRANSIT', 'DELIVERED']
+          ) ||
+          (
+            resource.data.buyerUid == request.auth.uid &&
+            resource.data.sellerUid == 'ELIJAH_MARKET_HUB' &&
+            resource.data.paymentStatus == 'PAID' &&
+            request.resource.data.paymentStatus == 'PAID' &&
+            request.resource.data.deliveryStatus in ['PACKED', 'IN_TRANSIT', 'DELIVERED']
+          ) ||
+          (
+            resource.data.buyerUid == request.auth.uid &&
+            resource.data.paymentStatus == 'PAID' &&
+            resource.data.deliveryStatus == 'IN_TRANSIT' &&
+            request.resource.data.paymentStatus == 'PAID' &&
+            request.resource.data.deliveryStatus == 'DELIVERED'
+          ) ||
+          (
+            resource.data.buyerUid == request.auth.uid &&
+            resource.data.paymentStatus == 'AWAITING_PIN' &&
+            request.resource.data.paymentStatus == 'PAID' &&
+            request.resource.data.deliveryStatus == 'PAID_CONFIRMED'
+          )
+        );
+    }
   }
 }

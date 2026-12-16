@@ -43,11 +43,13 @@ import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,6 +82,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -101,6 +104,7 @@ import com.example.data.repository.GiftRepository
 import com.example.data.repository.GuestLocalStore
 import com.example.data.repository.LiveAndStoriesRepository
 import com.example.data.repository.LiveStageAndShopRepository
+import com.example.data.repository.MarketplaceRepository
 import com.example.data.repository.VibeReelRepository
 import com.example.notifications.ElijahNotificationHelper
 import com.example.studio.StudioToolId
@@ -122,6 +126,7 @@ import com.example.ui.screens.ElijahScienceAiScreen
 import com.example.ui.screens.FeedScreen
 import com.example.ui.screens.InboxScreen
 import com.example.ui.screens.LiveHubAndRoomScreen
+import com.example.ui.screens.MarketplaceScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.ServicesScreen
 import com.example.ui.screens.SoundDetailBottomSheet
@@ -136,6 +141,7 @@ import com.example.ui.theme.VibeReelTheme
 import com.example.ui.viewmodel.GiftViewModel
 import com.example.ui.viewmodel.LiveAndStoriesViewModel
 import com.example.ui.viewmodel.LiveStageAndShopViewModel
+import com.example.ui.viewmodel.MarketplaceViewModel
 import com.example.ui.viewmodel.VibeReelViewModel
 import com.example.ui.viewmodel.creatorFollowKey
 import com.google.firebase.Firebase
@@ -436,6 +442,30 @@ fun ElijahMainShell(
     val activeGiftBurst by giftViewModel.activeBurst.collectAsStateWithLifecycle()
     val isGiftProcessing by giftViewModel.isProcessing.collectAsStateWithLifecycle()
     val giftStatusMessage by giftViewModel.statusMessage.collectAsStateWithLifecycle()
+
+    val marketplaceViewModel: MarketplaceViewModel = viewModel(
+        key = "marketplace_${currentUserId}_${isGuestMode}",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                MarketplaceViewModel(
+                    repository = MarketplaceRepository(
+                        context = app,
+                        userId = currentUserId,
+                        isGuestMode = isGuestMode,
+                        guestStore = viewModel.guestLocalStore()
+                    ),
+                    currentUserId = currentUserId
+                )
+            }
+        }
+    )
+    val marketItems by marketplaceViewModel.marketItems.collectAsStateWithLifecycle()
+    val marketOrders by marketplaceViewModel.marketOrders.collectAsStateWithLifecycle()
+    val isMarketProcessing by marketplaceViewModel.isProcessing.collectAsStateWithLifecycle()
+    val marketStatusMessage by marketplaceViewModel.statusMessage.collectAsStateWithLifecycle()
 
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val selectedServiceSection by viewModel.selectedServiceSection.collectAsStateWithLifecycle()
@@ -743,11 +773,17 @@ fun ElijahMainShell(
 
     var localToastMessage by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(statusMessage, liveStatusMessage, liveStageShopStatusMessage, giftStatusMessage, localToastMessage) {
-        val msg = localToastMessage ?: giftStatusMessage ?: liveStageShopStatusMessage ?: liveStatusMessage ?: statusMessage
+    LaunchedEffect(statusMessage, liveStatusMessage, liveStageShopStatusMessage, giftStatusMessage, marketStatusMessage, localToastMessage) {
+        val msg = localToastMessage
+            ?: marketStatusMessage
+            ?: giftStatusMessage
+            ?: liveStageShopStatusMessage
+            ?: liveStatusMessage
+            ?: statusMessage
         if (!msg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(msg)
             localToastMessage = null
+            if (marketStatusMessage != null) marketplaceViewModel.consumeStatusMessage()
             if (giftStatusMessage != null) giftViewModel.consumeStatusMessage()
             if (liveStageShopStatusMessage != null) liveStageShopViewModel.consumeStatusMessage()
             if (liveStatusMessage != null) liveStoriesViewModel.consumeStatusMessage()
@@ -793,7 +829,7 @@ fun ElijahMainShell(
         (myReels + allPublicReels).distinctBy { it.id }
     }
 
-    val mainTabs = remember { listOf(MainTab.FEED, MainTab.ELIJAH, MainTab.SERVICES, MainTab.PROFILE) }
+    val mainTabs = remember { listOf(MainTab.FEED, MainTab.MARKET, MainTab.ELIJAH, MainTab.SERVICES, MainTab.PROFILE) }
     val mainPagerState = rememberPagerState(
         initialPage = mainTabs.indexOf(selectedTab).coerceAtLeast(0),
         pageCount = { mainTabs.size }
@@ -1207,6 +1243,67 @@ fun ElijahMainShell(
                                         contextLabel = "Reel by ${reel.creatorHandle}"
                                     )
                                 }
+                            )
+
+                            MainTab.MARKET -> MarketplaceScreen(
+                                items = marketItems,
+                                orders = marketOrders,
+                                currentUserId = currentUserId,
+                                bankAccount = bankAccount,
+                                people = people,
+                                defaultUserName = userProfile?.displayName.orEmpty().ifBlank { initialDisplayName ?: "Elijah User" },
+                                defaultUserHandle = userProfile?.handle.orEmpty().ifBlank { "@elijah_user" },
+                                defaultUserPhone = myLookupPhone.ifBlank { initialPhoneNumber.orEmpty() },
+                                isProcessing = isMarketProcessing,
+                                onCreateListing = { title, desc, cat, cond, loc, priceUgx, feeUgx, days, stock, emoji, sellerName, sellerHandle, sellerPhone, sellerWalletId, ctx, imageUri, onDone ->
+                                    marketplaceViewModel.createListing(
+                                        title = title,
+                                        description = desc,
+                                        category = cat,
+                                        condition = cond,
+                                        location = loc,
+                                        priceUgx = priceUgx,
+                                        deliveryFeeUgx = feeUgx,
+                                        estimatedDays = days,
+                                        stock = stock,
+                                        emoji = emoji,
+                                        sellerName = sellerName,
+                                        sellerHandle = sellerHandle,
+                                        sellerPhone = sellerPhone,
+                                        sellerWalletId = sellerWalletId,
+                                        context = ctx,
+                                        imageUri = imageUri,
+                                        onSuccess = { onDone() }
+                                    )
+                                },
+                                onUpdateListingStockOrStatus = marketplaceViewModel::updateListingStockOrStatus,
+                                onDeleteListing = marketplaceViewModel::deleteListing,
+                                onPayFirstWithWallet = { item, qty, buyerName, buyerPhone, address, note, walletDocId, onDone ->
+                                    marketplaceViewModel.payFirstWithWallet(
+                                        item = item,
+                                        quantity = qty,
+                                        buyerName = buyerName,
+                                        buyerPhone = buyerPhone,
+                                        deliveryAddress = address,
+                                        deliveryNote = note,
+                                        buyerWalletDocId = walletDocId,
+                                        onOrderCreated = { onDone() }
+                                    )
+                                },
+                                onPayFirstWithMobileMoney = { item, qty, buyerName, paymentPhone, address, note, onDone ->
+                                    marketplaceViewModel.payFirstWithMobileMoney(
+                                        item = item,
+                                        quantity = qty,
+                                        buyerName = buyerName,
+                                        buyerEmail = initialEmail.orEmpty(),
+                                        paymentPhone = paymentPhone,
+                                        deliveryAddress = address,
+                                        deliveryNote = note,
+                                        onOrderCreated = { _, _ -> onDone() }
+                                    )
+                                },
+                                onCompletePendingOrderWithWallet = marketplaceViewModel::completePendingOrderWithWallet,
+                                onAdvanceDelivery = marketplaceViewModel::advanceDelivery
                             )
 
                             MainTab.ELIJAH -> ElijahScienceAiScreen(
@@ -1882,9 +1979,37 @@ private fun ElijahBottomBar(
                     contentDescription = stringResource(R.string.tab_feed)
                 )
             },
-            label = { Text(stringResource(R.string.tab_feed)) },
+            label = {
+                Text(
+                    text = stringResource(R.string.tab_feed),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
             colors = navItemColors,
             modifier = Modifier.testTag("nav_feed")
+        )
+
+        NavigationBarItem(
+            selected = selectedTab == MainTab.MARKET,
+            onClick = { onSelectTab(MainTab.MARKET) },
+            icon = {
+                Icon(
+                    imageVector = if (selectedTab == MainTab.MARKET) Icons.Rounded.Storefront else Icons.Outlined.Storefront,
+                    contentDescription = stringResource(R.string.tab_market)
+                )
+            },
+            label = {
+                Text(
+                    text = stringResource(R.string.tab_market),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            colors = navItemColors,
+            modifier = Modifier.testTag("nav_market")
         )
 
         NavigationBarItem(
@@ -1896,14 +2021,21 @@ private fun ElijahBottomBar(
                     contentDescription = stringResource(R.string.tab_elijah)
                 )
             },
-            label = { Text(stringResource(R.string.tab_elijah)) },
+            label = {
+                Text(
+                    text = stringResource(R.string.tab_elijah),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
             colors = navItemColors,
             modifier = Modifier.testTag("nav_elijah")
         )
 
         Box(
             modifier = Modifier
-                .weight(1f)
+                .weight(0.85f)
                 .padding(vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -1912,9 +2044,8 @@ private fun ElijahBottomBar(
                 containerColor = Color.Transparent,
                 contentColor = Color.White,
                 modifier = Modifier
-                    .width(52.dp)
-                    .height(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
                     .background(Brush.horizontalGradient(listOf(NeonCyan, PulseCoral)))
                     .testTag("nav_create_button")
             ) {
@@ -1936,7 +2067,14 @@ private fun ElijahBottomBar(
                     contentDescription = stringResource(R.string.tab_services)
                 )
             },
-            label = { Text(stringResource(R.string.tab_services)) },
+            label = {
+                Text(
+                    text = stringResource(R.string.tab_services),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
             colors = navItemColors,
             modifier = Modifier.testTag("nav_services")
         )
@@ -1950,7 +2088,14 @@ private fun ElijahBottomBar(
                     contentDescription = stringResource(R.string.tab_profile)
                 )
             },
-            label = { Text(stringResource(R.string.tab_profile)) },
+            label = {
+                Text(
+                    text = stringResource(R.string.tab_profile),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
             colors = navItemColors,
             modifier = Modifier.testTag("nav_profile")
         )
@@ -1992,6 +2137,14 @@ private fun ElijahNavigationRail(
             icon = { Icon(Icons.Rounded.Home, contentDescription = stringResource(R.string.tab_feed)) },
             label = { Text(stringResource(R.string.tab_feed)) },
             colors = railColors
+        )
+        NavigationRailItem(
+            selected = selectedTab == MainTab.MARKET,
+            onClick = { onSelectTab(MainTab.MARKET) },
+            icon = { Icon(Icons.Rounded.Storefront, contentDescription = stringResource(R.string.tab_market)) },
+            label = { Text(stringResource(R.string.tab_market)) },
+            colors = railColors,
+            modifier = Modifier.testTag("rail_market")
         )
         NavigationRailItem(
             selected = selectedTab == MainTab.ELIJAH,

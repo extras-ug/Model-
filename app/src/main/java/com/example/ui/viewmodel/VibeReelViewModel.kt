@@ -96,6 +96,8 @@ class VibeReelViewModel(
     initialCurrencyCode: String? = null
 ) : ViewModel() {
 
+    fun guestLocalStore(): com.example.data.repository.GuestLocalStore? = repository.guestLocalStore()
+
     private val _selectedTab = MutableStateFlow(MainTab.FEED)
     val selectedTab: StateFlow<MainTab> = _selectedTab.asStateFlow()
 

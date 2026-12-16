@@ -1152,3 +1152,188 @@ test("VIP UGX account 0732884216 preserves exact UGX 500,000,000 and restricts d
     })
   );
 });
+
+test("Marketplace items and orders enforce seller ownership, atomic stock updates, and strict Pay-First delivery lock", async () => {
+  const ts = pastDate();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const anonDb = testEnv.unauthenticatedContext().firestore();
+
+  // Starter Express catalog item can be seeded deterministically
+  const expressRef = aliceDb.collection("market_items").doc("mkt_express_galaxy_buds");
+  await assertSucceeds(
+    expressRef.set({
+      sellerUid: "ELIJAH_MARKET_HUB",
+      sellerWalletId: "elijah_treasury",
+      sellerName: "Elijah Express Mall",
+      sellerHandle: "@elijah_mall",
+      sellerPhone: "+256700000001",
+      title: "Studio Earbuds Pro",
+      description: "ANC wireless earbuds",
+      category: "Electronics",
+      condition: "Brand New",
+      location: "Kampala Central",
+      priceUgx: 145000,
+      originalPriceUgx: 195000,
+      deliveryFeeUgx: 8000,
+      estimatedDays: "Same-day",
+      stock: 10,
+      soldCount: 0,
+      emoji: "🎧",
+      accentHex: "#00F0FF",
+      imageBase64: "",
+      status: "ACTIVE",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Alice posts her own Jiji/Jumia listing
+  const aliceItemRef = aliceDb.collection("market_items").doc("mkt_alice_camera");
+  await assertSucceeds(
+    aliceItemRef.set({
+      sellerUid: ALICE_UID,
+      sellerWalletId: ALICE_UID,
+      sellerName: "Alice",
+      sellerHandle: "@alice",
+      sellerPhone: "+256712000111",
+      title: "Mirrorless 4K Camera",
+      description: "Clean creator rig with kit lens",
+      category: "Electronics",
+      condition: "Like New",
+      location: "Entebbe",
+      priceUgx: 1200000,
+      originalPriceUgx: 1400000,
+      deliveryFeeUgx: 15000,
+      estimatedDays: "1-2 days",
+      stock: 3,
+      soldCount: 0,
+      emoji: "📷",
+      accentHex: "#F59E0B",
+      imageBase64: "",
+      status: "ACTIVE",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Unauthenticated reads fail
+  await assertFails(anonDb.collection("market_items").get());
+
+  // Bob cannot tamper with Alice's price or delete her listing
+  const bobViewItem = bobDb.collection("market_items").doc("mkt_alice_camera");
+  await assertFails(bobViewItem.update({ priceUgx: 1000, updatedAt: ts }));
+  await assertFails(bobViewItem.delete());
+
+  // Buyer stock decrement requires matching soldCount increment
+  await assertFails(bobViewItem.update({ stock: 2, soldCount: 0, status: "ACTIVE", updatedAt: ts }));
+  await assertSucceeds(bobViewItem.update({ stock: 2, soldCount: 1, status: "ACTIVE", updatedAt: ts }));
+
+  // Bob cannot place an order already marked PACKED before payment or without address
+  await assertFails(
+    bobDb.collection("market_orders").doc("mord_bad_1").set({
+      itemId: "mkt_alice_camera",
+      itemTitle: "Mirrorless 4K Camera",
+      sellerUid: ALICE_UID,
+      sellerWalletId: ALICE_UID,
+      sellerName: "Alice",
+      buyerUid: BOB_UID,
+      buyerName: "Bob",
+      buyerPhone: "+256741902834",
+      deliveryAddress: "Plot 12 Kampala Road",
+      deliveryNote: "",
+      participantUids: [BOB_UID, ALICE_UID],
+      quantity: 1,
+      unitPriceUgx: 1200000,
+      deliveryFeeUgx: 15000,
+      totalUgx: 1215000,
+      paymentMethod: "MOBILE_MONEY",
+      paymentStatus: "AWAITING_PIN",
+      deliveryStatus: "PACKED",
+      trackingCode: "DLV-9001",
+      courierName: "Elijah Express",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Pending Mobile Money order is allowed ONLY with deliveryStatus == AWAITING_PAYMENT
+  const pendingOrderRef = bobDb.collection("market_orders").doc("mord_pending_1");
+  await assertSucceeds(
+    pendingOrderRef.set({
+      itemId: "mkt_alice_camera",
+      itemTitle: "Mirrorless 4K Camera",
+      sellerUid: ALICE_UID,
+      sellerWalletId: ALICE_UID,
+      sellerName: "Alice",
+      buyerUid: BOB_UID,
+      buyerName: "Bob",
+      buyerPhone: "+256741902834",
+      deliveryAddress: "Plot 12 Kampala Road",
+      deliveryNote: "Call on arrival",
+      participantUids: [BOB_UID, ALICE_UID],
+      quantity: 1,
+      unitPriceUgx: 1200000,
+      deliveryFeeUgx: 15000,
+      totalUgx: 1215000,
+      paymentMethod: "MOBILE_MONEY",
+      paymentStatus: "AWAITING_PIN",
+      deliveryStatus: "AWAITING_PAYMENT",
+      trackingCode: "DLV-9002",
+      courierName: "Elijah Express",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Unpaid order CANNOT be dispatched to PACKED or DELIVERED by seller Alice!
+  await assertFails(
+    aliceDb.collection("market_orders").doc("mord_pending_1").update({
+      paymentMethod: "MOBILE_MONEY",
+      paymentStatus: "AWAITING_PIN",
+      deliveryStatus: "PACKED",
+      courierName: "Elijah Express",
+      updatedAt: ts,
+    })
+  );
+
+  // Once buyer settles payment with wallet, paymentStatus flips AWAITING_PIN -> PAID and deliveryStatus -> PAID_CONFIRMED
+  await assertSucceeds(
+    pendingOrderRef.update({
+      paymentMethod: "ELIJAH_WALLET",
+      paymentStatus: "PAID",
+      deliveryStatus: "PAID_CONFIRMED",
+      updatedAt: ts,
+    })
+  );
+
+  // Now seller Alice CAN advance paid order through PACKED -> IN_TRANSIT -> DELIVERED
+  await assertSucceeds(
+    aliceDb.collection("market_orders").doc("mord_pending_1").update({
+      paymentMethod: "ELIJAH_WALLET",
+      paymentStatus: "PAID",
+      deliveryStatus: "PACKED",
+      courierName: "Elijah Express",
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("market_orders").doc("mord_pending_1").update({
+      paymentMethod: "ELIJAH_WALLET",
+      paymentStatus: "PAID",
+      deliveryStatus: "IN_TRANSIT",
+      courierName: "Elijah Express",
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("market_orders").doc("mord_pending_1").update({
+      paymentMethod: "ELIJAH_WALLET",
+      paymentStatus: "PAID",
+      deliveryStatus: "DELIVERED",
+      courierName: "Elijah Express",
+      updatedAt: ts,
+    })
+  );
+});
+

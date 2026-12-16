@@ -622,6 +622,48 @@ class GuestLocalStore {
         return Result.success(Unit)
     }
 
+    fun debitWalletForMarketPurchase(
+        totalUgx: Double,
+        itemTitle: String,
+        sellerName: String,
+        trackingCode: String
+    ): Result<Unit> {
+        val guest = myWallet() ?: return Result.failure(IllegalStateException("Wallet unavailable"))
+        if (guest.cardFrozen) return Result.failure(IllegalStateException("Your wallet card is frozen."))
+        val currency = guest.currency.ifBlank { "USD" }
+        val walletAmount = roundCents(
+            CountryCurrencyHelper.convertAmount(totalUgx, "UGX", currency)
+        ).coerceAtLeast(0.01)
+        if (guest.balance < walletAmount) {
+            return Result.failure(
+                IllegalArgumentException(
+                    "Insufficient wallet balance (need ${CountryCurrencyHelper.formatAmount(walletAmount, currency)})."
+                )
+            )
+        }
+        val ts = System.currentTimeMillis()
+        _wallets.update { list ->
+            list.map {
+                if (it.id == guest.id) {
+                    it.copy(balance = roundCents(it.balance - walletAmount), updatedAt = ts)
+                } else it
+            }
+        }
+        appendRawTx(
+            fromId = guest.id,
+            toId = "elijah_market_hub",
+            fromNum = guest.accountNumber,
+            toNum = "MARKET",
+            fromName = guest.name,
+            toName = sellerName.ifBlank { "Elijah Market" },
+            title = "Market Order: $itemTitle".take(120),
+            subtitle = "Paid first • Tracking $trackingCode".take(160),
+            category = TransactionCategory.TRANSFER,
+            amount = walletAmount
+        )
+        return Result.success(Unit)
+    }
+
     fun transferBetweenPeople(
         fromAccountId: String,
         toAccountId: String,

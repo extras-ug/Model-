@@ -504,6 +504,67 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["streamId", "itemId", "itemTitle", "buyerUid", "buyerName", "sellerUid", "participantUids", "quantity", "unitPriceUsd", "totalUsd", "status", "createdAt"]
+    },
+    "MarketItem": {
+      "title": "MarketItem",
+      "description": "Jumia/Jiji-style marketplace product listing.",
+      "type": "object",
+      "properties": {
+        "sellerUid": { "type": "string" },
+        "sellerWalletId": { "type": "string" },
+        "sellerName": { "type": "string" },
+        "sellerHandle": { "type": "string" },
+        "sellerPhone": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "condition": { "type": "string", "enum": ["Brand New", "Like New", "Verified Used"] },
+        "location": { "type": "string" },
+        "priceUgx": { "type": "number" },
+        "originalPriceUgx": { "type": "number" },
+        "deliveryFeeUgx": { "type": "number" },
+        "estimatedDays": { "type": "string" },
+        "stock": { "type": "integer" },
+        "soldCount": { "type": "integer" },
+        "emoji": { "type": "string" },
+        "accentHex": { "type": "string" },
+        "imageBase64": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "PAUSED", "SOLD_OUT"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sellerUid", "sellerWalletId", "title", "category", "condition", "location", "priceUgx", "deliveryFeeUgx", "stock", "soldCount", "status", "createdAt", "updatedAt"]
+    },
+    "MarketOrder": {
+      "title": "MarketOrder",
+      "description": "Pay-first marketplace order with tracked delivery lifecycle.",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string" },
+        "itemTitle": { "type": "string" },
+        "itemEmoji": { "type": "string" },
+        "sellerUid": { "type": "string" },
+        "sellerWalletId": { "type": "string" },
+        "sellerName": { "type": "string" },
+        "buyerUid": { "type": "string" },
+        "buyerName": { "type": "string" },
+        "buyerPhone": { "type": "string" },
+        "deliveryAddress": { "type": "string" },
+        "deliveryNote": { "type": "string" },
+        "participantUids": { "type": "array", "items": { "type": "string" } },
+        "quantity": { "type": "integer" },
+        "unitPriceUgx": { "type": "number" },
+        "deliveryFeeUgx": { "type": "number" },
+        "totalUgx": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["ELIJAH_WALLET", "MOBILE_MONEY"] },
+        "paymentStatus": { "type": "string", "enum": ["PAID", "AWAITING_PIN"] },
+        "deliveryStatus": { "type": "string", "enum": ["AWAITING_PAYMENT", "PAID_CONFIRMED", "PACKED", "IN_TRANSIT", "DELIVERED"] },
+        "trackingCode": { "type": "string" },
+        "courierName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["itemId", "itemTitle", "sellerUid", "buyerUid", "buyerPhone", "deliveryAddress", "participantUids", "quantity", "unitPriceUgx", "deliveryFeeUgx", "totalUgx", "paymentMethod", "paymentStatus", "deliveryStatus", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -537,6 +598,8 @@
     "/live_streams/{streamId}/shop_orders/{orderId}": { "schema": { "$ref": "#/entities/LiveShopOrder" }, "description": "Immutable purchase receipts for LIVE shop sales." },
     "/stories/{storyId}": { "schema": { "$ref": "#/entities/Story" }, "description": "24-hour Status and Story posts visible across Home and Chats." },
     "/gift_wallets/{walletUid}": { "schema": { "$ref": "#/entities/GiftWallet" }, "description": "Per-user coin balance and creator diamond earnings." },
-    "/gift_transactions/{txId}": { "schema": { "$ref": "#/entities/GiftTransaction" }, "description": "Immutable ledger of gifts sent across LIVE, Reels, Stories, and Chat." }
+    "/gift_transactions/{txId}": { "schema": { "$ref": "#/entities/GiftTransaction" }, "description": "Immutable ledger of gifts sent across LIVE, Reels, Stories, and Chat." },
+    "/market_items/{itemId}": { "schema": { "$ref": "#/entities/MarketItem" }, "description": "Jumia/Jiji style marketplace listings for buying and selling." },
+    "/market_orders/{orderId}": { "schema": { "$ref": "#/entities/MarketOrder" }, "description": "Pay-first marketplace orders with tracked delivery steps." }
   }
 }

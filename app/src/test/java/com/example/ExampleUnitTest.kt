@@ -529,4 +529,91 @@ class ExampleUnitTest {
         assertEquals(initialUsd + 10.0, usdStore.observeBankAccount().first()!!.balance, 0.01)
         assertEquals(1, usdStore.observeTransactions().first().size)
     }
+
+    @Test
+    fun marketplacePayFirstEnforcesPaymentBeforeDelivery() = runBlocking {
+        val store = GuestLocalStore()
+        store.applyLoginPhone("+256732884216")
+        val initialUgx = store.observeBankAccount().first()!!.balance
+        assertEquals(500_000_000.0, initialUgx, 0.01)
+
+        val repo = com.example.data.repository.MarketplaceRepository(
+            db = null,
+            userId = GuestLocalStore.GUEST_USER_ID,
+            isGuestMode = true,
+            guestStore = store
+        )
+
+        val items = repo.observeMarketItems().first()
+        assertTrue(items.isNotEmpty())
+        val phoneListing = items.first()
+        val startStock = phoneListing.stock
+
+        // Blank delivery address is rejected before any debit
+        val missingAddressResult = repo.placePayFirstOrderWithWallet(
+            item = phoneListing,
+            quantity = 1,
+            buyerName = "Elijah",
+            buyerPhone = "+256732884216",
+            deliveryAddress = "  ",
+            deliveryNote = "",
+            buyerWalletDocId = GuestLocalStore.GUEST_USER_ID
+        )
+        assertTrue(missingAddressResult.isFailure)
+        assertEquals(initialUgx, store.observeBankAccount().first()!!.balance, 0.01)
+
+        // Insufficient balance cannot place a wallet order
+        val brokeStore = GuestLocalStore()
+        val brokeRepo = com.example.data.repository.MarketplaceRepository(
+            db = null,
+            userId = GuestLocalStore.GUEST_USER_ID,
+            isGuestMode = true,
+            guestStore = brokeStore
+        )
+        val brokeResult = brokeRepo.placePayFirstOrderWithWallet(
+            item = phoneListing,
+            quantity = 1,
+            buyerName = "Guest",
+            buyerPhone = "+256700000000",
+            deliveryAddress = "Acacia Avenue Plot 8",
+            deliveryNote = "",
+            buyerWalletDocId = GuestLocalStore.GUEST_USER_ID
+        )
+        assertTrue(brokeResult.isFailure)
+
+        // Pay-first with funded VIP wallet succeeds, debits UGX, decrements stock, and unlocks delivery
+        val paidOrder = repo.placePayFirstOrderWithWallet(
+            item = phoneListing,
+            quantity = 2,
+            buyerName = "Elijah",
+            buyerPhone = "+256732884216",
+            deliveryAddress = "Kololo Terrace 14, Kampala",
+            deliveryNote = "Ring bell",
+            buyerWalletDocId = GuestLocalStore.GUEST_USER_ID
+        ).getOrThrow()
+
+        assertEquals("PAID", paidOrder.paymentStatus)
+        assertEquals("PAID_CONFIRMED", paidOrder.deliveryStatus)
+        val expectedTotalUgx = (phoneListing.priceUgx * 2) + phoneListing.deliveryFeeUgx
+        assertEquals(expectedTotalUgx, paidOrder.totalUgx, 0.01)
+        assertEquals(initialUgx - expectedTotalUgx, store.observeBankAccount().first()!!.balance, 0.01)
+        assertEquals(startStock - 2, repo.observeMarketItems().first().first { it.id == phoneListing.id }.stock)
+
+        // Unpaid order strictly blocked from advancing delivery
+        val unpaidOrder = paidOrder.copy(
+            id = "mord_unpaid",
+            paymentStatus = "AWAITING_PIN",
+            deliveryStatus = "AWAITING_PAYMENT"
+        )
+        assertTrue(repo.advanceOrderDelivery(unpaidOrder, "PACKED").isFailure)
+
+        // Paid Express order advances cleanly through PACKED -> IN_TRANSIT -> DELIVERED
+        assertTrue(repo.advanceOrderDelivery(paidOrder, "PACKED").isSuccess)
+        val packed = repo.observeMyMarketOrders().first().first { it.id == paidOrder.id }
+        assertEquals("PACKED", packed.deliveryStatus)
+        assertTrue(repo.advanceOrderDelivery(packed, "DELIVERED").isSuccess)
+        val delivered = repo.observeMyMarketOrders().first().first { it.id == paidOrder.id }
+        assertEquals("DELIVERED", delivered.deliveryStatus)
+    }
 }
+

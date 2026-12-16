@@ -69,6 +69,8 @@ class VibeReelRepository(
 
     private val guestStore: GuestLocalStore? = if (isGuestMode) GuestLocalStore() else null
 
+    fun guestLocalStore(): GuestLocalStore? = guestStore
+
     private fun firestoreDb(): FirebaseFirestore =
         requireNotNull(db) { "Cloud Firestore requires signing in with Google." }
 

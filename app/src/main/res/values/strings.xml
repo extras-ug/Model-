@@ -2,6 +2,7 @@
     <string name="app_name">Elijah</string>
 
     <string name="tab_feed">Home</string>
+    <string name="tab_market">Market</string>
     <string name="tab_elijah">Lab</string>
     <string name="tab_discover">Discover</string>
     <string name="tab_create">Create</string>
@@ -9,6 +10,8 @@
     <string name="tab_inbox">Activity</string>
     <string name="tab_profile">Profile</string>
 
+    <string name="market_title">Elijah Market</string>
+    <string name="market_subtitle">Buy, Sell &amp; Pay First for Express Delivery</string>
     <string name="services_hub_title">Services</string>
     <string name="services_hub_subtitle">Banking, Transfers, Savings, Loans, Ads &amp; Studio</string>
 
