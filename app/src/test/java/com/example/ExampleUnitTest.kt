@@ -330,4 +330,125 @@ class ExampleUnitTest {
         assertEquals("UGX", vipWallet?.currency)
         assertEquals(500_000_000.0, vipWallet?.balance ?: -1.0, 0.001)
     }
+
+    @Test
+    fun obPayClientValidatesInputsAndSanitizesPhones() {
+        assertEquals("+256732884216", com.example.payments.ObPayClient.sanitizePhoneInput(" +256 732-884-216 "))
+        assertEquals("0732884216", com.example.payments.ObPayClient.sanitizePhoneInput("0732 884 216"))
+        assertEquals("", com.example.payments.ObPayClient.sanitizePhoneInput("abc"))
+
+        // Valid input passes
+        val validErr = com.example.payments.ObPayClient.validateInputs(
+            phone = "0732884216",
+            amount = 5000.0,
+            customerName = "Elijah",
+            customerEmail = "elijah@example.com",
+            reference = "OBP-123456"
+        )
+        assertEquals(null, validErr)
+
+        // Invalid phone
+        assertNotNull(
+            com.example.payments.ObPayClient.validateInputs(
+                phone = "12345",
+                amount = 5000.0,
+                customerName = "Elijah",
+                customerEmail = "elijah@example.com",
+                reference = "OBP-123456"
+            )
+        )
+
+        // Zero / negative / NaN / over-limit amount
+        assertNotNull(
+            com.example.payments.ObPayClient.validateInputs(
+                phone = "0732884216",
+                amount = 0.0,
+                customerName = "Elijah",
+                customerEmail = "elijah@example.com",
+                reference = "OBP-123456"
+            )
+        )
+        assertNotNull(
+            com.example.payments.ObPayClient.validateInputs(
+                phone = "0732884216",
+                amount = Double.NaN,
+                customerName = "Elijah",
+                customerEmail = "elijah@example.com",
+                reference = "OBP-123456"
+            )
+        )
+        assertNotNull(
+            com.example.payments.ObPayClient.validateInputs(
+                phone = "0732884216",
+                amount = 500_000_001.0,
+                customerName = "Elijah",
+                customerEmail = "elijah@example.com",
+                reference = "OBP-123456"
+            )
+        )
+
+        // Blank or overlong reference
+        assertNotNull(
+            com.example.payments.ObPayClient.validateInputs(
+                phone = "0732884216",
+                amount = 5000.0,
+                customerName = "Elijah",
+                customerEmail = "elijah@example.com",
+                reference = "   "
+            )
+        )
+        assertNotNull(
+            com.example.payments.ObPayClient.validateInputs(
+                phone = "0732884216",
+                amount = 5000.0,
+                customerName = "Elijah",
+                customerEmail = "elijah@example.com",
+                reference = "R".repeat(81)
+            )
+        )
+    }
+
+    @Test
+    fun obPayCollectionRecordsLedgerAndCreditsOnlyWhenSettledUgx() = runBlocking {
+        // Pending status on UGX VIP wallet logs DEPOSIT tx without crediting balance yet
+        val vipStore = GuestLocalStore()
+        vipStore.applyLoginPhone("+256732884216")
+        val initialUgx = vipStore.observeBankAccount().first()!!.balance
+        vipStore.recordObPayCollection(
+            phone = "0732884216",
+            amount = 25000.0,
+            reference = "OBP-PENDING-1",
+            gatewayStatus = "PENDING",
+            gatewayMessage = "Approve prompt on phone",
+            isConfirmedSettled = false
+        ).getOrThrow()
+        assertEquals(initialUgx, vipStore.observeBankAccount().first()!!.balance, 0.001)
+        assertEquals(1, vipStore.observeTransactions().first().size)
+
+        // Confirmed settled status on UGX wallet credits UGX balance
+        vipStore.recordObPayCollection(
+            phone = "0732884216",
+            amount = 25000.0,
+            reference = "OBP-PAID-1",
+            gatewayStatus = "SUCCESSFUL",
+            gatewayMessage = "Payment completed",
+            isConfirmedSettled = true
+        ).getOrThrow()
+        assertEquals(initialUgx + 25000.0, vipStore.observeBankAccount().first()!!.balance, 0.001)
+        assertEquals(2, vipStore.observeTransactions().first().size)
+
+        // Settled UGX on a non-UGX (USD) wallet logs transaction without corrupting USD balance
+        val usdStore = GuestLocalStore()
+        val initialUsd = usdStore.observeBankAccount().first()!!.balance
+        usdStore.recordObPayCollection(
+            phone = "0732884216",
+            amount = 25000.0,
+            reference = "OBP-PAID-USD",
+            gatewayStatus = "SUCCESSFUL",
+            gatewayMessage = "Payment completed",
+            isConfirmedSettled = true
+        ).getOrThrow()
+        assertEquals(initialUsd, usdStore.observeBankAccount().first()!!.balance, 0.001)
+        assertEquals(1, usdStore.observeTransactions().first().size)
+    }
 }

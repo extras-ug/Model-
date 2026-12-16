@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.RequestQuote
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Search
@@ -82,7 +83,10 @@ import com.example.data.model.PersonAccount
 import com.example.data.model.SavingsVault
 import com.example.data.model.ServiceSection
 import com.example.data.model.TransactionCategory
+import com.example.payments.ObPayUiState
 import com.example.ui.components.CashFlowBarCard
+import com.example.ui.components.ObPayCollectDialog
+import com.example.ui.components.ObPayCollectionsCard
 import com.example.ui.components.SavingsOverviewCard
 import com.example.ui.components.StatementShareHelper
 import com.example.ui.components.TopUpDepositDialog
@@ -108,6 +112,12 @@ fun BankingSectionContent(
     selectedPersonId: String,
     selectedPersonTransactions: List<BankTransaction>,
     allTransactions: List<BankTransaction>,
+    obPayState: ObPayUiState = ObPayUiState(),
+    defaultObPayPhone: String = "",
+    defaultObPayName: String = "",
+    defaultObPayEmail: String = "",
+    onCollectObPayPayment: (phone: String, amount: Double, customerName: String, customerEmail: String, reference: String) -> Unit = { _, _, _, _, _ -> },
+    onClearObPayResult: () -> Unit = {},
     onSelectPerson: (String) -> Unit,
     onUpdateMyAccountId: (newAccountId: String) -> Unit,
     onRequestTreasuryDisbursement: (targetAccountId: String, amount: Double, reason: String) -> Unit,
@@ -118,6 +128,7 @@ fun BankingSectionContent(
     val context = LocalContext.current
     var showTransferDialog by remember { mutableStateOf(false) }
     var showTopUpDialog by remember { mutableStateOf(false) }
+    var showObPayDialog by remember { mutableStateOf(false) }
     var showClaimIdDialog by remember { mutableStateOf(false) }
     var activeReceiptTx by remember { mutableStateOf<BankTransaction?>(null) }
     var txQuery by remember { mutableStateOf("") }
@@ -197,6 +208,15 @@ fun BankingSectionContent(
                         .testTag("bank_topup_button")
                 )
                 QuickActionTile(
+                    label = "OBPay",
+                    icon = Icons.Rounded.PhoneAndroid,
+                    accent = SuccessMint,
+                    onClick = { showObPayDialog = true },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("bank_obpay_button")
+                )
+                QuickActionTile(
                     label = "Save",
                     icon = Icons.Rounded.Savings,
                     accent = ElectricViolet,
@@ -224,6 +244,14 @@ fun BankingSectionContent(
                         .testTag("bank_jump_bills_button")
                 )
             }
+        }
+
+        // OBPay Mobile Money Collection Card
+        item {
+            ObPayCollectionsCard(
+                obPayState = obPayState,
+                onOpenCollectDialog = { showObPayDialog = true }
+            )
         }
 
         // Wallets Directory Header
@@ -726,7 +754,20 @@ fun BankingSectionContent(
                 }
                 showTopUpDialog = false
             },
+            onOpenObPay = { showObPayDialog = true },
             onDismiss = { showTopUpDialog = false }
+        )
+    }
+
+    if (showObPayDialog) {
+        ObPayCollectDialog(
+            obPayState = obPayState,
+            defaultPhone = defaultObPayPhone.ifBlank { ownerWallet?.accountNumber ?: bankAccount?.accountNumber.orEmpty() },
+            defaultCustomerName = defaultObPayName.ifBlank { ownerWallet?.name ?: bankAccount?.accountHolder.orEmpty() },
+            defaultCustomerEmail = defaultObPayEmail,
+            onCollect = onCollectObPayPayment,
+            onClearResult = onClearObPayResult,
+            onDismiss = { showObPayDialog = false }
         )
     }
 

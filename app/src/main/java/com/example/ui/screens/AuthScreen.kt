@@ -56,6 +56,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,31 +96,42 @@ private enum class PhoneAuthStep {
 
 @Composable
 fun AuthScreen(
+    resumeVerificationTrigger: Int = 0,
+    restoredPendingE164: String = "",
+    onVerificationInProgressChanged: (inProgress: Boolean, e164Phone: String) -> Unit = { _, _ -> },
     onPhoneSubmitted: (String) -> Unit = {},
     onCountryCurrencySelected: (CountryCurrency) -> Unit = {},
     onContinueAsGuest: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var step by remember { mutableStateOf(PhoneAuthStep.ENTER_PHONE) }
-    var phoneInput by remember { mutableStateOf(PhoneLoginHelper.getLastPhone(context)) }
-    var selectedCountry by remember {
+    var stepName by rememberSaveable { mutableStateOf(PhoneAuthStep.ENTER_PHONE.name) }
+    val step = remember(stepName) {
+        runCatching { PhoneAuthStep.valueOf(stepName) }.getOrDefault(PhoneAuthStep.ENTER_PHONE)
+    }
+    var phoneInput by rememberSaveable { mutableStateOf(PhoneLoginHelper.getLastPhone(context)) }
+    var selectedCountryIso by rememberSaveable {
         val savedIso = PhoneLoginHelper.getSavedCountryIso(context)
-        mutableStateOf(
-            CountryCurrencyHelper.findByIso(savedIso)
-                ?: CountryCurrencyHelper.detectDeviceCountry(context)
-        )
+        val initial = CountryCurrencyHelper.findByIso(savedIso)
+            ?: CountryCurrencyHelper.detectDeviceCountry(context)
+        mutableStateOf(initial.isoCode)
+    }
+    val selectedCountry = remember(selectedCountryIso) {
+        CountryCurrencyHelper.findByIso(selectedCountryIso) ?: CountryCurrencyHelper.defaultUganda
     }
     var showCountryPicker by remember { mutableStateOf(false) }
-    var otpInput by remember { mutableStateOf("") }
-    var activeE164 by remember { mutableStateOf("") }
-    var verificationId by remember { mutableStateOf<String?>(null) }
+    var otpInput by rememberSaveable { mutableStateOf("") }
+    var activeE164 by rememberSaveable { mutableStateOf("") }
+    var verificationId by rememberSaveable { mutableStateOf<String?>(null) }
     var resendToken by remember { mutableStateOf<PhoneAuthProvider.ForceResendingToken?>(null) }
-    var resendCountdown by remember { mutableIntStateOf(0) }
+    var resendCountdown by rememberSaveable { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(false) }
-    var infoMessage by remember { mutableStateOf<String?>(null) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var smsUnavailableNeedsGoogle by remember { mutableStateOf(false) }
+    var infoMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    var smsUnavailableNeedsGoogle by rememberSaveable { mutableStateOf(false) }
+    var verificationInProgress by rememberSaveable {
+        mutableStateOf(PhoneLoginHelper.isVerificationInProgress(context))
+    }
 
     val resolvedCountry = remember(phoneInput, selectedCountry) {
         if (phoneInput.trim().startsWith("+")) {
@@ -182,12 +194,20 @@ fun AuthScreen(
         }
     }
 
+    fun setVerificationState(inProgress: Boolean, e164Phone: String = "") {
+        verificationInProgress = inProgress
+        PhoneLoginHelper.setVerificationInProgress(context, inProgress, e164Phone)
+        onVerificationInProgressChanged(inProgress, e164Phone)
+    }
+
     fun requestSmsCode(targetE164: String, token: PhoneAuthProvider.ForceResendingToken? = null) {
         isLoading = true
         errorMessage = null
         infoMessage = null
         smsUnavailableNeedsGoogle = false
-        persistCountryAndPhone(phoneInput.trim())
+        activeE164 = targetE164
+        setVerificationState(true, targetE164)
+        persistCountryAndPhone(phoneInput.trim().ifBlank { targetE164 })
         AuthManager.sendPhoneVerificationCode(
             context = context,
             e164Phone = targetE164,
@@ -198,27 +218,56 @@ fun AuthScreen(
                 activeE164 = targetE164
                 otpInput = ""
                 resendCountdown = 60
-                step = PhoneAuthStep.VERIFY_CODE
+                stepName = PhoneAuthStep.VERIFY_CODE.name
+                setVerificationState(false)
                 infoMessage = "Verification code sent by SMS to ${PhoneLoginHelper.maskPhoneForDisplay(targetE164)}."
                 isLoading = false
             },
             onAutoVerified = { credential ->
+                setVerificationState(false)
+                infoMessage = "Phone number verified automatically. Signing you in…"
                 scope.launch {
                     val res = AuthManager.verifyPhoneCredential(context, credential, targetE164)
                     res.onSuccess {
                         persistCountryAndPhone(targetE164)
                     }.onFailure { err ->
                         errorMessage = err.localizedMessage ?: "Phone verification failed."
+                        infoMessage = null
                     }
                     isLoading = false
                 }
             },
+            onCodeAutoRetrievalTimeout = { timedOutVerificationId ->
+                setVerificationState(false)
+                if (verificationId.isNullOrBlank() && timedOutVerificationId.isNotBlank()) {
+                    verificationId = timedOutVerificationId
+                }
+                if (step == PhoneAuthStep.VERIFY_CODE) {
+                    infoMessage = "Auto-retrieval timed out. Enter the 6-digit SMS code manually or tap Resend code."
+                }
+                isLoading = false
+            },
             onFailed = { message, canFallbackToGoogle ->
+                setVerificationState(false)
                 errorMessage = message
                 smsUnavailableNeedsGoogle = canFallbackToGoogle
                 isLoading = false
             }
         )
+    }
+
+    LaunchedEffect(resumeVerificationTrigger) {
+        if (resumeVerificationTrigger > 0 &&
+            verificationId.isNullOrBlank() &&
+            !isLoading
+        ) {
+            val target = restoredPendingE164
+                .ifBlank { activeE164 }
+                .ifBlank { PhoneLoginHelper.getPendingVerifyE164(context) }
+            if (target.isNotBlank() && PhoneLoginHelper.isValidE164Phone(target)) {
+                requestSmsCode(target)
+            }
+        }
     }
 
     Box(
@@ -329,7 +378,7 @@ fun AuthScreen(
                         if (it.length <= 24) {
                             phoneInput = it
                             if (it.trim().startsWith("+")) {
-                                selectedCountry = CountryCurrencyHelper.resolveFromPhone(it, selectedCountry)
+                                selectedCountryIso = CountryCurrencyHelper.resolveFromPhone(it, selectedCountry).isoCode
                             }
                             errorMessage = null
                             infoMessage = null
@@ -462,8 +511,10 @@ fun AuthScreen(
                     TextButton(
                         onClick = {
                             if (!isLoading) {
-                                step = PhoneAuthStep.ENTER_PHONE
+                                stepName = PhoneAuthStep.ENTER_PHONE.name
                                 otpInput = ""
+                                verificationId = null
+                                setVerificationState(false)
                                 errorMessage = null
                                 infoMessage = null
                             }
@@ -620,6 +671,16 @@ fun AuthScreen(
                         )
                     }
                 }
+                Text(
+                    text = "If you use phone sign-in, you may receive an SMS message for verification and standard rates apply.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MistGray,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp)
+                        .testTag("sms_rates_notice")
+                )
             } else {
                 Button(
                     onClick = {
@@ -766,7 +827,7 @@ fun AuthScreen(
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(if (isSelected) NeonCyan.copy(alpha = 0.16f) else Color.Transparent)
                                 .clickable {
-                                    selectedCountry = country
+                                    selectedCountryIso = country.isoCode
                                     PhoneLoginHelper.saveLoginCountry(context, country.isoCode, country.currencyCode)
                                     onCountryCurrencySelected(country)
                                     showCountryPicker = false

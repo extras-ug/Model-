@@ -432,11 +432,18 @@ fun MoreServicesSectionContent(
     onCopyAccountId: () -> Unit = {},
     onOpenActivity: () -> Unit,
     onOpenAds: () -> Unit,
-    onOpenStudio: (StudioToolId) -> Unit
+    onOpenStudio: (StudioToolId) -> Unit,
+    obPayState: com.example.payments.ObPayUiState = com.example.payments.ObPayUiState(),
+    defaultObPayPhone: String = "",
+    defaultObPayName: String = "",
+    defaultObPayEmail: String = "",
+    onCollectObPayPayment: (phone: String, amount: Double, customerName: String, customerEmail: String, reference: String) -> Unit = { _, _, _, _, _ -> },
+    onClearObPayResult: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var activeBillCategory by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showLimitDialog by remember { mutableStateOf(false) }
+    var showObPayDialog by remember { mutableStateOf(false) }
 
     val thirtyDaysAgo = remember { System.currentTimeMillis() - 30L * 24L * 60L * 60L * 1000L }
     val spentThisMonth = remember(transactions) {
@@ -512,6 +519,18 @@ fun MoreServicesSectionContent(
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+
+        item {
+            ServiceActionRowCard(
+                title = "OBPay Mobile Money Collect",
+                subtitle = "Fetch & verify UGX payments directly via OBPay gateway",
+                icon = Icons.Rounded.PhoneAndroid,
+                accent = SuccessMint,
+                buttonLabel = "Collect",
+                onClick = { showObPayDialog = true },
+                testTag = "service_obpay_button"
             )
         }
 
@@ -757,6 +776,18 @@ fun MoreServicesSectionContent(
                     Text("Cancel", color = MistGray)
                 }
             }
+        )
+    }
+
+    if (showObPayDialog) {
+        com.example.ui.components.ObPayCollectDialog(
+            obPayState = obPayState,
+            defaultPhone = defaultObPayPhone.ifBlank { bankAccount?.accountNumber.orEmpty() },
+            defaultCustomerName = defaultObPayName.ifBlank { bankAccount?.accountHolder.orEmpty() },
+            defaultCustomerEmail = defaultObPayEmail,
+            onCollect = onCollectObPayPayment,
+            onClearResult = onClearObPayResult,
+            onDismiss = { showObPayDialog = false }
         )
     }
 }

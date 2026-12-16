@@ -1392,6 +1392,75 @@ class VibeReelRepository(
         }
     }
 
+    suspend fun recordObPayCollection(
+        phone: String,
+        amount: Double,
+        reference: String,
+        gatewayStatus: String,
+        gatewayMessage: String,
+        isConfirmedSettled: Boolean
+    ): Result<Unit> {
+        guestStore?.let {
+            return it.recordObPayCollection(
+                phone = phone,
+                amount = amount,
+                reference = reference,
+                gatewayStatus = gatewayStatus,
+                gatewayMessage = gatewayMessage,
+                isConfirmedSettled = isConfirmedSettled
+            )
+        }
+        return try {
+            val uid = requireUid()
+            require(amount > 0.0 && !amount.isNaN() && !amount.isInfinite()) { "Invalid payment amount" }
+            val rounded = roundCents(amount)
+            val cleanPhone = phone.trim().take(24)
+            val cleanRef = reference.trim().take(64)
+            val cleanStatus = gatewayStatus.trim().ifBlank { "INITIATED" }.take(32)
+            val cleanMsg = gatewayMessage.trim().take(80)
+            val txRef = ledgerTxCol().document("tx_${UUID.randomUUID()}")
+
+            firestoreDb().runTransaction { tx ->
+                val uSnap = tx.get(myWalletRef())
+                val uAcct = uSnap.getString("accountNumber") ?: uid.take(12)
+                val uName = uSnap.getString("name") ?: "Member"
+                val uCurrency = uSnap.getString("currency") ?: "USD"
+                if (isConfirmedSettled && uSnap.exists() && uCurrency.equals("UGX", ignoreCase = true)) {
+                    val uBal = (uSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                    tx.update(
+                        myWalletRef(),
+                        mapOf(
+                            "balance" to roundCents(uBal + rounded),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                tx.set(
+                    txRef,
+                    mapOf(
+                        "fromAccountId" to "obpay_gateway",
+                        "toAccountId" to uid,
+                        "fromAccountNumber" to cleanPhone,
+                        "toAccountNumber" to uAcct,
+                        "fromName" to "OBPay Mobile Money",
+                        "toName" to uName.take(80),
+                        "participantUids" to listOf(uid),
+                        "title" to "OBPay Collection ($cleanStatus)".take(120),
+                        "subtitle" to "UGX • $cleanPhone • Ref $cleanRef • $cleanMsg".take(160),
+                        "category" to TransactionCategory.DEPOSIT.name,
+                        "amount" to rounded,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun transferBetweenPeople(
         fromAccountId: String,
         toAccountId: String,

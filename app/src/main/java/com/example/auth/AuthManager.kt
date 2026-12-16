@@ -56,6 +56,8 @@ object PhoneLoginHelper {
     private const val KEY_VERIFIED_PHONE = "verified_login_phone"
     private const val KEY_LOGIN_COUNTRY_ISO = "login_country_iso"
     private const val KEY_LOGIN_CURRENCY_CODE = "login_currency_code"
+    private const val KEY_VERIFICATION_IN_PROGRESS = "phone_verification_in_progress"
+    private const val KEY_PENDING_VERIFY_E164 = "phone_verification_pending_e164"
 
     const val VIP_UGX_PHONE_LOCAL = "0732884216"
     const val VIP_UGX_PHONE_E164 = "+256732884216"
@@ -175,12 +177,40 @@ object PhoneLoginHelper {
         return toE164Phone(saved) == toE164Phone(candidatePhone)
     }
 
+    fun setVerificationInProgress(context: Context, inProgress: Boolean, e164Phone: String = "") {
+        val editor = context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_VERIFICATION_IN_PROGRESS, inProgress)
+        if (inProgress && e164Phone.isNotBlank()) {
+            editor.putString(KEY_PENDING_VERIFY_E164, e164Phone.trim().take(32))
+        } else if (!inProgress) {
+            editor.remove(KEY_PENDING_VERIFY_E164)
+        }
+        editor.apply()
+    }
+
+    fun isVerificationInProgress(context: Context): Boolean {
+        return context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_VERIFICATION_IN_PROGRESS, false)
+    }
+
+    fun getPendingVerifyE164(context: Context): String {
+        return context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_PENDING_VERIFY_E164, "")
+            .orEmpty()
+    }
+
     fun clearVerifiedPhone(context: Context) {
         context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .remove(KEY_VERIFIED_PHONE)
             .remove(KEY_PENDING_PHONE)
+            .remove(KEY_VERIFICATION_IN_PROGRESS)
+            .remove(KEY_PENDING_VERIFY_E164)
             .apply()
     }
 
@@ -225,25 +255,33 @@ object AuthManager {
         resendToken: PhoneAuthProvider.ForceResendingToken? = null,
         onCodeSent: (verificationId: String, token: PhoneAuthProvider.ForceResendingToken) -> Unit,
         onAutoVerified: (credential: PhoneAuthCredential) -> Unit,
+        onCodeAutoRetrievalTimeout: (verificationId: String) -> Unit = {},
         onFailed: (message: String, canFallbackToGoogle: Boolean) -> Unit
     ) {
         val activity = context.findHostActivity()
         if (activity == null) {
+            PhoneLoginHelper.setVerificationInProgress(context, false)
             onFailed("Unable to start phone verification from this screen. Please reopen the app.", false)
             return
         }
         if (!PhoneLoginHelper.isValidE164Phone(e164Phone)) {
+            PhoneLoginHelper.setVerificationInProgress(context, false)
             onFailed("Enter a valid phone number with country code (for example +256732884216).", false)
             return
         }
 
+        PhoneLoginHelper.setVerificationInProgress(context, true, e164Phone)
+
         val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
             override fun onVerificationCompleted(credential: PhoneAuthCredential) {
+                // Instant verification or SMS auto-retrieval completed without manual code entry
+                PhoneLoginHelper.setVerificationInProgress(context, false)
                 onAutoVerified(credential)
             }
 
             override fun onVerificationFailed(e: FirebaseException) {
                 Log.w(TAG, "Phone verification failed for $e164Phone", e)
+                PhoneLoginHelper.setVerificationInProgress(context, false)
                 val needsFallback = isSmsProviderUnavailable(e)
                 onFailed(friendlyPhoneAuthError(e), needsFallback)
             }
@@ -252,7 +290,14 @@ object AuthManager {
                 verificationId: String,
                 token: PhoneAuthProvider.ForceResendingToken
             ) {
+                // SMS code dispatched and verificationId issued; do not resend automatically on resume
+                PhoneLoginHelper.setVerificationInProgress(context, false)
                 onCodeSent(verificationId, token)
+            }
+
+            override fun onCodeAutoRetrievalTimeOut(verificationId: String) {
+                PhoneLoginHelper.setVerificationInProgress(context, false)
+                onCodeAutoRetrievalTimeout(verificationId)
             }
         }
 
@@ -268,6 +313,7 @@ object AuthManager {
             PhoneAuthProvider.verifyPhoneNumber(optionsBuilder.build())
         } catch (e: Exception) {
             Log.e(TAG, "Failed to initiate PhoneAuthProvider", e)
+            PhoneLoginHelper.setVerificationInProgress(context, false)
             onFailed(friendlyPhoneAuthError(e), isSmsProviderUnavailable(e))
         }
     }
@@ -278,7 +324,9 @@ object AuthManager {
         return code == "ERROR_OPERATION_NOT_ALLOWED" ||
             code == "ERROR_APP_NOT_AUTHORIZED" ||
             code == "ERROR_MISSING_CLIENT_IDENTIFIER" ||
-            rawMsg.contains("operation-not-allowed", ignoreCase = true)
+            rawMsg.contains("operation-not-allowed", ignoreCase = true) ||
+            rawMsg.contains("region", ignoreCase = true) ||
+            rawMsg.contains("BILLING_NOT_ENABLED", ignoreCase = true)
     }
 
     suspend fun verifyPhoneCredential(
@@ -323,9 +371,20 @@ object AuthManager {
     fun friendlyPhoneAuthError(throwable: Throwable): String {
         val code = (throwable as? FirebaseAuthException)?.errorCode.orEmpty()
         val rawMsg = throwable.localizedMessage.orEmpty()
+        val diagnostic = listOf(code, rawMsg).filter { it.isNotBlank() }.joinToString(": ")
         return when {
+            rawMsg.contains("region", ignoreCase = true) ->
+                "SMS is blocked for this country in Firebase project gen-lang-client-0263915713. Open Authentication → Settings → SMS region policy and allow your country code (e.g. +256), or use a Firebase test phone number."
+            rawMsg.contains("BILLING_NOT_ENABLED", ignoreCase = true) ->
+                "Real carrier SMS requires billing (Blaze plan) on Firebase project gen-lang-client-0263915713. To test for free, add your number under Phone numbers for testing in Firebase Console."
             code == "ERROR_OPERATION_NOT_ALLOWED" || rawMsg.contains("operation-not-allowed", ignoreCase = true) ->
-                "Live SMS is not turned on yet for this Firebase project (gen-lang-client-0263915713). Enable the Phone provider in Firebase Console to receive carrier SMS codes, or verify & continue with Google right now below."
+                buildString {
+                    append("Firebase rejected SMS sign-in on project gen-lang-client-0263915713. Turn on Phone under Sign-in method → click Save (and allow +256 in SMS region policy, or add your exact test number under Phone numbers for testing).")
+                    if (diagnostic.isNotBlank()) {
+                        append("\n\nFirebase reply: ")
+                        append(diagnostic)
+                    }
+                }
             code == "ERROR_INVALID_PHONE_NUMBER" ->
                 "Invalid phone number format. Include your country code (for example +256732884216)."
             code == "ERROR_INVALID_VERIFICATION_CODE" || throwable is FirebaseAuthInvalidCredentialsException ->

@@ -472,6 +472,46 @@ class GuestLocalStore {
         return Result.success(Unit)
     }
 
+    fun recordObPayCollection(
+        phone: String,
+        amount: Double,
+        reference: String,
+        gatewayStatus: String,
+        gatewayMessage: String,
+        isConfirmedSettled: Boolean
+    ): Result<Unit> {
+        if (amount <= 0.0 || amount.isNaN() || amount.isInfinite()) {
+            return Result.failure(IllegalArgumentException("Amount must be greater than zero"))
+        }
+        val rounded = roundCents(amount)
+        val guest = myWallet() ?: return Result.failure(IllegalStateException("Wallet unavailable"))
+        val ts = System.currentTimeMillis()
+        if (isConfirmedSettled && guest.currency.equals("UGX", ignoreCase = true)) {
+            _wallets.update { list ->
+                list.map {
+                    if (it.id == guest.id) it.copy(balance = roundCents(it.balance + rounded), updatedAt = ts) else it
+                }
+            }
+        }
+        val obPayCounterparty = PersonAccount(
+            id = "obpay_gateway",
+            ownerUid = "OBPAY_GATEWAY",
+            name = "OBPay ($phone)",
+            handle = "@obpay",
+            accountNumber = phone.take(24),
+            currency = "UGX"
+        )
+        appendLedger(
+            from = obPayCounterparty,
+            to = guest,
+            title = "OBPay Collection (${gatewayStatus.ifBlank { "INITIATED" }})".take(120),
+            subtitle = "Mobile Money $phone • Ref $reference • ${gatewayMessage.take(64)}".take(160),
+            category = TransactionCategory.DEPOSIT,
+            amount = rounded
+        )
+        return Result.success(Unit)
+    }
+
     fun transferBetweenPeople(
         fromAccountId: String,
         toAccountId: String,

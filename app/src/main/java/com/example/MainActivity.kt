@@ -145,10 +145,20 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val pendingOpenConversationId = mutableStateOf<String?>(null)
+    private var verificationInProgress = false
+    private val pendingVerifyE164 = mutableStateOf("")
+    private val resumeVerificationTrigger = androidx.compose.runtime.mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleNotificationIntent(intent)
+        if (savedInstanceState != null) {
+            verificationInProgress = savedInstanceState.getBoolean(KEY_VERIFICATION_IN_PROGRESS, false)
+            pendingVerifyE164.value = savedInstanceState.getString(KEY_PENDING_VERIFY_E164).orEmpty()
+        } else {
+            verificationInProgress = PhoneLoginHelper.isVerificationInProgress(this)
+            pendingVerifyE164.value = PhoneLoginHelper.getPendingVerifyE164(this)
+        }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -157,10 +167,37 @@ class MainActivity : ComponentActivity() {
             VibeReelTheme {
                 AppContent(
                     openConversationIdFromNotification = pendingOpenConversationId.value,
-                    onConsumeOpenConversation = { pendingOpenConversationId.value = null }
+                    onConsumeOpenConversation = { pendingOpenConversationId.value = null },
+                    resumeVerificationTrigger = resumeVerificationTrigger.intValue,
+                    restoredPendingE164 = pendingVerifyE164.value,
+                    onVerificationInProgressChanged = { inProgress, e164Phone ->
+                        verificationInProgress = inProgress
+                        pendingVerifyE164.value = if (inProgress) e164Phone else ""
+                    }
                 )
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Per Firebase Phone Auth lifecycle guidance: if verification was in progress before restart
+        // and hasn't completed or issued a verificationId yet, resume verifyPhoneNumber.
+        if (verificationInProgress && pendingVerifyE164.value.isNotBlank() && Firebase.auth.currentUser == null) {
+            resumeVerificationTrigger.intValue += 1
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_VERIFICATION_IN_PROGRESS, verificationInProgress)
+        outState.putString(KEY_PENDING_VERIFY_E164, pendingVerifyE164.value)
+    }
+
+    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+        super.onRestoreInstanceState(savedInstanceState)
+        verificationInProgress = savedInstanceState.getBoolean(KEY_VERIFICATION_IN_PROGRESS, false)
+        pendingVerifyE164.value = savedInstanceState.getString(KEY_PENDING_VERIFY_E164).orEmpty()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -177,12 +214,20 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(ElijahNotificationHelper.EXTRA_OPEN_CONVERSATION_ID)
         }
     }
+
+    companion object {
+        private const val KEY_VERIFICATION_IN_PROGRESS = "key_verification_in_progress"
+        private const val KEY_PENDING_VERIFY_E164 = "key_pending_verify_e164"
+    }
 }
 
 @Composable
 fun AppContent(
     openConversationIdFromNotification: String? = null,
-    onConsumeOpenConversation: () -> Unit = {}
+    onConsumeOpenConversation: () -> Unit = {},
+    resumeVerificationTrigger: Int = 0,
+    restoredPendingE164: String = "",
+    onVerificationInProgressChanged: (inProgress: Boolean, e164Phone: String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -260,9 +305,14 @@ fun AppContent(
         }
     } else {
         AuthScreen(
+            resumeVerificationTrigger = resumeVerificationTrigger,
+            restoredPendingE164 = restoredPendingE164,
+            onVerificationInProgressChanged = onVerificationInProgressChanged,
             onPhoneSubmitted = { phone -> pendingLoginPhone = phone },
             onCountryCurrencySelected = { country -> pendingLoginCurrency = country.currencyCode },
             onContinueAsGuest = { phone ->
+                onVerificationInProgressChanged(false, "")
+                PhoneLoginHelper.setVerificationInProgress(context, false)
                 pendingLoginPhone = phone
                 useGuestMode = true
             }
@@ -437,6 +487,7 @@ fun ElijahMainShell(
     val activeCommentsState by viewModel.activeCommentsState.collectAsStateWithLifecycle()
     val showDiscoverOverlay by viewModel.showDiscoverOverlay.collectAsStateWithLifecycle()
     val elijahScienceState by viewModel.elijahScienceState.collectAsStateWithLifecycle()
+    val obPayState by viewModel.obPayState.collectAsStateWithLifecycle()
     val showCreateSheet by viewModel.showCreateSheet.collectAsStateWithLifecycle()
     val isPublishing by viewModel.isPublishing.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
@@ -1237,7 +1288,13 @@ fun ElijahMainShell(
                                     preselectedCreateVideoUri = null
                                     viewModel.openCreateSheet()
                                 },
-                                onOpenStudio = { tool -> activeStudioTool = tool }
+                                onOpenStudio = { tool -> activeStudioTool = tool },
+                                obPayState = obPayState,
+                                defaultObPayPhone = myLookupPhone.ifBlank { bankAccount?.accountNumber.orEmpty() },
+                                defaultObPayName = userProfile?.displayName.orEmpty().ifBlank { bankAccount?.accountHolder.orEmpty() },
+                                defaultObPayEmail = initialEmail.orEmpty(),
+                                onCollectObPayPayment = viewModel::collectObPayPayment,
+                                onClearObPayResult = viewModel::clearObPayLastResult
                             )
 
                             MainTab.PROFILE -> ProfileScreen(

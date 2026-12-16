@@ -1,7 +1,10 @@
 package com.example.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,14 +16,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
@@ -30,8 +36,11 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Contactless
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CurrencyExchange
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -40,6 +49,7 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -66,6 +76,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -77,6 +88,8 @@ import com.example.data.model.BankAccount
 import com.example.data.model.BankTransaction
 import com.example.data.model.LoanRecord
 import com.example.data.model.SavingsVault
+import com.example.payments.ObPayClient
+import com.example.payments.ObPayUiState
 import com.example.ui.theme.ElectricViolet
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.MistGray
@@ -464,11 +477,12 @@ fun TopUpDepositDialog(
     walletName: String,
     accountNumber: String,
     onConfirm: (amount: Double, reason: String) -> Unit,
+    onOpenObPay: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     var amountInput by remember { mutableStateOf("100") }
     var selectedSource by remember { mutableStateOf("Card Top-Up") }
-    val sources = listOf("Card Top-Up", "Bank Deposit", "Mobile Money", "Creator Advance")
+    val sources = listOf("Card Top-Up", "Bank Deposit", "OBPay Mobile Money", "Creator Advance")
     val presets = listOf(25, 50, 100, 250, 500, 1000)
 
     AlertDialog(
@@ -519,6 +533,48 @@ fun TopUpDepositDialog(
                             onClick = { selectedSource = src },
                             label = { Text(src) }
                         )
+                    }
+                }
+                if (selectedSource == "OBPay Mobile Money" && onOpenObPay != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SuccessMint.copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, SuccessMint.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Fetch real UGX Mobile Money via OBPay",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Opens OBPay prompt with phone & reference",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MistGray
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(
+                                onClick = {
+                                    onDismiss()
+                                    onOpenObPay()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = SuccessMint),
+                                modifier = Modifier.testTag("topup_switch_obpay_button")
+                            ) {
+                                Text("OBPay", color = Color.Black, fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
                 }
             }
@@ -1250,3 +1306,353 @@ private fun CalcMetric(label: String, value: String, color: Color) {
         Text(text = value, style = MaterialTheme.typography.titleSmall, color = color, fontWeight = FontWeight.Bold)
     }
 }
+
+@Composable
+fun ObPayCollectionsCard(
+    obPayState: ObPayUiState,
+    onOpenCollectDialog: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val latest = obPayState.history.firstOrNull()
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = ObsidianSurface,
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, SuccessMint.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(SuccessMint.copy(alpha = 0.18f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhoneAndroid,
+                            contentDescription = "OBPay Mobile Money",
+                            tint = SuccessMint,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = "OBPay Mobile Money (UGX)",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (latest != null) {
+                                "Last: ${latest.gatewayStatus} • UGX ${"%,.0f".format(latest.amount)} (${latest.reference})"
+                            } else {
+                                "Fetch live UGX payments from MTN / Airtel Money"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MistGray,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Button(
+                    onClick = onOpenCollectDialog,
+                    colors = ButtonDefaults.buttonColors(containerColor = SuccessMint),
+                    modifier = Modifier.testTag("obpay_collect_card_button")
+                ) {
+                    Text("Collect", color = Color.Black, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ObPayCollectDialog(
+    obPayState: ObPayUiState,
+    defaultPhone: String,
+    defaultCustomerName: String,
+    defaultCustomerEmail: String,
+    onCollect: (phone: String, amount: Double, customerName: String, customerEmail: String, reference: String) -> Unit,
+    onClearResult: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var phoneInput by remember { mutableStateOf(defaultPhone.ifBlank { "0732884216" }) }
+    var amountInput by remember { mutableStateOf("5000") }
+    var nameInput by remember { mutableStateOf(defaultCustomerName.ifBlank { "Elijah Member" }) }
+    var emailInput by remember { mutableStateOf(defaultCustomerEmail.ifBlank { "elijahnabimanya80@gmail.com" }) }
+    var referenceInput by remember { mutableStateOf(ObPayClient.generateReference()) }
+
+    val parsedAmount = amountInput.toDoubleOrNull() ?: 0.0
+    val validationError = ObPayClient.validateInputs(
+        phone = phoneInput,
+        amount = parsedAmount,
+        customerName = nameInput,
+        customerEmail = emailInput,
+        reference = referenceInput
+    )
+    val ugxPresets = listOf(1000, 5000, 10000, 25000, 50000, 100000)
+
+    AlertDialog(
+        onDismissRequest = {
+            if (!obPayState.isProcessing) {
+                onClearResult()
+                onDismiss()
+            }
+        },
+        containerColor = ObsidianSurface,
+        titleContentColor = Color.White,
+        textContentColor = Color.White,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Rounded.PhoneAndroid, contentDescription = null, tint = SuccessMint)
+                Text("OBPay Payment Collection", fontWeight = FontWeight.Bold)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Collect mobile money in UGX via OBPay",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = NeonCyan
+                )
+
+                OutlinedTextField(
+                    value = phoneInput,
+                    onValueChange = {
+                        phoneInput = it.filter { ch -> ch.isDigit() || ch == '+' || ch == ' ' }.take(20)
+                    },
+                    label = { Text("Customer Phone (e.g. 0732884216)") },
+                    placeholder = { Text("0732884216 or +256732884216") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    singleLine = true,
+                    enabled = !obPayState.isProcessing,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("obpay_phone_input")
+                )
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(ugxPresets) { preset ->
+                        FilterChip(
+                            selected = amountInput == preset.toString(),
+                            onClick = { if (!obPayState.isProcessing) amountInput = preset.toString() },
+                            label = { Text("UGX ${"%,d".format(preset)}") }
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = amountInput,
+                    onValueChange = { amountInput = it.filter { ch -> ch.isDigit() || ch == '.' }.take(14) },
+                    label = { Text("Amount (UGX)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    enabled = !obPayState.isProcessing,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("obpay_amount_input")
+                )
+
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = { nameInput = it.take(80) },
+                    label = { Text("Customer Name") },
+                    singleLine = true,
+                    enabled = !obPayState.isProcessing,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("obpay_name_input")
+                )
+
+                OutlinedTextField(
+                    value = emailInput,
+                    onValueChange = { emailInput = it.take(120) },
+                    label = { Text("Customer Email") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    singleLine = true,
+                    enabled = !obPayState.isProcessing,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("obpay_email_input")
+                )
+
+                OutlinedTextField(
+                    value = referenceInput,
+                    onValueChange = { referenceInput = it.take(64) },
+                    label = { Text("Reference") },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = {
+                                if (!obPayState.isProcessing) {
+                                    referenceInput = ObPayClient.generateReference()
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Generate new reference",
+                                tint = NeonCyan
+                            )
+                        }
+                    },
+                    singleLine = true,
+                    enabled = !obPayState.isProcessing,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("obpay_reference_input")
+                )
+
+                if (validationError != null && (phoneInput.isNotBlank() || amountInput.isNotBlank())) {
+                    Text(
+                        text = validationError,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = WarningAmber
+                    )
+                }
+
+                obPayState.lastResult?.let { result ->
+                    val accent = when {
+                        result.isConfirmedSettled -> SuccessMint
+                        result.isHttpSuccess -> NeonCyan
+                        else -> ErrorRed
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = accent.copy(alpha = 0.12f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                            .testTag("obpay_result_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (result.isHttpSuccess) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                                        contentDescription = null,
+                                        tint = accent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = if (result.httpStatus > 0) {
+                                            "HTTP ${result.httpStatus} • ${result.gatewayStatus}"
+                                        } else {
+                                            result.gatewayStatus
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = accent,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cb?.setPrimaryClip(ClipData.newPlainText("OBPay Response", result.formattedJson))
+                                        Toast.makeText(context, "Copied OBPay response", Toast.LENGTH_SHORT).show()
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ContentCopy,
+                                        contentDescription = "Copy OBPay JSON response",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = result.gatewayMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White
+                            )
+                            Text(
+                                text = result.formattedJson,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MistGray
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onCollect(
+                        ObPayClient.sanitizePhoneInput(phoneInput),
+                        parsedAmount,
+                        nameInput.trim(),
+                        emailInput.trim(),
+                        referenceInput.trim()
+                    )
+                },
+                enabled = !obPayState.isProcessing && validationError == null,
+                colors = ButtonDefaults.buttonColors(containerColor = SuccessMint),
+                modifier = Modifier.testTag("confirm_obpay_collect_button")
+            ) {
+                if (obPayState.isProcessing) {
+                    CircularProgressIndicator(
+                        color = Color.Black,
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Fetching…", color = Color.Black, fontWeight = FontWeight.Bold)
+                } else {
+                    Text(
+                        text = if (parsedAmount > 0.0) "Fetch UGX ${"%,.0f".format(parsedAmount)}" else "Fetch Payment",
+                        color = Color.Black,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    onClearResult()
+                    onDismiss()
+                },
+                enabled = !obPayState.isProcessing
+            ) {
+                Text("Close", color = MistGray)
+            }
+        }
+    )
+}
+

@@ -119,7 +119,13 @@ fun ServicesScreen(
     onToggleCardFrozen: () -> Unit,
     onUpdateCardSpendLimit: (Double) -> Unit,
     onOpenCreateReel: () -> Unit,
-    onOpenStudio: (StudioToolId) -> Unit
+    onOpenStudio: (StudioToolId) -> Unit,
+    obPayState: com.example.payments.ObPayUiState = com.example.payments.ObPayUiState(),
+    defaultObPayPhone: String = "",
+    defaultObPayName: String = "",
+    defaultObPayEmail: String = "",
+    onCollectObPayPayment: (phone: String, amount: Double, customerName: String, customerEmail: String, reference: String) -> Unit = { _, _, _, _, _ -> },
+    onClearObPayResult: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var hideBalance by remember { mutableStateOf(false) }
@@ -475,6 +481,12 @@ fun ServicesScreen(
                     selectedPersonId = selectedPersonId,
                     selectedPersonTransactions = selectedPersonTransactions,
                     allTransactions = transactions,
+                    obPayState = obPayState,
+                    defaultObPayPhone = defaultObPayPhone,
+                    defaultObPayName = defaultObPayName,
+                    defaultObPayEmail = defaultObPayEmail,
+                    onCollectObPayPayment = onCollectObPayPayment,
+                    onClearObPayResult = onClearObPayResult,
                     onSelectPerson = onSelectPerson,
                     onUpdateMyAccountId = onUpdateMyAccountId,
                     onRequestTreasuryDisbursement = onRequestTreasuryDisbursement,
@@ -522,7 +534,13 @@ fun ServicesScreen(
                     onCopyAccountId = copyAccountId,
                     onOpenActivity = onOpenActivity,
                     onOpenAds = { onSelectSection(ServiceSection.ADS) },
-                    onOpenStudio = onOpenStudio
+                    onOpenStudio = onOpenStudio,
+                    obPayState = obPayState,
+                    defaultObPayPhone = defaultObPayPhone,
+                    defaultObPayName = defaultObPayName,
+                    defaultObPayEmail = defaultObPayEmail,
+                    onCollectObPayPayment = onCollectObPayPayment,
+                    onClearObPayResult = onClearObPayResult
                 )
             }
         }

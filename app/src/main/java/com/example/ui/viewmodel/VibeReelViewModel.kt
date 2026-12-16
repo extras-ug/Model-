@@ -41,6 +41,9 @@ import com.example.data.repository.ContactsHelper
 import com.example.data.repository.PickedChatMedia
 import com.example.data.repository.UserLookupHelper
 import com.example.data.repository.VibeReelRepository
+import com.example.payments.ObPayClient
+import com.example.payments.ObPayCollectionRecord
+import com.example.payments.ObPayUiState
 import com.example.science.BiochemTools
 import com.example.science.ElijahScienceClient
 import com.example.science.ElijahScienceUiState
@@ -166,6 +169,9 @@ class VibeReelViewModel(
             )
         }
     )
+    private val _obPayState = MutableStateFlow(ObPayUiState())
+    val obPayState: StateFlow<ObPayUiState> = _obPayState.asStateFlow()
+
     val elijahScienceState: StateFlow<ElijahScienceUiState> = _elijahScienceState.asStateFlow()
 
     private fun unwrapFirestoreMessage(error: Throwable, fallback: String): String {
@@ -729,6 +735,73 @@ class VibeReelViewModel(
                 .onSuccess { _statusMessage.value = "Credited $${"%.2f".format(amount)}" }
                 .onFailure { _statusMessage.value = it.localizedMessage ?: "Account credit failed" }
         }
+    }
+
+    fun collectObPayPayment(
+        phone: String,
+        amount: Double,
+        customerName: String,
+        customerEmail: String,
+        reference: String
+    ) {
+        if (_obPayState.value.isProcessing) return
+        val cleanPhone = ObPayClient.sanitizePhoneInput(phone)
+        val cleanRef = reference.trim().ifBlank { ObPayClient.generateReference() }.take(80)
+        val cleanName = customerName.trim().ifBlank { "Elijah Customer" }.take(100)
+        val cleanEmail = customerEmail.trim().ifBlank { "payments@elijah.app" }.take(120)
+
+        viewModelScope.launch {
+            _obPayState.update { it.copy(isProcessing = true, lastResult = null) }
+            val result = ObPayClient.collectPaymentParsed(
+                phone = cleanPhone,
+                amount = amount,
+                customerName = cleanName,
+                customerEmail = cleanEmail,
+                reference = cleanRef
+            )
+            val record = ObPayCollectionRecord(
+                id = "${result.reference}_${System.currentTimeMillis()}",
+                reference = result.reference,
+                phone = result.phone.ifBlank { cleanPhone },
+                customerName = cleanName,
+                customerEmail = cleanEmail,
+                amount = amount,
+                httpStatus = result.httpStatus,
+                gatewayStatus = result.gatewayStatus,
+                gatewayMessage = result.gatewayMessage,
+                rawJson = result.formattedJson,
+                isHttpSuccess = result.isHttpSuccess,
+                isConfirmedSettled = result.isConfirmedSettled
+            )
+            _obPayState.update { state ->
+                state.copy(
+                    isProcessing = false,
+                    lastResult = result,
+                    history = (listOf(record) + state.history).take(25)
+                )
+            }
+            if (result.isHttpSuccess) {
+                repository.recordObPayCollection(
+                    phone = result.phone.ifBlank { cleanPhone },
+                    amount = amount,
+                    reference = result.reference,
+                    gatewayStatus = result.gatewayStatus,
+                    gatewayMessage = result.gatewayMessage,
+                    isConfirmedSettled = result.isConfirmedSettled
+                )
+                _statusMessage.value = if (result.isConfirmedSettled) {
+                    "OBPay settled UGX ${"%,.0f".format(amount)} (${result.reference})"
+                } else {
+                    "OBPay request sent (${result.gatewayStatus}) • Ref ${result.reference}"
+                }
+            } else {
+                _statusMessage.value = result.errorMessage ?: "OBPay request failed (HTTP ${result.httpStatus})"
+            }
+        }
+    }
+
+    fun clearObPayLastResult() {
+        _obPayState.update { it.copy(lastResult = null) }
     }
 
     fun transferBetweenPeople(fromPersonId: String, toPersonId: String, amount: Double, note: String) {

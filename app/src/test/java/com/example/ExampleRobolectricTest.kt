@@ -56,4 +56,72 @@ class ExampleRobolectricTest {
     assertEquals("KSh 12,500", formatWalletAmount(12_500.0, "KES"))
     assertEquals("$10,000.00", formatWalletAmount(10_000.0, "USD"))
   }
+
+  @Test
+  fun `phone verification in-progress flag persists and clears cleanly`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    PhoneLoginHelper.setVerificationInProgress(context, true, "+256732884216")
+    assertTrue(PhoneLoginHelper.isVerificationInProgress(context))
+    assertEquals("+256732884216", PhoneLoginHelper.getPendingVerifyE164(context))
+
+    PhoneLoginHelper.setVerificationInProgress(context, false)
+    assertFalse(PhoneLoginHelper.isVerificationInProgress(context))
+    assertEquals("", PhoneLoginHelper.getPendingVerifyE164(context))
+
+    PhoneLoginHelper.setVerificationInProgress(context, true, "+256732884216")
+    PhoneLoginHelper.clearVerifiedPhone(context)
+    assertFalse(PhoneLoginHelper.isVerificationInProgress(context))
+    assertEquals("", PhoneLoginHelper.getPendingVerifyE164(context))
+  }
+
+  @Test
+  fun `obpay response parser distinguishes pending settled and failed states`() {
+    val pendingJson = """
+      {
+        "http_status": 200,
+        "reference": "OBP-101",
+        "response": "{\"status\":\"pending\",\"message\":\"Approve mobile money prompt\"}"
+      }
+    """.trimIndent()
+    val pending = com.example.payments.ObPayClient.parseCollectResponse(pendingJson, "FALLBACK", "0732884216", 5000.0)
+    assertTrue(pending.isHttpSuccess)
+    assertFalse(pending.isConfirmedSettled)
+    assertEquals("PENDING", pending.gatewayStatus)
+    assertEquals("OBP-101", pending.reference)
+
+    val settledJson = """
+      {
+        "http_status": 200,
+        "reference": "OBP-102",
+        "response": "{\"status\":\"successful\",\"message\":\"Payment collected\"}"
+      }
+    """.trimIndent()
+    val settled = com.example.payments.ObPayClient.parseCollectResponse(settledJson, "FALLBACK", "0732884216", 10000.0)
+    assertTrue(settled.isHttpSuccess)
+    assertTrue(settled.isConfirmedSettled)
+    assertEquals("SUCCESSFUL", settled.gatewayStatus)
+
+    val failedHttpJson = """
+      {
+        "http_status": 400,
+        "reference": "OBP-103",
+        "response": "{\"success\":false,\"status\":\"failed\",\"message\":\"Invalid phone number\"}"
+      }
+    """.trimIndent()
+    val failedHttp = com.example.payments.ObPayClient.parseCollectResponse(failedHttpJson, "FALLBACK", "0732884216", 5000.0)
+    assertFalse(failedHttp.isHttpSuccess)
+    assertFalse(failedHttp.isConfirmedSettled)
+    assertEquals("FAILED", failedHttp.gatewayStatus)
+
+    val networkErrorJson = """
+      {
+        "error": "Network timeout"
+      }
+    """.trimIndent()
+    val networkError = com.example.payments.ObPayClient.parseCollectResponse(networkErrorJson, "OBP-104", "0732884216", 5000.0)
+    assertFalse(networkError.isHttpSuccess)
+    assertFalse(networkError.isConfirmedSettled)
+    assertEquals("ERROR", networkError.gatewayStatus)
+    assertEquals("OBP-104", networkError.reference)
+  }
 }
