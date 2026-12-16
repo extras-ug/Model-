@@ -6,9 +6,9 @@ r = requests.post(
     json={
         "amount": 5000,
         "currency": "UGX",
-        "phone_number": "256772123456",
-        "customer_name": "Jane Nakato",
-        "customer_email": "",
+        "phone_number": "256732884216",
+        "customer_name": "Elijah nabimanya ",
+        "customer_email": "elijahnabimanya80@gmail.com",
         "reference": "ORDER-1001",
         "callback_url": "https://yoursite.com/obpay/callback",
     },
