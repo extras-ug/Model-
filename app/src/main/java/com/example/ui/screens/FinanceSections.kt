@@ -78,14 +78,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.BankAccount
 import com.example.data.model.BankTransaction
+import com.example.data.model.CountryCurrencyHelper
 import com.example.data.model.LoanRecord
 import com.example.data.model.PersonAccount
 import com.example.data.model.SavingsVault
 import com.example.data.model.ServiceSection
 import com.example.data.model.TransactionCategory
+import com.example.payments.ObPayPurpose
 import com.example.payments.ObPayUiState
 import com.example.ui.components.CashFlowBarCard
-import com.example.ui.components.ObPayCollectDialog
 import com.example.ui.components.ObPayCollectionsCard
 import com.example.ui.components.SavingsOverviewCard
 import com.example.ui.components.StatementShareHelper
@@ -113,11 +114,7 @@ fun BankingSectionContent(
     selectedPersonTransactions: List<BankTransaction>,
     allTransactions: List<BankTransaction>,
     obPayState: ObPayUiState = ObPayUiState(),
-    defaultObPayPhone: String = "",
-    defaultObPayName: String = "",
-    defaultObPayEmail: String = "",
-    onCollectObPayPayment: (phone: String, amount: Double, customerName: String, customerEmail: String, reference: String) -> Unit = { _, _, _, _, _ -> },
-    onClearObPayResult: () -> Unit = {},
+    onOpenMobileMoney: (ObPaySheetRequest) -> Unit = {},
     onSelectPerson: (String) -> Unit,
     onUpdateMyAccountId: (newAccountId: String) -> Unit,
     onRequestTreasuryDisbursement: (targetAccountId: String, amount: Double, reason: String) -> Unit,
@@ -128,7 +125,6 @@ fun BankingSectionContent(
     val context = LocalContext.current
     var showTransferDialog by remember { mutableStateOf(false) }
     var showTopUpDialog by remember { mutableStateOf(false) }
-    var showObPayDialog by remember { mutableStateOf(false) }
     var showClaimIdDialog by remember { mutableStateOf(false) }
     var activeReceiptTx by remember { mutableStateOf<BankTransaction?>(null) }
     var txQuery by remember { mutableStateOf("") }
@@ -141,6 +137,9 @@ fun BankingSectionContent(
     val selectedPerson = remember(visiblePeople, selectedPersonId, ownerWallet) {
         visiblePeople.firstOrNull { it.id == selectedPersonId } ?: ownerWallet ?: visiblePeople.firstOrNull()
     }
+    val selectedCurrency = selectedPerson?.currency?.ifBlank { "USD" }
+        ?: bankAccount?.currency?.ifBlank { "USD" }
+        ?: "USD"
     val displayedTransactions = if (selectedPerson != null) {
         selectedPersonTransactions
     } else {
@@ -208,10 +207,10 @@ fun BankingSectionContent(
                         .testTag("bank_topup_button")
                 )
                 QuickActionTile(
-                    label = "OBPay",
+                    label = "MoMo",
                     icon = Icons.Rounded.PhoneAndroid,
                     accent = SuccessMint,
-                    onClick = { showObPayDialog = true },
+                    onClick = { onOpenMobileMoney(ObPaySheetRequest(purpose = ObPayPurpose.WALLET_TOPUP)) },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("bank_obpay_button")
@@ -246,11 +245,13 @@ fun BankingSectionContent(
             }
         }
 
-        // OBPay Mobile Money Collection Card
+        // OBPay Mobile Money Hub Card
         item {
             ObPayCollectionsCard(
                 obPayState = obPayState,
-                onOpenCollectDialog = { showObPayDialog = true }
+                onOpenCollectDialog = { purpose ->
+                    onOpenMobileMoney(ObPaySheetRequest(purpose = purpose))
+                }
             )
         }
 
@@ -403,7 +404,8 @@ fun BankingSectionContent(
                         CashFlowBarCard(
                             totalIn = totalIn,
                             totalOut = totalOut,
-                            txCount = displayedTransactions.size
+                            txCount = displayedTransactions.size,
+                            currency = selectedCurrency
                         )
 
                         Row(
@@ -545,6 +547,7 @@ fun BankingSectionContent(
             items(filteredTransactions, key = { it.id }) { tx ->
                 TransactionRowCard(
                     tx = tx,
+                    currency = selectedCurrency,
                     onClick = { activeReceiptTx = tx }
                 )
             }
@@ -581,7 +584,7 @@ fun BankingSectionContent(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "From: ${fromPerson?.name ?: "My Wallet"} (ID ${fromPerson?.accountNumber ?: ""}) • Balance: $${"%,.2f".format(fromPerson?.balance ?: 0.0)}",
+                        text = "From: ${fromPerson?.name ?: "My Wallet"} (ID ${fromPerson?.accountNumber ?: ""}) • Balance: ${formatWalletAmount(fromPerson?.balance ?: 0.0, fromPerson?.currency ?: selectedCurrency)}",
                         style = MaterialTheme.typography.labelMedium,
                         color = NeonCyan
                     )
@@ -624,13 +627,18 @@ fun BankingSectionContent(
                     }
 
                     val senderBal = fromPerson?.balance ?: 0.0
-                    val presets = listOf(10, 25, 50, 100, 250)
+                    val sendCurrency = fromPerson?.currency ?: selectedCurrency
+                    val presets = if (sendCurrency.equals("UGX", ignoreCase = true)) {
+                        listOf(5000, 10000, 25000, 50000, 100000)
+                    } else {
+                        listOf(10, 25, 50, 100, 250)
+                    }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(presets) { preset ->
                             FilterChip(
                                 selected = amountInput == preset.toString(),
                                 onClick = { amountInput = preset.toString() },
-                                label = { Text("$$preset") }
+                                label = { Text(formatWalletAmount(preset.toDouble(), sendCurrency, compact = true)) }
                             )
                         }
                         if (senderBal >= 2.0) {
@@ -648,7 +656,7 @@ fun BankingSectionContent(
                     OutlinedTextField(
                         value = amountInput,
                         onValueChange = { amountInput = it },
-                        label = { Text("Amount (USD)") },
+                        label = { Text("Amount ($sendCurrency)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier
@@ -745,40 +753,39 @@ fun BankingSectionContent(
         val targetId = ownerWallet?.id ?: bankAccount?.accountId ?: selectedPerson?.id.orEmpty()
         val targetName = ownerWallet?.name ?: bankAccount?.accountHolder ?: "My Wallet"
         val targetNumber = ownerWallet?.accountNumber ?: bankAccount?.accountNumber.orEmpty()
+        val topUpCurrency = ownerWallet?.currency ?: bankAccount?.currency ?: selectedCurrency
         TopUpDepositDialog(
             walletName = targetName,
             accountNumber = targetNumber,
+            currency = topUpCurrency,
             onConfirm = { amount, reason ->
                 if (targetId.isNotBlank()) {
                     onRequestTreasuryDisbursement(targetId, amount, reason)
                 }
                 showTopUpDialog = false
             },
-            onOpenObPay = { showObPayDialog = true },
+            onOpenObPay = { ugxAmt ->
+                onOpenMobileMoney(
+                    ObPaySheetRequest(
+                        purpose = ObPayPurpose.WALLET_TOPUP,
+                        targetLabel = targetName,
+                        ugxAmount = ugxAmt
+                    )
+                )
+            },
             onDismiss = { showTopUpDialog = false }
-        )
-    }
-
-    if (showObPayDialog) {
-        ObPayCollectDialog(
-            obPayState = obPayState,
-            defaultPhone = defaultObPayPhone.ifBlank { ownerWallet?.accountNumber ?: bankAccount?.accountNumber.orEmpty() },
-            defaultCustomerName = defaultObPayName.ifBlank { ownerWallet?.name ?: bankAccount?.accountHolder.orEmpty() },
-            defaultCustomerEmail = defaultObPayEmail,
-            onCollect = onCollectObPayPayment,
-            onClearResult = onClearObPayResult,
-            onDismiss = { showObPayDialog = false }
         )
     }
 
     activeReceiptTx?.let { tx ->
         TransactionReceiptDialog(
             tx = tx,
+            currency = selectedCurrency,
             onShare = {
                 StatementShareHelper.shareText(
                     context = context,
                     subject = "Elijah Receipt — ${tx.title}",
-                    body = StatementShareHelper.buildReceiptText(tx)
+                    body = StatementShareHelper.buildReceiptText(tx, selectedCurrency)
                 )
             },
             onDismiss = { activeReceiptTx = null }
@@ -790,11 +797,13 @@ fun BankingSectionContent(
 fun SavingsSectionContent(
     vaults: List<SavingsVault>,
     bankBalance: Double,
+    walletCurrency: String = "USD",
     hideBalance: Boolean = false,
     onCreateVault: (String, Double, Double, Double, String) -> Unit,
     onDepositToVault: (SavingsVault, Double) -> Unit,
     onWithdrawFromVault: (SavingsVault, Double) -> Unit,
-    onClaimInterest: (SavingsVault) -> Unit
+    onClaimInterest: (SavingsVault) -> Unit,
+    onOpenMobileMoney: (ObPaySheetRequest) -> Unit = {}
 ) {
     var showNewVaultDialog by remember { mutableStateOf(false) }
     var activeDepositVault by remember { mutableStateOf<SavingsVault?>(null) }
@@ -806,7 +815,7 @@ fun SavingsSectionContent(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            SavingsOverviewCard(vaults = vaults, hideBalance = hideBalance)
+            SavingsOverviewCard(vaults = vaults, hideBalance = hideBalance, currency = walletCurrency)
         }
 
         item {
@@ -893,14 +902,14 @@ fun SavingsSectionContent(
                                 }
                             }
                             Text(
-                                text = "${vault.apyPercent}% APY • +$${"%.2f".format(annualYield)}/yr • Goal $${"%,.0f".format(vault.targetAmount)}",
+                                text = "${vault.apyPercent}% APY • +${formatWalletAmount(annualYield, walletCurrency)}/yr • Goal ${formatWalletAmount(vault.targetAmount, walletCurrency)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = accent
                             )
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                text = if (hideBalance) "••••" else "$${"%,.2f".format(vault.savedAmount)}",
+                                text = if (hideBalance) "••••" else formatWalletAmount(vault.savedAmount, walletCurrency),
                                 style = MaterialTheme.typography.titleLarge,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold
@@ -954,18 +963,28 @@ fun SavingsSectionContent(
     }
 
     if (showNewVaultDialog) {
+        val isZeroDec = (CountryCurrencyHelper.findByCurrency(walletCurrency)?.decimals ?: 2) == 0
+        val defaultTarget = CountryCurrencyHelper.convertAmount(1000.0, "USD", walletCurrency)
+        val defaultDeposit = CountryCurrencyHelper.convertAmount(50.0, "USD", walletCurrency)
         var nameInput by remember { mutableStateOf("") }
-        var targetInput by remember { mutableStateOf("1000") }
-        var depositInput by remember { mutableStateOf("100") }
+        var targetInput by remember {
+            mutableStateOf(if (isZeroDec) defaultTarget.toLong().toString() else "%.0f".format(defaultTarget))
+        }
+        var depositInput by remember {
+            mutableStateOf(if (isZeroDec) defaultDeposit.toLong().toString() else "%.0f".format(defaultDeposit))
+        }
         var selectedApy by remember { mutableStateOf(6.5) }
         var selectedHex by remember { mutableStateOf("#00F0FF") }
+        var fundWithMobileMoney by remember { mutableStateOf(false) }
         val templates = listOf(
-            Triple("Emergency Fund", "2000", "#10E5A1"),
-            Triple("Studio Gear", "1200", "#00F0FF"),
-            Triple("School Fees", "1500", "#FFB800"),
-            Triple("Travel", "1800", "#9D4EDD"),
-            Triple("Business", "3000", "#FF4D6D")
-        )
+            Triple("Emergency Fund", CountryCurrencyHelper.convertAmount(500.0, "USD", walletCurrency), "#10E5A1"),
+            Triple("Studio Gear", CountryCurrencyHelper.convertAmount(300.0, "USD", walletCurrency), "#00F0FF"),
+            Triple("School Fees", CountryCurrencyHelper.convertAmount(400.0, "USD", walletCurrency), "#FFB800"),
+            Triple("Travel", CountryCurrencyHelper.convertAmount(450.0, "USD", walletCurrency), "#9D4EDD"),
+            Triple("Business", CountryCurrencyHelper.convertAmount(800.0, "USD", walletCurrency), "#FF4D6D")
+        ).map { (tName, tAmt, tColor) ->
+            Triple(tName, if (isZeroDec) tAmt.toLong().toString() else "%.0f".format(tAmt), tColor)
+        }
         val colorChoices = listOf("#00F0FF", "#10E5A1", "#FFB800", "#9D4EDD", "#FF4D6D")
         AlertDialog(
             onDismissRequest = { showNewVaultDialog = false },
@@ -999,7 +1018,7 @@ fun SavingsSectionContent(
                     OutlinedTextField(
                         value = targetInput,
                         onValueChange = { targetInput = it },
-                        label = { Text("Target Amount ($)") },
+                        label = { Text("Target Amount ($walletCurrency)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -1007,11 +1026,24 @@ fun SavingsSectionContent(
                     OutlinedTextField(
                         value = depositInput,
                         onValueChange = { depositInput = it },
-                        label = { Text("Initial Deposit ($)") },
+                        label = { Text("Initial Deposit ($walletCurrency)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Text("Funding Source", style = MaterialTheme.typography.labelSmall, color = MistGray)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !fundWithMobileMoney,
+                            onClick = { fundWithMobileMoney = false },
+                            label = { Text("Wallet") }
+                        )
+                        FilterChip(
+                            selected = fundWithMobileMoney,
+                            onClick = { fundWithMobileMoney = true },
+                            label = { Text("Mobile Money") }
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(5.5, 6.5, 7.5).forEach { apy ->
                             FilterChip(
@@ -1049,13 +1081,31 @@ fun SavingsSectionContent(
                 val deposit = depositInput.toDoubleOrNull() ?: 0.0
                 Button(
                     onClick = {
-                        onCreateVault(nameInput, target, deposit, selectedApy, selectedHex)
-                        showNewVaultDialog = false
+                        if (fundWithMobileMoney) {
+                            onCreateVault(nameInput, target, 0.0, selectedApy, selectedHex)
+                            val ugxAmt = CountryCurrencyHelper.convertAmount(deposit, walletCurrency, "UGX")
+                                .takeIf { it > 0.0 }
+                            showNewVaultDialog = false
+                            onOpenMobileMoney(
+                                ObPaySheetRequest(
+                                    purpose = ObPayPurpose.SAVINGS_DEPOSIT,
+                                    targetLabel = nameInput.trim(),
+                                    ugxAmount = ugxAmt
+                                )
+                            )
+                        } else {
+                            onCreateVault(nameInput, target, deposit, selectedApy, selectedHex)
+                            showNewVaultDialog = false
+                        }
                     },
-                    enabled = nameInput.isNotBlank() && target > 0.0 && deposit <= bankBalance,
+                    enabled = nameInput.isNotBlank() && target > 0.0 && (fundWithMobileMoney || deposit <= bankBalance),
                     colors = ButtonDefaults.buttonColors(containerColor = SuccessMint)
                 ) {
-                    Text("Create", color = Color.Black, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (fundWithMobileMoney) "Create & Pay" else "Create",
+                        color = Color.Black,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
@@ -1069,10 +1119,24 @@ fun SavingsSectionContent(
     activeDepositVault?.let { vault ->
         AmountPromptDialog(
             title = "Save to ${vault.name}",
-            subtitle = "Bank balance: $${"%,.2f".format(bankBalance)}",
+            subtitle = "Wallet balance: ${formatWalletAmount(bankBalance, walletCurrency)}",
             confirmLabel = "Move to Vault",
             confirmColor = SuccessMint,
+            currency = walletCurrency,
             onDismiss = { activeDepositVault = null },
+            onPayWithMobileMoney = { amount ->
+                val ugxAmt = CountryCurrencyHelper.convertAmount(amount, walletCurrency, "UGX")
+                    .takeIf { it > 0.0 }
+                activeDepositVault = null
+                onOpenMobileMoney(
+                    ObPaySheetRequest(
+                        purpose = ObPayPurpose.SAVINGS_DEPOSIT,
+                        targetId = vault.id,
+                        targetLabel = vault.name,
+                        ugxAmount = ugxAmt
+                    )
+                )
+            },
             onConfirm = { amount ->
                 onDepositToVault(vault, amount)
                 activeDepositVault = null
@@ -1083,9 +1147,10 @@ fun SavingsSectionContent(
     activeWithdrawVault?.let { vault ->
         AmountPromptDialog(
             title = "Withdraw from ${vault.name}",
-            subtitle = "Vault balance: $${"%,.2f".format(vault.savedAmount)}",
+            subtitle = "Vault balance: ${formatWalletAmount(vault.savedAmount, walletCurrency)}",
             confirmLabel = "Move to Bank",
             confirmColor = NeonCyan,
+            currency = walletCurrency,
             onDismiss = { activeWithdrawVault = null },
             onConfirm = { amount ->
                 onWithdrawFromVault(vault, amount)
@@ -1099,8 +1164,10 @@ fun SavingsSectionContent(
 fun LoansSectionContent(
     loans: List<LoanRecord>,
     bankBalance: Double,
+    walletCurrency: String = "USD",
     onApplyForLoan: (String, Double, Int) -> Unit,
-    onRepayLoan: (LoanRecord, Double) -> Unit
+    onRepayLoan: (LoanRecord, Double) -> Unit,
+    onOpenMobileMoney: (ObPaySheetRequest) -> Unit = {}
 ) {
     var showApplyDialog by remember { mutableStateOf(false) }
     var activeRepayLoan by remember { mutableStateOf<LoanRecord?>(null) }
@@ -1141,7 +1208,7 @@ fun LoansSectionContent(
                                 color = WarningAmber
                             )
                             Text(
-                                text = "$${"%,.2f".format(creditLimitRemaining)} Available",
+                                text = "${formatWalletAmount(creditLimitRemaining, walletCurrency)} Available",
                                 style = MaterialTheme.typography.headlineSmall,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold
@@ -1172,12 +1239,16 @@ fun LoansSectionContent(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "Used: $${"%,.0f".format(activeTotalDebt)} / $5,000",
+                            text = "Used: ${formatWalletAmount(activeTotalDebt, walletCurrency, compact = true)} / ${formatWalletAmount(totalLimit, walletCurrency, compact = true)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MistGray
                         )
                         Text(
-                            text = if (activeMonthlyTotal > 0.0) "Monthly: $${"%,.2f".format(activeMonthlyTotal)}/mo" else "8.9% APR • 0 fees",
+                            text = if (activeMonthlyTotal > 0.0) {
+                                "Monthly: ${formatWalletAmount(activeMonthlyTotal, walletCurrency)}/mo"
+                            } else {
+                                "8.9% APR • 0 fees"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = if (activeMonthlyTotal > 0.0) WarningAmber else SuccessMint,
                             fontWeight = FontWeight.SemiBold
@@ -1225,7 +1296,7 @@ fun LoansSectionContent(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "${loan.termMonths} mo @ ${loan.aprPercent}% APR • $${"%.2f".format(loan.monthlyPayment)}/mo",
+                                    text = "${loan.termMonths} mo @ ${loan.aprPercent}% APR • ${formatWalletAmount(loan.monthlyPayment, walletCurrency)}/mo",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MistGray
                                 )
@@ -1235,7 +1306,7 @@ fun LoansSectionContent(
                                 color = if (isPaid) SuccessMint.copy(alpha = 0.2f) else WarningAmber.copy(alpha = 0.2f)
                             ) {
                                 Text(
-                                    text = if (isPaid) "PAID" else "$${"%,.2f".format(loan.remainingAmount)} left",
+                                    text = if (isPaid) "PAID" else "${formatWalletAmount(loan.remainingAmount, walletCurrency)} left",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = if (isPaid) SuccessMint else WarningAmber,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -1265,13 +1336,31 @@ fun LoansSectionContent(
                                     colors = ButtonDefaults.buttonColors(containerColor = PulseCoral),
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text("Pay $${"%.0f".format(loan.monthlyPayment.coerceAtMost(loan.remainingAmount))}")
+                                    Text("Pay ${formatWalletAmount(loan.monthlyPayment.coerceAtMost(loan.remainingAmount), walletCurrency, compact = true)}", maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val nextPay = loan.monthlyPayment.coerceAtMost(loan.remainingAmount)
+                                        val ugxAmt = CountryCurrencyHelper.convertAmount(nextPay, walletCurrency, "UGX")
+                                            .takeIf { it > 0.0 }
+                                        onOpenMobileMoney(
+                                            ObPaySheetRequest(
+                                                purpose = ObPayPurpose.LOAN_REPAYMENT,
+                                                targetId = loan.id,
+                                                targetLabel = loan.purpose,
+                                                ugxAmount = ugxAmt
+                                            )
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("MoMo", color = SuccessMint, maxLines = 1)
                                 }
                                 OutlinedButton(
                                     onClick = { activeRepayLoan = loan },
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text("Custom Pay", color = Color.White)
+                                    Text("Custom", color = Color.White, maxLines = 1)
                                 }
                             }
                         }
@@ -1308,14 +1397,16 @@ fun LoansSectionContent(
                             FilterChip(
                                 selected = amountInput == preset.toString(),
                                 onClick = { amountInput = preset.toString() },
-                                label = { Text("$$preset") }
+                                label = { Text(formatWalletAmount(preset.toDouble(), walletCurrency, compact = true)) }
                             )
                         }
                     }
                     OutlinedTextField(
                         value = amountInput,
                         onValueChange = { amountInput = it },
-                        label = { Text("Amount ($50 - $${"%.0f".format(maxBorrow)})") },
+                        label = {
+                            Text("Amount (${formatWalletAmount(50.0, walletCurrency, compact = true)} - ${formatWalletAmount(maxBorrow, walletCurrency, compact = true)})")
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -1344,11 +1435,11 @@ fun LoansSectionContent(
                             ) {
                                 Column {
                                     Text("Est. Monthly", style = MaterialTheme.typography.labelSmall, color = MistGray)
-                                    Text("$${"%,.2f".format(previewEmi.monthlyPayment)}/mo", style = MaterialTheme.typography.labelLarge, color = WarningAmber, fontWeight = FontWeight.Bold)
+                                    Text("${formatWalletAmount(previewEmi.monthlyPayment, walletCurrency)}/mo", style = MaterialTheme.typography.labelLarge, color = WarningAmber, fontWeight = FontWeight.Bold)
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text("Total Repay (8.9% APR)", style = MaterialTheme.typography.labelSmall, color = MistGray)
-                                    Text("$${"%,.2f".format(previewEmi.totalRepayment)}", style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text(formatWalletAmount(previewEmi.totalRepayment, walletCurrency), style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -1383,11 +1474,25 @@ fun LoansSectionContent(
         )
         AmountPromptDialog(
             title = "Repay ${loan.purpose}",
-            subtitle = "Remaining: $${"%,.2f".format(loan.remainingAmount)} • Bank: $${"%,.2f".format(bankBalance)}",
+            subtitle = "Remaining: ${formatWalletAmount(loan.remainingAmount, walletCurrency)} • Wallet: ${formatWalletAmount(bankBalance, walletCurrency)}",
             confirmLabel = "Repay Loan",
             confirmColor = PulseCoral,
+            currency = walletCurrency,
             presetAmounts = presets,
             onDismiss = { activeRepayLoan = null },
+            onPayWithMobileMoney = { amount ->
+                val ugxAmt = CountryCurrencyHelper.convertAmount(amount, walletCurrency, "UGX")
+                    .takeIf { it > 0.0 }
+                activeRepayLoan = null
+                onOpenMobileMoney(
+                    ObPaySheetRequest(
+                        purpose = ObPayPurpose.LOAN_REPAYMENT,
+                        targetId = loan.id,
+                        targetLabel = loan.purpose,
+                        ugxAmount = ugxAmt
+                    )
+                )
+            },
             onConfirm = { amount ->
                 onRepayLoan(loan, amount)
                 activeRepayLoan = null
@@ -1441,6 +1546,7 @@ private fun QuickActionTile(
 @Composable
 private fun TransactionRowCard(
     tx: BankTransaction,
+    currency: String = "USD",
     onClick: () -> Unit
 ) {
     val (icon, tint) = when (tx.category) {
@@ -1496,7 +1602,7 @@ private fun TransactionRowCard(
             Spacer(modifier = Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = "${if (tx.isCredit) "+" else "-"}$${"%,.2f".format(tx.amount)}",
+                    text = "${if (tx.isCredit) "+" else "-"}${formatWalletAmount(tx.amount, currency)}",
                     style = MaterialTheme.typography.titleSmall,
                     color = if (tx.isCredit) SuccessMint else Color.White,
                     fontWeight = FontWeight.Bold
@@ -1538,17 +1644,34 @@ fun AmountPromptDialog(
     subtitle: String,
     confirmLabel: String,
     confirmColor: Color,
-    presetAmounts: List<Pair<String, Double>> = listOf(
-        "$10" to 10.0,
-        "$25" to 25.0,
-        "$50" to 50.0,
-        "$100" to 100.0,
-        "$250" to 250.0
-    ),
+    currency: String = "USD",
+    presetAmounts: List<Pair<String, Double>>? = null,
+    onPayWithMobileMoney: ((Double) -> Unit)? = null,
     onDismiss: () -> Unit,
     onConfirm: (Double) -> Unit
 ) {
-    var amountInput by remember { mutableStateOf("50") }
+    val effectivePresets = remember(presetAmounts, currency) {
+        presetAmounts ?: if (currency.equals("UGX", ignoreCase = true)) {
+            listOf(5000.0, 10000.0, 25000.0, 50000.0, 100000.0).map { amt ->
+                formatWalletAmount(amt, currency, compact = true) to amt
+            }
+        } else {
+            val isZeroDec = (CountryCurrencyHelper.findByCurrency(currency)?.decimals ?: 2) == 0
+            listOf(10.0, 25.0, 50.0, 100.0, 250.0).map { usd ->
+                val converted = if (currency.equals("USD", ignoreCase = true)) usd
+                else CountryCurrencyHelper.convertAmount(usd, "USD", currency)
+                val cleanVal = if (isZeroDec) kotlin.math.round(converted) else converted
+                formatWalletAmount(cleanVal, currency, compact = true) to cleanVal
+            }
+        }
+    }
+    var amountInput by remember(effectivePresets) {
+        val defaultAmt = effectivePresets.getOrNull(2)?.second ?: effectivePresets.firstOrNull()?.second ?: 50.0
+        mutableStateOf(if (defaultAmt % 1.0 == 0.0) defaultAmt.toLong().toString() else "%.2f".format(defaultAmt))
+    }
+    var useMobileMoney by remember { mutableStateOf(false) }
+    val parsed = amountInput.toDoubleOrNull() ?: 0.0
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = ObsidianSurface,
@@ -1559,8 +1682,8 @@ fun AmountPromptDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(subtitle, style = MaterialTheme.typography.labelMedium, color = NeonCyan)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(presetAmounts) { (label, value) ->
-                        val formatted = if (value % 1.0 == 0.0) value.toInt().toString() else "%.2f".format(value)
+                    items(effectivePresets) { (label, value) ->
+                        val formatted = if (value % 1.0 == 0.0) value.toLong().toString() else "%.2f".format(value)
                         FilterChip(
                             selected = amountInput == formatted,
                             onClick = { amountInput = formatted },
@@ -1571,21 +1694,45 @@ fun AmountPromptDialog(
                 OutlinedTextField(
                     value = amountInput,
                     onValueChange = { amountInput = it },
-                    label = { Text("Amount (USD)") },
+                    label = { Text("Amount ($currency)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (onPayWithMobileMoney != null) {
+                    Text("Payment Method", style = MaterialTheme.typography.labelSmall, color = MistGray)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !useMobileMoney,
+                            onClick = { useMobileMoney = false },
+                            label = { Text("Wallet") }
+                        )
+                        FilterChip(
+                            selected = useMobileMoney,
+                            onClick = { useMobileMoney = true },
+                            label = { Text("Mobile Money") }
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
-            val parsed = amountInput.toDoubleOrNull() ?: 0.0
-            Button(
-                onClick = { onConfirm(parsed) },
-                enabled = parsed > 0.0,
-                colors = ButtonDefaults.buttonColors(containerColor = confirmColor)
-            ) {
-                Text(confirmLabel, color = Color.Black, fontWeight = FontWeight.Bold)
+            if (useMobileMoney && onPayWithMobileMoney != null) {
+                Button(
+                    onClick = { onPayWithMobileMoney(parsed) },
+                    enabled = parsed > 0.0,
+                    colors = ButtonDefaults.buttonColors(containerColor = SuccessMint)
+                ) {
+                    Text("Pay via Mobile Money", color = Color.Black, fontWeight = FontWeight.Bold)
+                }
+            } else {
+                Button(
+                    onClick = { onConfirm(parsed) },
+                    enabled = parsed > 0.0,
+                    colors = ButtonDefaults.buttonColors(containerColor = confirmColor)
+                ) {
+                    Text(confirmLabel, color = Color.Black, fontWeight = FontWeight.Bold)
+                }
             }
         },
         dismissButton = {

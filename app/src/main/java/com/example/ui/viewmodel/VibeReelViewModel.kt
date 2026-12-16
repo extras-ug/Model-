@@ -43,6 +43,7 @@ import com.example.data.repository.UserLookupHelper
 import com.example.data.repository.VibeReelRepository
 import com.example.payments.ObPayClient
 import com.example.payments.ObPayCollectionRecord
+import com.example.payments.ObPayPurpose
 import com.example.payments.ObPayUiState
 import com.example.science.BiochemTools
 import com.example.science.ElijahScienceClient
@@ -742,10 +743,14 @@ class VibeReelViewModel(
         amount: Double,
         customerName: String,
         customerEmail: String,
-        reference: String
+        reference: String = ObPayClient.generateReference(),
+        purpose: ObPayPurpose = ObPayPurpose.WALLET_TOPUP,
+        targetId: String = "",
+        targetLabel: String = ""
     ) {
         if (_obPayState.value.isProcessing) return
         val cleanPhone = ObPayClient.sanitizePhoneInput(phone)
+        val intlPhone = ObPayClient.toInternationalPhone(cleanPhone)
         val cleanRef = reference.trim().ifBlank { ObPayClient.generateReference() }.take(80)
         val cleanName = customerName.trim().ifBlank { "Elijah Customer" }.take(100)
         val cleanEmail = customerEmail.trim().ifBlank { "payments@elijah.app" }.take(120)
@@ -753,23 +758,26 @@ class VibeReelViewModel(
         viewModelScope.launch {
             _obPayState.update { it.copy(isProcessing = true, lastResult = null) }
             val result = ObPayClient.collectPaymentParsed(
-                phone = cleanPhone,
+                phone = intlPhone,
                 amount = amount,
                 customerName = cleanName,
                 customerEmail = cleanEmail,
-                reference = cleanRef
+                reference = cleanRef,
+                purpose = purpose,
+                targetLabel = targetLabel
             )
             val record = ObPayCollectionRecord(
                 id = "${result.reference}_${System.currentTimeMillis()}",
                 reference = result.reference,
-                phone = result.phone.ifBlank { cleanPhone },
+                phone = ObPayClient.formatPhoneForDisplay(result.phone.ifBlank { intlPhone }),
                 customerName = cleanName,
                 customerEmail = cleanEmail,
                 amount = amount,
-                httpStatus = result.httpStatus,
                 gatewayStatus = result.gatewayStatus,
-                gatewayMessage = result.gatewayMessage,
-                rawJson = result.formattedJson,
+                userTitle = result.userTitle,
+                userMessage = result.userMessage,
+                purpose = purpose,
+                targetLabel = targetLabel,
                 isHttpSuccess = result.isHttpSuccess,
                 isConfirmedSettled = result.isConfirmedSettled
             )
@@ -782,20 +790,23 @@ class VibeReelViewModel(
             }
             if (result.isHttpSuccess) {
                 repository.recordObPayCollection(
-                    phone = result.phone.ifBlank { cleanPhone },
+                    phone = result.phone.ifBlank { intlPhone },
                     amount = amount,
                     reference = result.reference,
                     gatewayStatus = result.gatewayStatus,
-                    gatewayMessage = result.gatewayMessage,
-                    isConfirmedSettled = result.isConfirmedSettled
+                    gatewayMessage = result.userMessage,
+                    isConfirmedSettled = result.isConfirmedSettled,
+                    purpose = purpose,
+                    targetId = targetId,
+                    targetLabel = targetLabel
                 )
                 _statusMessage.value = if (result.isConfirmedSettled) {
-                    "OBPay settled UGX ${"%,.0f".format(amount)} (${result.reference})"
+                    "Payment confirmed for ${purpose.label}"
                 } else {
-                    "OBPay request sent (${result.gatewayStatus}) • Ref ${result.reference}"
+                    "Mobile money prompt sent to ${ObPayClient.formatPhoneForDisplay(intlPhone)}"
                 }
             } else {
-                _statusMessage.value = result.errorMessage ?: "OBPay request failed (HTTP ${result.httpStatus})"
+                _statusMessage.value = result.userMessage
             }
         }
     }

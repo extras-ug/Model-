@@ -73,7 +73,9 @@ import com.example.data.model.PersonAccount
 import com.example.data.model.Reel
 import com.example.data.model.SavingsVault
 import com.example.data.model.ServiceSection
+import com.example.payments.ObPayPurpose
 import com.example.studio.StudioToolId
+import com.example.ui.components.ObPayCollectDialog
 import com.example.ui.components.formatWalletAmount
 import com.example.ui.theme.ElectricViolet
 import com.example.ui.theme.MistGray
@@ -85,6 +87,13 @@ import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.PulseCoral
 import com.example.ui.theme.SuccessMint
 import com.example.ui.theme.WarningAmber
+
+data class ObPaySheetRequest(
+    val purpose: ObPayPurpose = ObPayPurpose.WALLET_TOPUP,
+    val targetId: String = "",
+    val targetLabel: String = "",
+    val ugxAmount: Double? = null
+)
 
 @Composable
 fun ServicesScreen(
@@ -124,11 +133,21 @@ fun ServicesScreen(
     defaultObPayPhone: String = "",
     defaultObPayName: String = "",
     defaultObPayEmail: String = "",
-    onCollectObPayPayment: (phone: String, amount: Double, customerName: String, customerEmail: String, reference: String) -> Unit = { _, _, _, _, _ -> },
+    onCollectObPayPayment: (
+        phone: String,
+        amount: Double,
+        customerName: String,
+        customerEmail: String,
+        reference: String,
+        purpose: ObPayPurpose,
+        targetId: String,
+        targetLabel: String
+    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
     onClearObPayResult: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var hideBalance by remember { mutableStateOf(false) }
+    var activeObPayRequest by remember { mutableStateOf<ObPaySheetRequest?>(null) }
 
     val checkingBalance = bankAccount?.balance ?: 0.0
     val totalSaved = savingsVaults.sumOf { it.savedAmount }
@@ -482,11 +501,10 @@ fun ServicesScreen(
                     selectedPersonTransactions = selectedPersonTransactions,
                     allTransactions = transactions,
                     obPayState = obPayState,
-                    defaultObPayPhone = defaultObPayPhone,
-                    defaultObPayName = defaultObPayName,
-                    defaultObPayEmail = defaultObPayEmail,
-                    onCollectObPayPayment = onCollectObPayPayment,
-                    onClearObPayResult = onClearObPayResult,
+                    onOpenMobileMoney = { req ->
+                        onClearObPayResult()
+                        activeObPayRequest = req
+                    },
                     onSelectPerson = onSelectPerson,
                     onUpdateMyAccountId = onUpdateMyAccountId,
                     onRequestTreasuryDisbursement = onRequestTreasuryDisbursement,
@@ -498,28 +516,43 @@ fun ServicesScreen(
                 ServiceSection.SAVINGS -> SavingsSectionContent(
                     vaults = savingsVaults,
                     bankBalance = checkingBalance,
+                    walletCurrency = walletCurrency,
                     hideBalance = hideBalance,
                     onCreateVault = onCreateSavingsVault,
                     onDepositToVault = onDepositToVault,
                     onWithdrawFromVault = onWithdrawFromVault,
-                    onClaimInterest = onClaimVaultInterest
+                    onClaimInterest = onClaimVaultInterest,
+                    onOpenMobileMoney = { req ->
+                        onClearObPayResult()
+                        activeObPayRequest = req
+                    }
                 )
 
                 ServiceSection.LOANS -> LoansSectionContent(
                     loans = loans,
                     bankBalance = checkingBalance,
+                    walletCurrency = walletCurrency,
                     onApplyForLoan = onApplyForLoan,
-                    onRepayLoan = onRepayLoan
+                    onRepayLoan = onRepayLoan,
+                    onOpenMobileMoney = { req ->
+                        onClearObPayResult()
+                        activeObPayRequest = req
+                    }
                 )
 
                 ServiceSection.ADS -> AdsSectionContent(
                     campaigns = adCampaigns,
                     availableReels = availableReels,
                     bankBalance = checkingBalance,
+                    walletCurrency = walletCurrency,
                     onLaunchCampaign = onLaunchAdCampaign,
                     onToggleStatus = onToggleAdStatus,
                     onOpenReel = onOpenReel,
-                    onOpenCreateReel = onOpenCreateReel
+                    onOpenCreateReel = onOpenCreateReel,
+                    onOpenMobileMoney = { req ->
+                        onClearObPayResult()
+                        activeObPayRequest = req
+                    }
                 )
 
                 ServiceSection.MORE -> MoreServicesSectionContent(
@@ -535,15 +568,34 @@ fun ServicesScreen(
                     onOpenActivity = onOpenActivity,
                     onOpenAds = { onSelectSection(ServiceSection.ADS) },
                     onOpenStudio = onOpenStudio,
-                    obPayState = obPayState,
-                    defaultObPayPhone = defaultObPayPhone,
-                    defaultObPayName = defaultObPayName,
-                    defaultObPayEmail = defaultObPayEmail,
-                    onCollectObPayPayment = onCollectObPayPayment,
-                    onClearObPayResult = onClearObPayResult
+                    onOpenMobileMoney = { req ->
+                        onClearObPayResult()
+                        activeObPayRequest = req
+                    }
                 )
             }
         }
+    }
+
+    activeObPayRequest?.let { req ->
+        ObPayCollectDialog(
+            obPayState = obPayState,
+            defaultPhone = defaultObPayPhone.ifBlank { bankAccount?.accountNumber.orEmpty() },
+            defaultCustomerName = defaultObPayName.ifBlank { bankAccount?.accountHolder.orEmpty() },
+            defaultCustomerEmail = defaultObPayEmail,
+            initialPurpose = req.purpose,
+            initialTargetId = req.targetId,
+            initialTargetLabel = req.targetLabel,
+            initialUgxAmount = req.ugxAmount,
+            savingsVaults = savingsVaults,
+            loans = loans,
+            onCollect = onCollectObPayPayment,
+            onClearResult = onClearObPayResult,
+            onDismiss = {
+                onClearObPayResult()
+                activeObPayRequest = null
+            }
+        )
     }
 }
 

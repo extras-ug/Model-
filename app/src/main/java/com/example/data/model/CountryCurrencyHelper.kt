@@ -111,4 +111,47 @@ object CountryCurrencyHelper {
             else -> "$symbol$formattedNumber"
         }
     }
+
+    private val perUsdRates: Map<String, Double> = mapOf(
+        "USD" to 1.0,
+        "UGX" to 3720.0,
+        "KES" to 129.0,
+        "TZS" to 2650.0,
+        "RWF" to 1350.0,
+        "BIF" to 2900.0,
+        "SSP" to 1500.0,
+        "CDF" to 2850.0,
+        "NGN" to 1580.0,
+        "GHS" to 15.5,
+        "ZAR" to 18.2,
+        "EGP" to 49.0,
+        "ETB" to 120.0,
+        "GBP" to 0.79,
+        "EUR" to 0.92,
+        "INR" to 84.0,
+        "AED" to 3.67,
+        "SAR" to 3.75,
+        "CNY" to 7.25,
+        "JPY" to 152.0,
+        "AUD" to 1.54,
+        "BRL" to 5.8,
+        "MXN" to 20.1
+    )
+
+    fun convertAmount(amount: Double, fromCurrency: String, toCurrency: String): Double {
+        if (amount.isNaN() || amount.isInfinite() || amount <= 0.0) return 0.0
+        val from = fromCurrency.trim().uppercase(Locale.US).ifBlank { "USD" }
+        val to = toCurrency.trim().uppercase(Locale.US).ifBlank { "USD" }
+        if (from == to) return amount
+        val fromRate = perUsdRates[from] ?: 1.0
+        val toRate = perUsdRates[to] ?: 1.0
+        val usdValue = amount / fromRate
+        val converted = usdValue * toRate
+        val decimals = findByCurrency(to)?.decimals ?: 2
+        return if (decimals == 0) {
+            kotlin.math.round(converted)
+        } else {
+            kotlin.math.round(converted * 100.0) / 100.0
+        }
+    }
 }

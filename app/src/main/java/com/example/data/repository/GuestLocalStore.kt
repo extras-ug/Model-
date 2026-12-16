@@ -22,9 +22,12 @@ import com.example.data.model.StudioCatalogConfig
 import com.example.data.model.TechProjectRecord
 import com.example.data.model.TechProjectType
 import com.example.data.model.TransactionCategory
+import com.example.data.model.CountryCurrencyHelper
 import com.example.data.model.UserLookupEntry
 import com.example.data.model.UserProfile
 import com.example.data.model.VibeReelCatalog
+import com.example.payments.ObPayClient
+import com.example.payments.ObPayPurpose
 import com.example.science.ChemElementSpec
 import com.example.science.ElijahScienceClient
 import com.example.science.MoleculeAnalysis
@@ -478,36 +481,143 @@ class GuestLocalStore {
         reference: String,
         gatewayStatus: String,
         gatewayMessage: String,
-        isConfirmedSettled: Boolean
+        isConfirmedSettled: Boolean,
+        purpose: ObPayPurpose = ObPayPurpose.WALLET_TOPUP,
+        targetId: String = "",
+        targetLabel: String = ""
     ): Result<Unit> {
         if (amount <= 0.0 || amount.isNaN() || amount.isInfinite()) {
             return Result.failure(IllegalArgumentException("Amount must be greater than zero"))
         }
-        val rounded = roundCents(amount)
+        val roundedUgx = roundCents(amount)
         val guest = myWallet() ?: return Result.failure(IllegalStateException("Wallet unavailable"))
+        val walletAmount = roundCents(
+            CountryCurrencyHelper.convertAmount(
+                amount = roundedUgx,
+                fromCurrency = "UGX",
+                toCurrency = guest.currency
+            )
+        )
         val ts = System.currentTimeMillis()
-        if (isConfirmedSettled && guest.currency.equals("UGX", ignoreCase = true)) {
-            _wallets.update { list ->
-                list.map {
-                    if (it.id == guest.id) it.copy(balance = roundCents(it.balance + rounded), updatedAt = ts) else it
+        val displayPhone = ObPayClient.formatPhoneForDisplay(phone)
+        val cleanTargetLabel = targetLabel.trim().take(60)
+        val cleanTargetId = targetId.trim()
+
+        var destinationWallet = guest
+        var txCategory = when (purpose) {
+            ObPayPurpose.WALLET_TOPUP -> TransactionCategory.DEPOSIT
+            ObPayPurpose.SAVINGS_DEPOSIT -> TransactionCategory.SAVINGS
+            ObPayPurpose.LOAN_REPAYMENT -> TransactionCategory.LOAN
+            ObPayPurpose.BILL_PAYMENT -> TransactionCategory.UTILITY
+            ObPayPurpose.AD_BOOST -> TransactionCategory.AD_SPEND
+        }
+        var txToId = guest.id
+        var txToNum = guest.accountNumber
+        var txToName = guest.name
+
+        if (isConfirmedSettled) {
+            when (purpose) {
+                ObPayPurpose.WALLET_TOPUP -> {
+                    _wallets.update { list ->
+                        list.map {
+                            if (it.id == guest.id) {
+                                it.copy(balance = roundCents(it.balance + walletAmount), updatedAt = ts)
+                            } else it
+                        }
+                    }
+                }
+
+                ObPayPurpose.SAVINGS_DEPOSIT -> {
+                    val matchedVault = _vaults.value.firstOrNull { it.id == cleanTargetId }
+                    if (matchedVault != null) {
+                        _vaults.update { list ->
+                            list.map {
+                                if (it.id == matchedVault.id) {
+                                    it.copy(savedAmount = roundCents(it.savedAmount + walletAmount), updatedAt = ts)
+                                } else it
+                            }
+                        }
+                        txToId = matchedVault.id
+                        txToNum = "VAULT"
+                        txToName = matchedVault.name
+                    } else {
+                        _wallets.update { list ->
+                            list.map {
+                                if (it.id == guest.id) {
+                                    it.copy(balance = roundCents(it.balance + walletAmount), updatedAt = ts)
+                                } else it
+                            }
+                        }
+                    }
+                }
+
+                ObPayPurpose.LOAN_REPAYMENT -> {
+                    val matchedLoan = _loans.value.firstOrNull { it.id == cleanTargetId && it.status == "ACTIVE" }
+                    if (matchedLoan != null) {
+                        val applied = roundCents(walletAmount.coerceAtMost(matchedLoan.remainingAmount))
+                        val newRemaining = roundCents((matchedLoan.remainingAmount - applied).coerceAtLeast(0.0))
+                        val newStatus = if (newRemaining <= 0.01) "PAID" else "ACTIVE"
+                        val finalRemaining = if (newStatus == "PAID") 0.0 else newRemaining
+                        val excess = roundCents((walletAmount - applied).coerceAtLeast(0.0))
+                        _loans.update { list ->
+                            list.map {
+                                if (it.id == matchedLoan.id) {
+                                    it.copy(remainingAmount = finalRemaining, status = newStatus, updatedAt = ts)
+                                } else it
+                            }
+                        }
+                        if (excess > 0.0) {
+                            _wallets.update { list ->
+                                list.map {
+                                    if (it.id == guest.id) it.copy(balance = roundCents(it.balance + excess), updatedAt = ts) else it
+                                }
+                            }
+                        }
+                        txToId = matchedLoan.id
+                        txToNum = "CREDIT"
+                        txToName = matchedLoan.purpose
+                    } else {
+                        _wallets.update { list ->
+                            list.map {
+                                if (it.id == guest.id) it.copy(balance = roundCents(it.balance + walletAmount), updatedAt = ts) else it
+                            }
+                        }
+                    }
+                }
+
+                ObPayPurpose.BILL_PAYMENT -> {
+                    txToId = "bill_settlement"
+                    txToNum = "BILL"
+                    txToName = cleanTargetLabel.ifBlank { "Utility Service" }
+                }
+
+                ObPayPurpose.AD_BOOST -> {
+                    txToId = "ad_settlement"
+                    txToNum = "ADS"
+                    txToName = cleanTargetLabel.ifBlank { "Elijah Ads" }
                 }
             }
         }
-        val obPayCounterparty = PersonAccount(
-            id = "obpay_gateway",
-            ownerUid = "OBPAY_GATEWAY",
-            name = "OBPay ($phone)",
-            handle = "@obpay",
-            accountNumber = phone.take(24),
-            currency = "UGX"
-        )
-        appendLedger(
-            from = obPayCounterparty,
-            to = guest,
-            title = "OBPay Collection (${gatewayStatus.ifBlank { "INITIATED" }})".take(120),
-            subtitle = "Mobile Money $phone • Ref $reference • ${gatewayMessage.take(64)}".take(160),
-            category = TransactionCategory.DEPOSIT,
-            amount = rounded
+
+        val titleBase = if (isConfirmedSettled) purpose.ledgerTitle else purpose.pendingLedgerTitle
+        val fullTitle = if (cleanTargetLabel.isNotBlank()) "$titleBase: $cleanTargetLabel" else titleBase
+        val cleanSubtitle = if (isConfirmedSettled) {
+            "Paid via Mobile Money ($displayPhone)"
+        } else {
+            "Waiting for PIN approval on $displayPhone"
+        }
+
+        appendRawTx(
+            fromId = "mobile_money_obpay",
+            toId = txToId,
+            fromNum = displayPhone.take(24),
+            toNum = txToNum,
+            fromName = "Mobile Money",
+            toName = txToName,
+            title = fullTitle.take(120),
+            subtitle = cleanSubtitle.take(160),
+            category = txCategory,
+            amount = walletAmount
         )
         return Result.success(Unit)
     }

@@ -1,10 +1,10 @@
 package com.example.ui.components
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,14 +36,15 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Contactless
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CurrencyExchange
-import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -76,7 +77,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -86,9 +86,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.BankAccount
 import com.example.data.model.BankTransaction
+import com.example.data.model.CountryCurrencyHelper
 import com.example.data.model.LoanRecord
 import com.example.data.model.SavingsVault
 import com.example.payments.ObPayClient
+import com.example.payments.ObPayPurpose
 import com.example.payments.ObPayUiState
 import com.example.ui.theme.ElectricViolet
 import com.example.ui.theme.ErrorRed
@@ -178,6 +180,7 @@ object StatementShareHelper {
         loans: List<LoanRecord>,
         transactions: List<BankTransaction>
     ): String {
+        val currency = bankAccount?.currency?.ifBlank { "USD" } ?: "USD"
         val checking = bankAccount?.balance ?: 0.0
         val totalSaved = vaults.sumOf { it.savedAmount }
         val activeDebt = loans.filter { it.status == "ACTIVE" }.sumOf { it.remainingAmount }
@@ -189,28 +192,27 @@ object StatementShareHelper {
             appendLine("Account Holder: ${bankAccount?.accountHolder ?: "Member"}")
             appendLine("Account ID: ${bankAccount?.accountNumber?.ifBlank { "Pending" } ?: "Pending"}")
             appendLine("------------------------------")
-            appendLine("Net Worth: $${"%,.2f".format(netWorth)}")
-            appendLine("Checking Balance: $${"%,.2f".format(checking)}")
-            appendLine("Savings Vaults (${vaults.size}): $${"%,.2f".format(totalSaved)}")
-            appendLine("Active Credit Debt: $${"%,.2f".format(activeDebt)}")
+            appendLine("Net Worth: ${formatWalletAmount(netWorth, currency)}")
+            appendLine("Checking Balance: ${formatWalletAmount(checking, currency)}")
+            appendLine("Savings Vaults (${vaults.size}): ${formatWalletAmount(totalSaved, currency)}")
+            appendLine("Active Credit Debt: ${formatWalletAmount(activeDebt, currency)}")
             if (transactions.isNotEmpty()) {
                 appendLine("------------------------------")
                 appendLine("Recent Activity:")
                 transactions.take(15).forEach { tx ->
                     val sign = if (tx.isCredit) "+" else "-"
-                    appendLine("• ${tx.title}: $sign$${"%,.2f".format(tx.amount)} (${tx.category.name})")
+                    appendLine("• ${tx.title}: $sign${formatWalletAmount(tx.amount, currency)}")
                 }
             }
         }
     }
 
-    fun buildReceiptText(tx: BankTransaction): String = buildString {
-        appendLine("Elijah Transaction Receipt")
+    fun buildReceiptText(tx: BankTransaction, currency: String = "USD"): String = buildString {
+        appendLine("Elijah Payment Receipt")
         appendLine("------------------------------")
         appendLine("Status: Completed")
-        appendLine("Title: ${tx.title}")
-        appendLine("Amount: ${if (tx.isCredit) "+" else "-"}$${"%,.2f".format(tx.amount)} USD")
-        appendLine("Category: ${tx.category.name}")
+        appendLine("Activity: ${tx.title}")
+        appendLine("Amount: ${if (tx.isCredit) "+" else "-"}${formatWalletAmount(tx.amount, currency)}")
         if (tx.fromName.isNotBlank() || tx.fromAccountNumber.isNotBlank()) {
             appendLine("From: ${tx.fromName.ifBlank { "Account" }} (${tx.fromAccountNumber.ifBlank { "—" }})")
         }
@@ -221,7 +223,6 @@ object StatementShareHelper {
             appendLine("Details: ${tx.subtitle}")
         }
         appendLine("Date: ${formatTxTimestamp(tx.createdAt)}")
-        appendLine("Ref ID: ${tx.id}")
     }
 
     fun shareText(context: Context, subject: String, body: String) {
@@ -239,6 +240,7 @@ fun CashFlowBarCard(
     totalIn: Double,
     totalOut: Double,
     txCount: Int,
+    currency: String = "USD",
     modifier: Modifier = Modifier
 ) {
     val combined = (totalIn + totalOut).coerceAtLeast(0.01)
@@ -259,7 +261,7 @@ fun CashFlowBarCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Cash Flow ($txCount txns)",
+                text = "Cash Flow ($txCount)",
                 style = MaterialTheme.typography.labelMedium,
                 color = MistGray
             )
@@ -268,7 +270,7 @@ fun CashFlowBarCard(
                 color = (if (net >= 0.0) SuccessMint else PulseCoral).copy(alpha = 0.16f)
             ) {
                 Text(
-                    text = "Net ${if (net >= 0.0) "+" else "-"}$${"%,.2f".format(kotlin.math.abs(net))}",
+                    text = "Net ${if (net >= 0.0) "+" else "-"}${formatWalletAmount(kotlin.math.abs(net), currency)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = if (net >= 0.0) SuccessMint else PulseCoral,
                     fontWeight = FontWeight.Bold,
@@ -316,7 +318,7 @@ fun CashFlowBarCard(
                         .background(SuccessMint)
                 )
                 Text(
-                    text = "In +$${"%,.2f".format(totalIn)}",
+                    text = "In +${formatWalletAmount(totalIn, currency)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = SuccessMint,
                     fontWeight = FontWeight.SemiBold
@@ -333,7 +335,7 @@ fun CashFlowBarCard(
                         .background(PulseCoral)
                 )
                 Text(
-                    text = "Out -$${"%,.2f".format(totalOut)}",
+                    text = "Out -${formatWalletAmount(totalOut, currency)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = PulseCoral,
                     fontWeight = FontWeight.SemiBold
@@ -346,9 +348,12 @@ fun CashFlowBarCard(
 @Composable
 fun TransactionReceiptDialog(
     tx: BankTransaction,
+    currency: String = "USD",
     onShare: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val isAwaitingApproval = tx.subtitle.contains("Waiting for PIN", ignoreCase = true) ||
+        tx.title.contains("Request", ignoreCase = true)
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = ObsidianSurface,
@@ -360,7 +365,7 @@ fun TransactionReceiptDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = null, tint = NeonCyan)
-                Text("Transaction Receipt", fontWeight = FontWeight.Bold)
+                Text("Payment Receipt", fontWeight = FontWeight.Bold)
             }
         },
         text = {
@@ -380,20 +385,20 @@ fun TransactionReceiptDialog(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
-                                Icons.Rounded.CheckCircle,
+                                imageVector = if (isAwaitingApproval) Icons.Rounded.PhoneAndroid else Icons.Rounded.CheckCircle,
                                 contentDescription = null,
-                                tint = SuccessMint,
+                                tint = if (isAwaitingApproval) NeonCyan else SuccessMint,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "SETTLED",
+                                text = if (isAwaitingApproval) "AWAITING APPROVAL" else "COMPLETED",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = SuccessMint,
+                                color = if (isAwaitingApproval) NeonCyan else SuccessMint,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                         Text(
-                            text = "${if (tx.isCredit) "+" else "-"}$${"%,.2f".format(tx.amount)}",
+                            text = "${if (tx.isCredit) "+" else "-"}${formatWalletAmount(tx.amount, currency)}",
                             style = MaterialTheme.typography.headlineMedium,
                             color = if (tx.isCredit) SuccessMint else Color.White,
                             fontWeight = FontWeight.Bold
@@ -408,13 +413,13 @@ fun TransactionReceiptDialog(
 
                 HorizontalDivider(color = ObsidianOutline)
 
-                ReceiptDetailRow("Category", tx.category.name.replace('_', ' '))
+                ReceiptDetailRow("Category", tx.category.name.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() })
                 if (tx.fromName.isNotBlank() || tx.fromAccountNumber.isNotBlank()) {
                     ReceiptDetailRow(
                         "From",
                         listOfNotNull(
                             tx.fromName.takeIf { it.isNotBlank() },
-                            tx.fromAccountNumber.takeIf { it.isNotBlank() }?.let { "ID $it" }
+                            tx.fromAccountNumber.takeIf { it.isNotBlank() }
                         ).joinToString(" • ")
                     )
                 }
@@ -423,7 +428,7 @@ fun TransactionReceiptDialog(
                         "To",
                         listOfNotNull(
                             tx.toName.takeIf { it.isNotBlank() },
-                            tx.toAccountNumber.takeIf { it.isNotBlank() }?.let { "ID $it" }
+                            tx.toAccountNumber.takeIf { it.isNotBlank() }
                         ).joinToString(" • ")
                     )
                 }
@@ -431,7 +436,6 @@ fun TransactionReceiptDialog(
                     ReceiptDetailRow("Note", tx.subtitle)
                 }
                 ReceiptDetailRow("Date", formatTxTimestamp(tx.createdAt))
-                ReceiptDetailRow("Reference", tx.id.take(18))
             }
         },
         confirmButton = {
@@ -476,14 +480,21 @@ private fun ReceiptDetailRow(label: String, value: String) {
 fun TopUpDepositDialog(
     walletName: String,
     accountNumber: String,
+    currency: String = "USD",
     onConfirm: (amount: Double, reason: String) -> Unit,
-    onOpenObPay: (() -> Unit)? = null,
+    onOpenObPay: ((Double?) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
-    var amountInput by remember { mutableStateOf("100") }
-    var selectedSource by remember { mutableStateOf("Card Top-Up") }
-    val sources = listOf("Card Top-Up", "Bank Deposit", "OBPay Mobile Money", "Creator Advance")
-    val presets = listOf(25, 50, 100, 250, 500, 1000)
+    val isUgx = currency.equals("UGX", ignoreCase = true)
+    var amountInput by remember { mutableStateOf(if (isUgx) "25000" else "100") }
+    var selectedSource by remember { mutableStateOf("Mobile Money") }
+    val sources = listOf("Mobile Money", "Card Top-Up", "Bank Deposit", "Creator Advance")
+    val presets = if (isUgx) {
+        listOf(5000, 10000, 25000, 50000, 100000)
+    } else {
+        listOf(25, 50, 100, 250, 500, 1000)
+    }
+    val parsed = amountInput.toDoubleOrNull() ?: 0.0
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -502,7 +513,7 @@ fun TopUpDepositDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Credit $walletName${if (accountNumber.isNotBlank()) " • ID $accountNumber" else ""}",
+                    text = "Add funds to $walletName${if (accountNumber.isNotBlank()) " • ID $accountNumber" else ""}",
                     style = MaterialTheme.typography.labelMedium,
                     color = NeonCyan
                 )
@@ -511,21 +522,21 @@ fun TopUpDepositDialog(
                         FilterChip(
                             selected = amountInput == preset.toString(),
                             onClick = { amountInput = preset.toString() },
-                            label = { Text("$$preset") }
+                            label = { Text(formatWalletAmount(preset.toDouble(), currency, compact = true)) }
                         )
                     }
                 }
                 OutlinedTextField(
                     value = amountInput,
-                    onValueChange = { amountInput = it },
-                    label = { Text("Amount ($1 - $10,000 USD)") },
+                    onValueChange = { amountInput = it.filter { ch -> ch.isDigit() || ch == '.' }.take(14) },
+                    label = { Text("Amount ($currency)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("topup_amount_input")
                 )
-                Text("Funding Source", style = MaterialTheme.typography.labelSmall, color = MistGray)
+                Text("Payment Method", style = MaterialTheme.typography.labelSmall, color = MistGray)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(sources) { src ->
                         FilterChip(
@@ -535,13 +546,13 @@ fun TopUpDepositDialog(
                         )
                     }
                 }
-                if (selectedSource == "OBPay Mobile Money" && onOpenObPay != null) {
+                if (selectedSource == "Mobile Money" && onOpenObPay != null) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         color = SuccessMint.copy(alpha = 0.14f),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, SuccessMint.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                            .border(1.dp, SuccessMint.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                     ) {
                         Row(
                             modifier = Modifier
@@ -552,42 +563,57 @@ fun TopUpDepositDialog(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Fetch real UGX Mobile Money via OBPay",
+                                    text = "MTN & Airtel Mobile Money",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = Color.White,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Opens OBPay prompt with phone & reference",
+                                    text = "Sends an instant PIN prompt to your phone",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MistGray
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            Button(
-                                onClick = {
-                                    onDismiss()
-                                    onOpenObPay()
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = SuccessMint),
-                                modifier = Modifier.testTag("topup_switch_obpay_button")
-                            ) {
-                                Text("OBPay", color = Color.Black, fontWeight = FontWeight.Bold)
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.PhoneAndroid,
+                                contentDescription = null,
+                                tint = SuccessMint,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
                 }
             }
         },
         confirmButton = {
-            val parsed = amountInput.toDoubleOrNull() ?: 0.0
-            Button(
-                onClick = { onConfirm(parsed, selectedSource) },
-                enabled = parsed in 1.0..10000.0,
-                colors = ButtonDefaults.buttonColors(containerColor = SuccessMint),
-                modifier = Modifier.testTag("confirm_topup_button")
-            ) {
-                Text("Add $${if (parsed > 0) "%,.0f".format(parsed) else "0"}", color = Color.Black, fontWeight = FontWeight.Bold)
+            if (selectedSource == "Mobile Money" && onOpenObPay != null) {
+                Button(
+                    onClick = {
+                        val ugxAmount = CountryCurrencyHelper.convertAmount(parsed, currency, "UGX")
+                            .takeIf { it > 0.0 }
+                        onDismiss()
+                        onOpenObPay(ugxAmount)
+                    },
+                    enabled = parsed > 0.0,
+                    colors = ButtonDefaults.buttonColors(containerColor = SuccessMint),
+                    modifier = Modifier.testTag("topup_switch_obpay_button")
+                ) {
+                    Text("Pay with Mobile Money", color = Color.Black, fontWeight = FontWeight.Bold)
+                }
+            } else {
+                Button(
+                    onClick = { onConfirm(parsed, selectedSource) },
+                    enabled = parsed in 1.0..10000.0,
+                    colors = ButtonDefaults.buttonColors(containerColor = SuccessMint),
+                    modifier = Modifier.testTag("confirm_topup_button")
+                ) {
+                    Text(
+                        text = if (parsed > 0.0) "Add ${formatWalletAmount(parsed, currency)}" else "Add Funds",
+                        color = Color.Black,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         },
         dismissButton = {
@@ -879,7 +905,8 @@ fun VirtualBankCardView(
 @Composable
 fun SavingsOverviewCard(
     vaults: List<SavingsVault>,
-    hideBalance: Boolean
+    hideBalance: Boolean,
+    currency: String = "USD"
 ) {
     val totalSaved = vaults.sumOf { it.savedAmount }
     val totalTarget = vaults.sumOf { it.targetAmount }.coerceAtLeast(1.0)
@@ -945,7 +972,7 @@ fun SavingsOverviewCard(
             }
 
             Text(
-                text = if (hideBalance) "••••••" else "$${"%,.2f".format(totalSaved)}",
+                text = if (hideBalance) "••••••" else formatWalletAmount(totalSaved, currency),
                 style = MaterialTheme.typography.headlineMedium,
                 color = Color.White,
                 fontWeight = FontWeight.Bold
@@ -966,7 +993,7 @@ fun SavingsOverviewCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Est. +$${"%,.2f".format(annualYield)}/yr",
+                    text = "Est. +${formatWalletAmount(annualYield, currency)}/yr",
                     style = MaterialTheme.typography.labelSmall,
                     color = NeonCyan,
                     fontWeight = FontWeight.SemiBold
@@ -1310,20 +1337,31 @@ private fun CalcMetric(label: String, value: String, color: Color) {
 @Composable
 fun ObPayCollectionsCard(
     obPayState: ObPayUiState,
-    onOpenCollectDialog: () -> Unit,
+    onOpenCollectDialog: (ObPayPurpose) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val latest = obPayState.history.firstOrNull()
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = ObsidianSurface,
+        shape = RoundedCornerShape(22.dp),
+        color = Color.Transparent,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, SuccessMint.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+            .border(1.dp, SuccessMint.copy(alpha = 0.48f), RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(22.dp))
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            ObsidianElevated,
+                            Color(0xFF0D2824),
+                            SuccessMint.copy(alpha = 0.16f)
+                        )
+                    )
+                )
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1337,30 +1375,47 @@ fun ObPayCollectionsCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(SuccessMint.copy(alpha = 0.18f)),
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(SuccessMint.copy(alpha = 0.22f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PhoneAndroid,
                             contentDescription = "OBPay Mobile Money",
                             tint = SuccessMint,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
-                    Column {
-                        Text(
-                            text = "OBPay Mobile Money (UGX)",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "OBPay Mobile Money",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = SuccessMint.copy(alpha = 0.18f)
+                            ) {
+                                Text(
+                                    text = "MTN • Airtel",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = SuccessMint,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                         Text(
                             text = if (latest != null) {
-                                "Last: ${latest.gatewayStatus} • UGX ${"%,.0f".format(latest.amount)} (${latest.reference})"
+                                "${latest.userTitle} • ${formatWalletAmount(latest.amount, "UGX")} • ${latest.phone}"
                             } else {
-                                "Fetch live UGX payments from MTN / Airtel Money"
+                                "Top up wallet, fund savings, repay loans & pay bills"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MistGray,
@@ -1370,11 +1425,47 @@ fun ObPayCollectionsCard(
                     }
                 }
                 Button(
-                    onClick = onOpenCollectDialog,
+                    onClick = { onOpenCollectDialog(ObPayPurpose.WALLET_TOPUP) },
                     colors = ButtonDefaults.buttonColors(containerColor = SuccessMint),
                     modifier = Modifier.testTag("obpay_collect_card_button")
                 ) {
-                    Text("Collect", color = Color.Black, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text("Pay / Add", color = Color.Black, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    "Top Up" to ObPayPurpose.WALLET_TOPUP,
+                    "Save" to ObPayPurpose.SAVINGS_DEPOSIT,
+                    "Loan" to ObPayPurpose.LOAN_REPAYMENT,
+                    "Bills" to ObPayPurpose.BILL_PAYMENT
+                ).forEach { (chipLabel, purpose) ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ObsidianBlack.copy(alpha = 0.45f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .border(1.dp, SuccessMint.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onOpenCollectDialog(purpose) }
+                            .minimumInteractiveComponentSize()
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = chipLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1387,26 +1478,84 @@ fun ObPayCollectDialog(
     defaultPhone: String,
     defaultCustomerName: String,
     defaultCustomerEmail: String,
-    onCollect: (phone: String, amount: Double, customerName: String, customerEmail: String, reference: String) -> Unit,
+    initialPurpose: ObPayPurpose = ObPayPurpose.WALLET_TOPUP,
+    initialTargetId: String = "",
+    initialTargetLabel: String = "",
+    initialUgxAmount: Double? = null,
+    savingsVaults: List<SavingsVault> = emptyList(),
+    loans: List<LoanRecord> = emptyList(),
+    onCollect: (
+        phone: String,
+        amount: Double,
+        customerName: String,
+        customerEmail: String,
+        reference: String,
+        purpose: ObPayPurpose,
+        targetId: String,
+        targetLabel: String
+    ) -> Unit,
     onClearResult: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
-    var phoneInput by remember { mutableStateOf(defaultPhone.ifBlank { "0732884216" }) }
-    var amountInput by remember { mutableStateOf("5000") }
-    var nameInput by remember { mutableStateOf(defaultCustomerName.ifBlank { "Elijah Member" }) }
-    var emailInput by remember { mutableStateOf(defaultCustomerEmail.ifBlank { "elijahnabimanya80@gmail.com" }) }
-    var referenceInput by remember { mutableStateOf(ObPayClient.generateReference()) }
+    val activeLoans = remember(loans) { loans.filter { it.status == "ACTIVE" && it.remainingAmount > 0.0 } }
 
+    var selectedPurpose by remember(initialPurpose) { mutableStateOf(initialPurpose) }
+    var selectedVaultId by remember(initialTargetId, savingsVaults) {
+        mutableStateOf(
+            initialTargetId.takeIf { id -> savingsVaults.any { it.id == id } }
+                ?: savingsVaults.firstOrNull()?.id.orEmpty()
+        )
+    }
+    var selectedLoanId by remember(initialTargetId, activeLoans) {
+        mutableStateOf(
+            initialTargetId.takeIf { id -> activeLoans.any { it.id == id } }
+                ?: activeLoans.firstOrNull()?.id.orEmpty()
+        )
+    }
+    var billTargetInput by remember(initialTargetLabel, initialPurpose) {
+        mutableStateOf(
+            if (initialPurpose == ObPayPurpose.BILL_PAYMENT || initialPurpose == ObPayPurpose.AD_BOOST) {
+                initialTargetLabel
+            } else {
+                ""
+            }
+        )
+    }
+
+    var phoneInput by remember(defaultPhone) { mutableStateOf(defaultPhone.ifBlank { "0732884216" }) }
+    var amountInput by remember(initialUgxAmount) {
+        val defaultAmt = initialUgxAmount?.takeIf { it > 0.0 }?.toLong()?.toString() ?: "10000"
+        mutableStateOf(defaultAmt)
+    }
+    var nameInput by remember(defaultCustomerName) { mutableStateOf(defaultCustomerName.ifBlank { "Elijah Member" }) }
+    var emailInput by remember(defaultCustomerEmail) { mutableStateOf(defaultCustomerEmail.ifBlank { "elijahnabimanya80@gmail.com" }) }
+    var showCustomerDetails by remember { mutableStateOf(false) }
+
+    val internalReference = remember { ObPayClient.generateReference() }
     val parsedAmount = amountInput.toDoubleOrNull() ?: 0.0
     val validationError = ObPayClient.validateInputs(
         phone = phoneInput,
         amount = parsedAmount,
         customerName = nameInput,
         customerEmail = emailInput,
-        reference = referenceInput
+        reference = internalReference
     )
     val ugxPresets = listOf(1000, 5000, 10000, 25000, 50000, 100000)
+
+    val resolvedTargetId = when (selectedPurpose) {
+        ObPayPurpose.SAVINGS_DEPOSIT -> selectedVaultId
+        ObPayPurpose.LOAN_REPAYMENT -> selectedLoanId
+        else -> initialTargetId
+    }
+    val resolvedTargetLabel = when (selectedPurpose) {
+        ObPayPurpose.SAVINGS_DEPOSIT -> savingsVaults.firstOrNull { it.id == selectedVaultId }?.name
+            ?: initialTargetLabel.ifBlank { "Savings Vault" }
+        ObPayPurpose.LOAN_REPAYMENT -> activeLoans.firstOrNull { it.id == selectedLoanId }?.purpose
+            ?: initialTargetLabel.ifBlank { "Elijah Credit" }
+        ObPayPurpose.BILL_PAYMENT -> billTargetInput.trim().ifBlank { "Utility Bill" }
+        ObPayPurpose.AD_BOOST -> billTargetInput.trim().ifBlank { initialTargetLabel.ifBlank { "Reel Boost" } }
+        ObPayPurpose.WALLET_TOPUP -> "Elijah Wallet"
+    }
 
     AlertDialog(
         onDismissRequest = {
@@ -1421,33 +1570,112 @@ fun ObPayCollectDialog(
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(Icons.Rounded.PhoneAndroid, contentDescription = null, tint = SuccessMint)
-                Text("OBPay Payment Collection", fontWeight = FontWeight.Bold)
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(SuccessMint.copy(alpha = 0.2f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.PhoneAndroid, contentDescription = null, tint = SuccessMint, modifier = Modifier.size(20.dp))
+                }
+                Column {
+                    Text("Mobile Money Payment", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text("Instant MTN & Airtel Money", style = MaterialTheme.typography.labelSmall, color = SuccessMint)
+                }
             }
         },
         text = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 460.dp)
+                    .heightIn(max = 470.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = "Collect mobile money in UGX via OBPay",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = NeonCyan
-                )
+                Text("Pay Towards", style = MaterialTheme.typography.labelSmall, color = MistGray)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(ObPayPurpose.entries) { purpose ->
+                        FilterChip(
+                            selected = selectedPurpose == purpose,
+                            onClick = { if (!obPayState.isProcessing) selectedPurpose = purpose },
+                            label = { Text(purpose.label) }
+                        )
+                    }
+                }
+
+                when (selectedPurpose) {
+                    ObPayPurpose.SAVINGS_DEPOSIT -> {
+                        if (savingsVaults.isNotEmpty()) {
+                            Text("Select Savings Goal", style = MaterialTheme.typography.labelSmall, color = MistGray)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(savingsVaults, key = { it.id }) { vault ->
+                                    FilterChip(
+                                        selected = selectedVaultId == vault.id,
+                                        onClick = { selectedVaultId = vault.id },
+                                        label = { Text(vault.name) }
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = "Deposit will credit your wallet if no savings goal is selected.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MistGray
+                            )
+                        }
+                    }
+
+                    ObPayPurpose.LOAN_REPAYMENT -> {
+                        if (activeLoans.isNotEmpty()) {
+                            Text("Select Active Loan", style = MaterialTheme.typography.labelSmall, color = MistGray)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(activeLoans, key = { it.id }) { loan ->
+                                    FilterChip(
+                                        selected = selectedLoanId == loan.id,
+                                        onClick = { selectedLoanId = loan.id },
+                                        label = { Text(loan.purpose) }
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = "No active loans found — funds will apply to your wallet.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MistGray
+                            )
+                        }
+                    }
+
+                    ObPayPurpose.BILL_PAYMENT -> {
+                        OutlinedTextField(
+                            value = billTargetInput,
+                            onValueChange = { billTargetInput = it.take(60) },
+                            label = { Text("Service / Account (e.g. Power Meter)") },
+                            singleLine = true,
+                            enabled = !obPayState.isProcessing,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    else -> Unit
+                }
 
                 OutlinedTextField(
                     value = phoneInput,
                     onValueChange = {
                         phoneInput = it.filter { ch -> ch.isDigit() || ch == '+' || ch == ' ' }.take(20)
                     },
-                    label = { Text("Customer Phone (e.g. 0732884216)") },
+                    label = { Text("Mobile Money Number") },
                     placeholder = { Text("0732884216 or +256732884216") },
+                    supportingText = {
+                        Text(
+                            text = "MTN or Airtel number that will approve the prompt",
+                            color = MistGray
+                        )
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     singleLine = true,
                     enabled = !obPayState.isProcessing,
@@ -1461,7 +1689,7 @@ fun ObPayCollectDialog(
                         FilterChip(
                             selected = amountInput == preset.toString(),
                             onClick = { if (!obPayState.isProcessing) amountInput = preset.toString() },
-                            label = { Text("UGX ${"%,d".format(preset)}") }
+                            label = { Text(formatWalletAmount(preset.toDouble(), "UGX")) }
                         )
                     }
                 }
@@ -1478,54 +1706,43 @@ fun ObPayCollectDialog(
                         .testTag("obpay_amount_input")
                 )
 
-                OutlinedTextField(
-                    value = nameInput,
-                    onValueChange = { nameInput = it.take(80) },
-                    label = { Text("Customer Name") },
-                    singleLine = true,
-                    enabled = !obPayState.isProcessing,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("obpay_name_input")
-                )
+                TextButton(
+                    onClick = { showCustomerDetails = !showCustomerDetails },
+                    modifier = Modifier.align(Alignment.Start)
+                ) {
+                    Text(
+                        text = if (showCustomerDetails) "Hide payer details" else "Edit payer name & email",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NeonCyan
+                    )
+                }
 
-                OutlinedTextField(
-                    value = emailInput,
-                    onValueChange = { emailInput = it.take(120) },
-                    label = { Text("Customer Email") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    singleLine = true,
-                    enabled = !obPayState.isProcessing,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("obpay_email_input")
-                )
+                AnimatedVisibility(visible = showCustomerDetails) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = nameInput,
+                            onValueChange = { nameInput = it.take(80) },
+                            label = { Text("Full Name") },
+                            singleLine = true,
+                            enabled = !obPayState.isProcessing,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("obpay_name_input")
+                        )
 
-                OutlinedTextField(
-                    value = referenceInput,
-                    onValueChange = { referenceInput = it.take(64) },
-                    label = { Text("Reference") },
-                    trailingIcon = {
-                        IconButton(
-                            onClick = {
-                                if (!obPayState.isProcessing) {
-                                    referenceInput = ObPayClient.generateReference()
-                                }
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Generate new reference",
-                                tint = NeonCyan
-                            )
-                        }
-                    },
-                    singleLine = true,
-                    enabled = !obPayState.isProcessing,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("obpay_reference_input")
-                )
+                        OutlinedTextField(
+                            value = emailInput,
+                            onValueChange = { emailInput = it.take(120) },
+                            label = { Text("Receipt Email") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                            singleLine = true,
+                            enabled = !obPayState.isProcessing,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("obpay_email_input")
+                        )
+                    }
+                }
 
                 if (validationError != null && (phoneInput.isNotBlank() || amountInput.isNotBlank())) {
                     Text(
@@ -1535,76 +1752,68 @@ fun ObPayCollectDialog(
                     )
                 }
 
-                obPayState.lastResult?.let { result ->
-                    val accent = when {
-                        result.isConfirmedSettled -> SuccessMint
-                        result.isHttpSuccess -> NeonCyan
-                        else -> ErrorRed
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = accent.copy(alpha = 0.12f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
-                            .testTag("obpay_result_card")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                AnimatedVisibility(
+                    visible = obPayState.lastResult != null,
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    obPayState.lastResult?.let { result ->
+                        val accent = when {
+                            result.isConfirmedSettled -> SuccessMint
+                            result.isHttpSuccess -> NeonCyan
+                            else -> ErrorRed
+                        }
+                        val statusIcon = when {
+                            result.isConfirmedSettled -> Icons.Rounded.VerifiedUser
+                            result.isHttpSuccess -> Icons.Rounded.MarkEmailRead
+                            else -> Icons.Rounded.Info
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = accent.copy(alpha = 0.13f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                                .testTag("obpay_result_card")
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Icon(
-                                        imageVector = if (result.isHttpSuccess) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                                        imageVector = statusIcon,
                                         contentDescription = null,
                                         tint = accent,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(20.dp)
                                     )
                                     Text(
-                                        text = if (result.httpStatus > 0) {
-                                            "HTTP ${result.httpStatus} • ${result.gatewayStatus}"
-                                        } else {
-                                            result.gatewayStatus
-                                        },
-                                        style = MaterialTheme.typography.labelLarge,
+                                        text = result.userTitle.ifBlank { "Payment Status" },
+                                        style = MaterialTheme.typography.titleSmall,
                                         color = accent,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
-                                IconButton(
-                                    onClick = {
-                                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                        cb?.setPrimaryClip(ClipData.newPlainText("OBPay Response", result.formattedJson))
-                                        Toast.makeText(context, "Copied OBPay response", Toast.LENGTH_SHORT).show()
-                                    }
+                                Text(
+                                    text = result.userMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = ObsidianBlack.copy(alpha = 0.4f)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ContentCopy,
-                                        contentDescription = "Copy OBPay JSON response",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(16.dp)
+                                    Text(
+                                        text = "${result.purpose.label} • ${formatWalletAmount(result.amount, "UGX")}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MistGray,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                     )
                                 }
                             }
-                            Text(
-                                text = result.gatewayMessage,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White
-                            )
-                            Text(
-                                text = result.formattedJson,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = MistGray
-                            )
                         }
                     }
                 }
@@ -1614,11 +1823,14 @@ fun ObPayCollectDialog(
             Button(
                 onClick = {
                     onCollect(
-                        ObPayClient.sanitizePhoneInput(phoneInput),
+                        ObPayClient.toInternationalPhone(phoneInput),
                         parsedAmount,
                         nameInput.trim(),
                         emailInput.trim(),
-                        referenceInput.trim()
+                        internalReference,
+                        selectedPurpose,
+                        resolvedTargetId,
+                        resolvedTargetLabel
                     )
                 },
                 enabled = !obPayState.isProcessing && validationError == null,
@@ -1632,10 +1844,14 @@ fun ObPayCollectDialog(
                         strokeWidth = 2.dp
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Fetching…", color = Color.Black, fontWeight = FontWeight.Bold)
+                    Text("Sending Prompt…", color = Color.Black, fontWeight = FontWeight.Bold)
                 } else {
                     Text(
-                        text = if (parsedAmount > 0.0) "Fetch UGX ${"%,.0f".format(parsedAmount)}" else "Fetch Payment",
+                        text = if (parsedAmount > 0.0) {
+                            "Pay ${formatWalletAmount(parsedAmount, "UGX")}"
+                        } else {
+                            "Send Payment Prompt"
+                        },
                         color = Color.Black,
                         fontWeight = FontWeight.Bold
                     )

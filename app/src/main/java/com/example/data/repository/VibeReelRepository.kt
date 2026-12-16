@@ -30,6 +30,8 @@ import com.example.data.model.TransactionCategory
 import com.example.data.model.UserLookupEntry
 import com.example.data.model.UserProfile
 import com.example.data.model.VibeReelCatalog
+import com.example.payments.ObPayClient
+import com.example.payments.ObPayPurpose
 import com.example.science.ChemElementSpec
 import com.example.science.ElijahScienceClient
 import com.example.science.MoleculeAnalysis
@@ -1398,7 +1400,10 @@ class VibeReelRepository(
         reference: String,
         gatewayStatus: String,
         gatewayMessage: String,
-        isConfirmedSettled: Boolean
+        isConfirmedSettled: Boolean,
+        purpose: ObPayPurpose = ObPayPurpose.WALLET_TOPUP,
+        targetId: String = "",
+        targetLabel: String = ""
     ): Result<Unit> {
         guestStore?.let {
             return it.recordObPayCollection(
@@ -1407,48 +1412,168 @@ class VibeReelRepository(
                 reference = reference,
                 gatewayStatus = gatewayStatus,
                 gatewayMessage = gatewayMessage,
-                isConfirmedSettled = isConfirmedSettled
+                isConfirmedSettled = isConfirmedSettled,
+                purpose = purpose,
+                targetId = targetId,
+                targetLabel = targetLabel
             )
         }
         return try {
             val uid = requireUid()
             require(amount > 0.0 && !amount.isNaN() && !amount.isInfinite()) { "Invalid payment amount" }
-            val rounded = roundCents(amount)
-            val cleanPhone = phone.trim().take(24)
-            val cleanRef = reference.trim().take(64)
-            val cleanStatus = gatewayStatus.trim().ifBlank { "INITIATED" }.take(32)
-            val cleanMsg = gatewayMessage.trim().take(80)
+            val roundedUgx = roundCents(amount)
+            val displayPhone = ObPayClient.formatPhoneForDisplay(phone).take(24)
+            val cleanTargetId = targetId.trim().take(80)
+            val cleanTargetLabel = targetLabel.trim().take(60)
             val txRef = ledgerTxCol().document("tx_${UUID.randomUUID()}")
+
+            val txCategory = when (purpose) {
+                ObPayPurpose.WALLET_TOPUP -> TransactionCategory.DEPOSIT
+                ObPayPurpose.SAVINGS_DEPOSIT -> TransactionCategory.SAVINGS
+                ObPayPurpose.LOAN_REPAYMENT -> TransactionCategory.LOAN
+                ObPayPurpose.BILL_PAYMENT -> TransactionCategory.UTILITY
+                ObPayPurpose.AD_BOOST -> TransactionCategory.AD_SPEND
+            }
 
             firestoreDb().runTransaction { tx ->
                 val uSnap = tx.get(myWalletRef())
+                val vaultRef = if (isConfirmedSettled && purpose == ObPayPurpose.SAVINGS_DEPOSIT && isValidDocId(cleanTargetId)) {
+                    vaultsCol().document(cleanTargetId)
+                } else null
+                val loanRef = if (isConfirmedSettled && purpose == ObPayPurpose.LOAN_REPAYMENT && isValidDocId(cleanTargetId)) {
+                    loansCol().document(cleanTargetId)
+                } else null
+
+                val vaultSnap = vaultRef?.let { tx.get(it) }
+                val loanSnap = loanRef?.let { tx.get(it) }
+
                 val uAcct = uSnap.getString("accountNumber") ?: uid.take(12)
                 val uName = uSnap.getString("name") ?: "Member"
                 val uCurrency = uSnap.getString("currency") ?: "USD"
-                if (isConfirmedSettled && uSnap.exists() && uCurrency.equals("UGX", ignoreCase = true)) {
-                    val uBal = (uSnap.get("balance") as? Number)?.toDouble() ?: 0.0
-                    tx.update(
-                        myWalletRef(),
-                        mapOf(
-                            "balance" to roundCents(uBal + rounded),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
+                val uBal = (uSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                val walletAmount = roundCents(
+                    CountryCurrencyHelper.convertAmount(
+                        amount = roundedUgx,
+                        fromCurrency = "UGX",
+                        toCurrency = uCurrency
                     )
+                )
+
+                var toAccountId = uid
+                var toAccountNumber = uAcct
+                var toName = uName.take(80)
+
+                if (isConfirmedSettled && uSnap.exists()) {
+                    when (purpose) {
+                        ObPayPurpose.WALLET_TOPUP -> {
+                            tx.update(
+                                myWalletRef(),
+                                mapOf(
+                                    "balance" to roundCents(uBal + walletAmount),
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                        }
+
+                        ObPayPurpose.SAVINGS_DEPOSIT -> {
+                            if (vaultRef != null && vaultSnap != null && vaultSnap.exists()) {
+                                val curSaved = (vaultSnap.get("savedAmount") as? Number)?.toDouble() ?: 0.0
+                                tx.update(
+                                    vaultRef,
+                                    mapOf(
+                                        "savedAmount" to roundCents(curSaved + walletAmount),
+                                        "updatedAt" to FieldValue.serverTimestamp()
+                                    )
+                                )
+                                toAccountId = cleanTargetId
+                                toAccountNumber = "VAULT"
+                                toName = (vaultSnap.getString("name") ?: cleanTargetLabel.ifBlank { "Savings Vault" }).take(80)
+                            } else {
+                                tx.update(
+                                    myWalletRef(),
+                                    mapOf(
+                                        "balance" to roundCents(uBal + walletAmount),
+                                        "updatedAt" to FieldValue.serverTimestamp()
+                                    )
+                                )
+                            }
+                        }
+
+                        ObPayPurpose.LOAN_REPAYMENT -> {
+                            if (loanRef != null && loanSnap != null && loanSnap.exists()) {
+                                val rem = (loanSnap.get("remainingAmount") as? Number)?.toDouble() ?: 0.0
+                                val applied = roundCents(walletAmount.coerceAtMost(rem))
+                                val newRemaining = roundCents((rem - applied).coerceAtLeast(0.0))
+                                val newStatus = if (newRemaining <= 0.01) "PAID" else "ACTIVE"
+                                val finalRemaining = if (newStatus == "PAID") 0.0 else newRemaining
+                                tx.update(
+                                    loanRef,
+                                    mapOf(
+                                        "remainingAmount" to finalRemaining,
+                                        "status" to newStatus,
+                                        "updatedAt" to FieldValue.serverTimestamp()
+                                    )
+                                )
+                                val excess = roundCents((walletAmount - applied).coerceAtLeast(0.0))
+                                if (excess > 0.0) {
+                                    tx.update(
+                                        myWalletRef(),
+                                        mapOf(
+                                            "balance" to roundCents(uBal + excess),
+                                            "updatedAt" to FieldValue.serverTimestamp()
+                                        )
+                                    )
+                                }
+                                toAccountId = cleanTargetId
+                                toAccountNumber = "CREDIT"
+                                toName = (loanSnap.getString("purpose") ?: cleanTargetLabel.ifBlank { "Elijah Credit" }).take(80)
+                            } else {
+                                tx.update(
+                                    myWalletRef(),
+                                    mapOf(
+                                        "balance" to roundCents(uBal + walletAmount),
+                                        "updatedAt" to FieldValue.serverTimestamp()
+                                    )
+                                )
+                            }
+                        }
+
+                        ObPayPurpose.BILL_PAYMENT -> {
+                            toAccountId = "bill_settlement"
+                            toAccountNumber = "BILL"
+                            toName = cleanTargetLabel.ifBlank { "Utility Service" }.take(80)
+                        }
+
+                        ObPayPurpose.AD_BOOST -> {
+                            toAccountId = "ad_settlement"
+                            toAccountNumber = "ADS"
+                            toName = cleanTargetLabel.ifBlank { "Elijah Ads" }.take(80)
+                        }
+                    }
                 }
+
+                val titleBase = if (isConfirmedSettled) purpose.ledgerTitle else purpose.pendingLedgerTitle
+                val fullTitle = if (cleanTargetLabel.isNotBlank()) "$titleBase: $cleanTargetLabel" else titleBase
+                val cleanSubtitle = if (isConfirmedSettled) {
+                    "Paid via Mobile Money ($displayPhone)"
+                } else {
+                    "Waiting for PIN approval on $displayPhone"
+                }
+
                 tx.set(
                     txRef,
                     mapOf(
-                        "fromAccountId" to "obpay_gateway",
-                        "toAccountId" to uid,
-                        "fromAccountNumber" to cleanPhone,
-                        "toAccountNumber" to uAcct,
-                        "fromName" to "OBPay Mobile Money",
-                        "toName" to uName.take(80),
+                        "fromAccountId" to "mobile_money_obpay",
+                        "toAccountId" to toAccountId,
+                        "fromAccountNumber" to displayPhone,
+                        "toAccountNumber" to toAccountNumber,
+                        "fromName" to "Mobile Money",
+                        "toName" to toName,
                         "participantUids" to listOf(uid),
-                        "title" to "OBPay Collection ($cleanStatus)".take(120),
-                        "subtitle" to "UGX • $cleanPhone • Ref $cleanRef • $cleanMsg".take(160),
-                        "category" to TransactionCategory.DEPOSIT.name,
-                        "amount" to rounded,
+                        "title" to fullTitle.take(120),
+                        "subtitle" to cleanSubtitle.take(160),
+                        "category" to txCategory.name,
+                        "amount" to walletAmount,
                         "createdAt" to FieldValue.serverTimestamp()
                     )
                 )

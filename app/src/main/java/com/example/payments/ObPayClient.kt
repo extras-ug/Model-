@@ -1,11 +1,44 @@
 package com.example.payments
 
+import com.example.data.model.CountryCurrencyHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
+
+enum class ObPayPurpose(
+    val label: String,
+    val ledgerTitle: String,
+    val pendingLedgerTitle: String
+) {
+    WALLET_TOPUP(
+        label = "Wallet Top-Up",
+        ledgerTitle = "Mobile Money Deposit",
+        pendingLedgerTitle = "Mobile Money Deposit Request"
+    ),
+    SAVINGS_DEPOSIT(
+        label = "Savings Deposit",
+        ledgerTitle = "Savings Mobile Money Deposit",
+        pendingLedgerTitle = "Savings Mobile Money Request"
+    ),
+    LOAN_REPAYMENT(
+        label = "Loan Repayment",
+        ledgerTitle = "Loan Mobile Money Repayment",
+        pendingLedgerTitle = "Loan Mobile Money Request"
+    ),
+    BILL_PAYMENT(
+        label = "Bill Payment",
+        ledgerTitle = "Mobile Money Bill Payment",
+        pendingLedgerTitle = "Bill Mobile Money Request"
+    ),
+    AD_BOOST(
+        label = "Ad Campaign",
+        ledgerTitle = "Ad Boost via Mobile Money",
+        pendingLedgerTitle = "Ad Boost Mobile Money Request"
+    )
+}
 
 data class ObPayCollectResult(
     val isHttpSuccess: Boolean,
@@ -17,8 +50,12 @@ data class ObPayCollectResult(
     val currency: String = "UGX",
     val gatewayStatus: String,
     val gatewayMessage: String,
-    val rawBody: String,
-    val formattedJson: String,
+    val userTitle: String = "",
+    val userMessage: String = "",
+    val purpose: ObPayPurpose = ObPayPurpose.WALLET_TOPUP,
+    val targetLabel: String = "",
+    val rawBody: String = "",
+    val formattedJson: String = "",
     val errorMessage: String? = null
 )
 
@@ -30,10 +67,11 @@ data class ObPayCollectionRecord(
     val customerEmail: String,
     val amount: Double,
     val currency: String = "UGX",
-    val httpStatus: Int,
     val gatewayStatus: String,
-    val gatewayMessage: String,
-    val rawJson: String,
+    val userTitle: String,
+    val userMessage: String,
+    val purpose: ObPayPurpose = ObPayPurpose.WALLET_TOPUP,
+    val targetLabel: String = "",
     val isHttpSuccess: Boolean,
     val isConfirmedSettled: Boolean,
     val createdAt: Long = System.currentTimeMillis()
@@ -47,16 +85,17 @@ data class ObPayUiState(
 
 /**
  * OBPay Mobile Money collection client backed by the configured HTTPS Cloudflare Worker.
+ * All client-facing messages are sanitized so programmatic HTTP/JSON/exception details are never exposed.
  */
 object ObPayClient {
-    const val WORKER_URL = "https://floral-smoke-e09a.elijahnabimanya80.workers.dev/api/collect"
+    private const val WORKER_URL = "https://floral-smoke-e09a.elijahnabimanya80.workers.dev/api/collect"
     private const val CONNECT_TIMEOUT_MS = 30_000
     private const val READ_TIMEOUT_MS = 60_000
     private const val MAX_UGX_AMOUNT = 500_000_000.0
 
     fun generateReference(): String {
         val suffix = UUID.randomUUID().toString().replace("-", "").take(8).uppercase()
-        return "OBP-${System.currentTimeMillis().toString().takeLast(6)}-$suffix"
+        return "ELJ-${System.currentTimeMillis().toString().takeLast(6)}-$suffix"
     }
 
     fun sanitizePhoneInput(raw: String): String {
@@ -65,6 +104,32 @@ object ObPayClient {
         val digits = trimmed.filter { it.isDigit() }
         if (digits.isEmpty()) return ""
         return if (hasPlus) "+$digits" else digits
+    }
+
+    /**
+     * Formats local or international phone numbers into international E.164 format (+256...)
+     * required by Mobile Money collection requests.
+     */
+    fun toInternationalPhone(raw: String, defaultCountryDigits: String = "256"): String {
+        val trimmed = raw.trim()
+        val digits = trimmed.filter { it.isDigit() }
+        if (digits.isEmpty()) return ""
+        val cleanCountry = defaultCountryDigits.filter { it.isDigit() }.ifBlank { "256" }
+        return when {
+            trimmed.startsWith("+") -> "+$digits"
+            digits.startsWith("00") && digits.length > 4 -> "+${digits.drop(2)}"
+            digits.startsWith("0") && digits.length in 9..11 -> "+$cleanCountry${digits.drop(1)}"
+            digits.startsWith(cleanCountry) && digits.length == cleanCountry.length + 9 -> "+$digits"
+            else -> "+$digits"
+        }
+    }
+
+    fun formatPhoneForDisplay(raw: String): String {
+        val e164 = toInternationalPhone(raw)
+        if (e164.startsWith("+256") && e164.length == 13) {
+            return "+256 ${e164.substring(4, 7)} ${e164.substring(7, 10)} ${e164.substring(10)}"
+        }
+        return e164.ifBlank { raw.trim() }
     }
 
     fun validateInputs(
@@ -80,14 +145,14 @@ object ObPayClient {
             return "Enter a valid mobile money phone number (9 to 15 digits)."
         }
         if (amount.isNaN() || amount.isInfinite() || amount <= 0.0) {
-            return "Amount must be greater than zero."
+            return "Enter an amount greater than zero."
         }
         if (amount > MAX_UGX_AMOUNT) {
             return "Amount exceeds single transaction limit (UGX 500,000,000)."
         }
         val cleanRef = reference.trim()
         if (cleanRef.isBlank() || cleanRef.length > 80) {
-            return "Provide a valid payment reference (1 to 80 characters)."
+            return "Payment reference is missing."
         }
         if (customerName.trim().length > 100) {
             return "Customer name is too long."
@@ -106,6 +171,7 @@ object ObPayClient {
         reference: String
     ): String = withContext(Dispatchers.IO) {
         val cleanPhone = sanitizePhoneInput(phone)
+        val internationalPhone = toInternationalPhone(cleanPhone)
         val cleanName = customerName.trim().ifBlank { "Elijah Customer" }.take(100)
         val cleanEmail = customerEmail.trim().ifBlank { "payments@elijah.app" }.take(120)
         val cleanReference = reference.trim().ifBlank { generateReference() }.take(80)
@@ -129,7 +195,7 @@ object ObPayClient {
         try {
             val url = URL(workerUrl)
             require(url.protocol.equals("https", ignoreCase = true)) {
-                "HTTPS is required for payment requests"
+                "Secure connection is required for payments"
             }
             connection = url.openConnection() as HttpURLConnection
 
@@ -139,19 +205,13 @@ object ObPayClient {
             connection.doOutput = true
             connection.useCaches = false
 
-            connection.setRequestProperty(
-                "Content-Type",
-                "application/json"
-            )
-            connection.setRequestProperty(
-                "Accept",
-                "application/json"
-            )
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("Accept", "application/json")
 
             val body = JSONObject().apply {
                 put("amount", amount)
                 put("currency", "UGX")
-                put("phone_number", cleanPhone)
+                put("phone_number", internationalPhone)
                 put("customer_name", cleanName)
                 put("customer_email", cleanEmail)
                 put("reference", cleanReference)
@@ -180,7 +240,7 @@ object ObPayClient {
             }.toString(4)
         } catch (e: Exception) {
             JSONObject().apply {
-                put("error", e.message ?: "Payment request failed")
+                put("error", sanitizeErrorMessage(e.message))
             }.toString(4)
         } finally {
             connection?.disconnect()
@@ -192,9 +252,11 @@ object ObPayClient {
         amount: Double,
         customerName: String,
         customerEmail: String,
-        reference: String
+        reference: String,
+        purpose: ObPayPurpose = ObPayPurpose.WALLET_TOPUP,
+        targetLabel: String = ""
     ): ObPayCollectResult {
-        val cleanPhone = sanitizePhoneInput(phone)
+        val cleanPhone = toInternationalPhone(sanitizePhoneInput(phone))
         val cleanRef = reference.trim().ifBlank { generateReference() }.take(80)
         val rawJson = collectPayment(
             phone = cleanPhone,
@@ -207,20 +269,62 @@ object ObPayClient {
             formattedJson = rawJson,
             fallbackReference = cleanRef,
             phone = cleanPhone,
-            amount = amount
+            amount = amount,
+            purpose = purpose,
+            targetLabel = targetLabel
         )
+    }
+
+    fun sanitizeErrorMessage(raw: String?): String {
+        val text = raw?.trim().orEmpty()
+        val lower = text.lowercase()
+        return when {
+            text.isBlank() ->
+                "We couldn't reach Mobile Money right now. Please try again in a moment."
+            lower.contains("timeout") || lower.contains("timed out") ->
+                "The payment request timed out. Please check your connection and try again."
+            lower.contains("unknownhost") || lower.contains("unable to resolve") ||
+                lower.contains("network") || lower.contains("connect") || lower.contains("ssl") ->
+                "Unable to connect to Mobile Money. Check your internet connection and try again."
+            lower.contains("insufficient") ->
+                "Insufficient mobile money balance on this phone number."
+            lower.contains("invalid") && (lower.contains("phone") || lower.contains("number")) ->
+                "Please check your mobile money phone number and try again."
+            containsProgrammaticDetails(text) ->
+                "We couldn't complete this mobile money payment right now. Please try again."
+            else -> text.take(140)
+        }
+    }
+
+    private fun containsProgrammaticDetails(text: String): Boolean {
+        val lower = text.lowercase()
+        val markers = listOf(
+            "{", "}", "[", "]", "http", "https://", "workers.dev", "exception",
+            "throwable", "stacktrace", "java.", "kotlin.", "org.json", "sql",
+            "status code", "http_", "nullpointer", "eof", "socket", "certificate",
+            "malformed", "unexpected token", "cloudflare", "error 1"
+        )
+        if (markers.any { lower.contains(it) }) return true
+        return Regex("\\b[45]\\d{2}\\b").containsMatchIn(lower)
     }
 
     fun parseCollectResponse(
         formattedJson: String,
         fallbackReference: String,
         phone: String,
-        amount: Double
+        amount: Double,
+        purpose: ObPayPurpose = ObPayPurpose.WALLET_TOPUP,
+        targetLabel: String = ""
     ): ObPayCollectResult {
+        val displayPhone = formatPhoneForDisplay(phone)
+        val formattedUgx = CountryCurrencyHelper.formatAmount(amount, "UGX")
+        val targetPhrase = targetLabel.trim().takeIf { it.isNotBlank() }?.let { " for $it" }
+            ?: " for ${purpose.label.lowercase()}"
+
         return try {
             val outer = JSONObject(formattedJson)
             if (outer.has("error") && !outer.has("http_status")) {
-                val err = outer.optString("error").ifBlank { "Payment request failed" }
+                val friendlyErr = sanitizeErrorMessage(outer.optString("error"))
                 return ObPayCollectResult(
                     isHttpSuccess = false,
                     isConfirmedSettled = false,
@@ -228,11 +332,15 @@ object ObPayClient {
                     reference = fallbackReference,
                     phone = phone,
                     amount = amount,
-                    gatewayStatus = "ERROR",
-                    gatewayMessage = err,
+                    gatewayStatus = "UNAVAILABLE",
+                    gatewayMessage = friendlyErr,
+                    userTitle = "Payment Not Completed",
+                    userMessage = friendlyErr,
+                    purpose = purpose,
+                    targetLabel = targetLabel,
                     rawBody = "",
-                    formattedJson = formattedJson,
-                    errorMessage = err
+                    formattedJson = "",
+                    errorMessage = friendlyErr
                 )
             }
 
@@ -255,7 +363,7 @@ object ObPayClient {
             ).firstOrNull { it.isNotBlank() }
                 ?.trim()
                 ?.uppercase()
-                ?: if (isHttpOk) "INITIATED" else "FAILED"
+                ?: if (isHttpOk) "PENDING" else "FAILED"
 
             val rawMessage = listOf(
                 innerJson?.optString("message").orEmpty(),
@@ -263,10 +371,7 @@ object ObPayClient {
                 innerJson?.optString("error").orEmpty(),
                 nestedData?.optString("message").orEmpty()
             ).firstOrNull { it.isNotBlank() }
-                ?: rawBody.trim().take(200).ifBlank {
-                    if (isHttpOk) "Payment collection request sent to $phone."
-                    else "Payment gateway returned HTTP $httpStatus."
-                }
+                .orEmpty()
 
             val settledStatuses = setOf("SUCCESS", "SUCCESSFUL", "COMPLETED", "PAID", "SETTLED", "APPROVED")
             val failedStatuses = setOf("FAILED", "ERROR", "DECLINED", "CANCELLED", "REJECTED")
@@ -276,6 +381,21 @@ object ObPayClient {
             val isSettled = isHttpOk && explicitOkFlag && rawStatus in settledStatuses
             val isActuallyOk = isHttpOk && explicitOkFlag && rawStatus !in failedStatuses
 
+            val friendlyTitle = when {
+                isSettled -> "Payment Confirmed"
+                isActuallyOk -> "Check Your Phone"
+                else -> "Payment Not Completed"
+            }
+
+            val friendlyMessage = when {
+                isSettled ->
+                    "Received $formattedUgx from $displayPhone$targetPhrase. Your balance has been updated."
+                isActuallyOk ->
+                    "A mobile money prompt for $formattedUgx has been sent to $displayPhone$targetPhrase. Enter your PIN on your phone to confirm."
+                else ->
+                    sanitizeErrorMessage(rawMessage)
+            }
+
             ObPayCollectResult(
                 isHttpSuccess = isActuallyOk,
                 isConfirmedSettled = isSettled,
@@ -284,13 +404,17 @@ object ObPayClient {
                 phone = phone,
                 amount = amount,
                 gatewayStatus = rawStatus,
-                gatewayMessage = rawMessage,
-                rawBody = rawBody,
-                formattedJson = formattedJson,
-                errorMessage = if (isActuallyOk) null else rawMessage
+                gatewayMessage = friendlyMessage,
+                userTitle = friendlyTitle,
+                userMessage = friendlyMessage,
+                purpose = purpose,
+                targetLabel = targetLabel,
+                rawBody = "",
+                formattedJson = "",
+                errorMessage = if (isActuallyOk) null else friendlyMessage
             )
-        } catch (e: Exception) {
-            val msg = e.message ?: "Unable to parse OBPay response"
+        } catch (_: Exception) {
+            val friendly = "We couldn't confirm the payment status right now. Please try again."
             ObPayCollectResult(
                 isHttpSuccess = false,
                 isConfirmedSettled = false,
@@ -298,11 +422,15 @@ object ObPayClient {
                 reference = fallbackReference,
                 phone = phone,
                 amount = amount,
-                gatewayStatus = "ERROR",
-                gatewayMessage = msg,
-                rawBody = formattedJson,
-                formattedJson = formattedJson,
-                errorMessage = msg
+                gatewayStatus = "UNAVAILABLE",
+                gatewayMessage = friendly,
+                userTitle = "Payment Not Completed",
+                userMessage = friendly,
+                purpose = purpose,
+                targetLabel = targetLabel,
+                rawBody = "",
+                formattedJson = "",
+                errorMessage = friendly
             )
         }
     }

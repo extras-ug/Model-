@@ -76,14 +76,17 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.AdCampaign
 import com.example.data.model.BankAccount
 import com.example.data.model.BankTransaction
+import com.example.data.model.CountryCurrencyHelper
 import com.example.data.model.LoanRecord
 import com.example.data.model.Reel
 import com.example.data.model.SavingsVault
+import com.example.payments.ObPayPurpose
 import com.example.studio.StudioToolId
 import com.example.ui.components.FinancialCalculatorsCard
 import com.example.ui.components.StatementShareHelper
 import com.example.ui.components.VirtualBankCardView
 import com.example.ui.components.formatCompactCount
+import com.example.ui.components.formatWalletAmount
 import com.example.ui.theme.ElectricViolet
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.MistGray
@@ -100,10 +103,12 @@ fun AdsSectionContent(
     campaigns: List<AdCampaign>,
     availableReels: List<Reel>,
     bankBalance: Double,
+    walletCurrency: String = "USD",
     onLaunchCampaign: (String, String, String, String, Double, Int) -> Unit,
     onToggleStatus: (AdCampaign) -> Unit,
     onOpenReel: (Reel) -> Unit,
-    onOpenCreateReel: () -> Unit
+    onOpenCreateReel: () -> Unit,
+    onOpenMobileMoney: (ObPaySheetRequest) -> Unit = {}
 ) {
     var showCreateAdDialog by remember { mutableStateOf(false) }
 
@@ -307,6 +312,7 @@ fun AdsSectionContent(
         var audienceTag by remember { mutableStateOf("#elijah") }
         var dailyBudgetInput by remember { mutableStateOf("20") }
         var durationDays by remember { mutableIntStateOf(5) }
+        var payWithMobileMoney by remember { mutableStateOf(false) }
 
         val daily = dailyBudgetInput.toDoubleOrNull() ?: 0.0
         val totalCost = daily * durationDays
@@ -368,7 +374,7 @@ fun AdsSectionContent(
                             OutlinedTextField(
                                 value = dailyBudgetInput,
                                 onValueChange = { dailyBudgetInput = it },
-                                label = { Text("Daily ($)") },
+                                label = { Text("Daily ($walletCurrency)") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
@@ -390,8 +396,21 @@ fun AdsSectionContent(
                                 )
                             }
                         }
+                        Text("Payment Method", style = MaterialTheme.typography.labelSmall, color = MistGray)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = !payWithMobileMoney,
+                                onClick = { payWithMobileMoney = false },
+                                label = { Text("Wallet") }
+                            )
+                            FilterChip(
+                                selected = payWithMobileMoney,
+                                onClick = { payWithMobileMoney = true },
+                                label = { Text("Mobile Money") }
+                            )
+                        }
                         Text(
-                            text = "Total Charge: $${"%,.2f".format(totalCost)} (Bank: $${"%,.2f".format(bankBalance)})",
+                            text = "Total Charge: ${formatWalletAmount(totalCost, walletCurrency)} (Wallet: ${formatWalletAmount(bankBalance, walletCurrency)})",
                             style = MaterialTheme.typography.labelSmall,
                             color = NeonCyan
                         )
@@ -399,15 +418,37 @@ fun AdsSectionContent(
                 }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        onLaunchCampaign(selectedReelId, titleInput, selectedGoal, audienceTag, daily, durationDays)
-                        showCreateAdDialog = false
-                    },
-                    enabled = selectedReelId.isNotBlank() && daily in 5.0..500.0 && totalCost <= bankBalance,
-                    colors = ButtonDefaults.buttonColors(containerColor = PulseCoral)
-                ) {
-                    Text("Launch Ad")
+                if (payWithMobileMoney) {
+                    Button(
+                        onClick = {
+                            val ugxAmount = CountryCurrencyHelper.convertAmount(totalCost, walletCurrency, "UGX")
+                                .takeIf { it > 0.0 }
+                            showCreateAdDialog = false
+                            onOpenMobileMoney(
+                                ObPaySheetRequest(
+                                    purpose = ObPayPurpose.AD_BOOST,
+                                    targetId = selectedReelId,
+                                    targetLabel = titleInput.ifBlank { "Reel Boost" },
+                                    ugxAmount = ugxAmount
+                                )
+                            )
+                        },
+                        enabled = selectedReelId.isNotBlank() && totalCost > 0.0,
+                        colors = ButtonDefaults.buttonColors(containerColor = SuccessMint)
+                    ) {
+                        Text("Pay via Mobile Money", color = Color.Black, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            onLaunchCampaign(selectedReelId, titleInput, selectedGoal, audienceTag, daily, durationDays)
+                            showCreateAdDialog = false
+                        },
+                        enabled = selectedReelId.isNotBlank() && daily in 5.0..500.0 && totalCost <= bankBalance,
+                        colors = ButtonDefaults.buttonColors(containerColor = PulseCoral)
+                    ) {
+                        Text("Launch Ad")
+                    }
                 }
             },
             dismissButton = {
@@ -433,17 +474,12 @@ fun MoreServicesSectionContent(
     onOpenActivity: () -> Unit,
     onOpenAds: () -> Unit,
     onOpenStudio: (StudioToolId) -> Unit,
-    obPayState: com.example.payments.ObPayUiState = com.example.payments.ObPayUiState(),
-    defaultObPayPhone: String = "",
-    defaultObPayName: String = "",
-    defaultObPayEmail: String = "",
-    onCollectObPayPayment: (phone: String, amount: Double, customerName: String, customerEmail: String, reference: String) -> Unit = { _, _, _, _, _ -> },
-    onClearObPayResult: () -> Unit = {}
+    onOpenMobileMoney: (ObPaySheetRequest) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val walletCurrency = bankAccount?.currency?.ifBlank { "USD" } ?: "USD"
     var activeBillCategory by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showLimitDialog by remember { mutableStateOf(false) }
-    var showObPayDialog by remember { mutableStateOf(false) }
 
     val thirtyDaysAgo = remember { System.currentTimeMillis() - 30L * 24L * 60L * 60L * 1000L }
     val spentThisMonth = remember(transactions) {
@@ -524,12 +560,12 @@ fun MoreServicesSectionContent(
 
         item {
             ServiceActionRowCard(
-                title = "OBPay Mobile Money Collect",
-                subtitle = "Fetch & verify UGX payments directly via OBPay gateway",
+                title = "Mobile Money Payments",
+                subtitle = "Pay bills, add wallet funds & settle goals via MTN / Airtel",
                 icon = Icons.Rounded.PhoneAndroid,
                 accent = SuccessMint,
-                buttonLabel = "Collect",
-                onClick = { showObPayDialog = true },
+                buttonLabel = "Pay",
+                onClick = { onOpenMobileMoney(ObPaySheetRequest(purpose = ObPayPurpose.BILL_PAYMENT)) },
                 testTag = "service_obpay_button"
             )
         }
@@ -678,8 +714,13 @@ fun MoreServicesSectionContent(
     }
 
     activeBillCategory?.let { (serviceTitle, refLabel) ->
+        val isUgx = walletCurrency.equals("UGX", ignoreCase = true)
         var referenceInput by remember { mutableStateOf("") }
-        var amountInput by remember { mutableStateOf("25") }
+        var amountInput by remember { mutableStateOf(if (isUgx) "20000" else "25") }
+        var payWithMobileMoney by remember { mutableStateOf(isUgx) }
+        val presets = if (isUgx) listOf(5000, 10000, 20000, 50000, 100000) else listOf(10, 25, 50, 100, 250)
+        val parsed = amountInput.toDoubleOrNull() ?: 0.0
+
         AlertDialog(
             onDismissRequest = { activeBillCategory = null },
             containerColor = ObsidianSurface,
@@ -689,16 +730,16 @@ fun MoreServicesSectionContent(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Checking Balance: $${"%,.2f".format(bankAccount?.balance ?: 0.0)}",
+                        text = "Wallet Balance: ${formatWalletAmount(bankAccount?.balance ?: 0.0, walletCurrency)}",
                         style = MaterialTheme.typography.labelMedium,
                         color = NeonCyan
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(listOf(10, 25, 50, 100, 250)) { preset ->
+                        items(presets) { preset ->
                             FilterChip(
                                 selected = amountInput == preset.toString(),
                                 onClick = { amountInput = preset.toString() },
-                                label = { Text("$$preset") }
+                                label = { Text(formatWalletAmount(preset.toDouble(), walletCurrency, compact = true)) }
                             )
                         }
                     }
@@ -711,25 +752,59 @@ fun MoreServicesSectionContent(
                     )
                     OutlinedTextField(
                         value = amountInput,
-                        onValueChange = { amountInput = it },
-                        label = { Text("Amount (USD)") },
+                        onValueChange = { amountInput = it.filter { ch -> ch.isDigit() || ch == '.' }.take(14) },
+                        label = { Text("Amount ($walletCurrency)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Text("Payment Method", style = MaterialTheme.typography.labelSmall, color = MistGray)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !payWithMobileMoney,
+                            onClick = { payWithMobileMoney = false },
+                            label = { Text("Elijah Wallet") }
+                        )
+                        FilterChip(
+                            selected = payWithMobileMoney,
+                            onClick = { payWithMobileMoney = true },
+                            label = { Text("Mobile Money") }
+                        )
+                    }
                 }
             },
             confirmButton = {
-                val parsed = amountInput.toDoubleOrNull() ?: 0.0
-                Button(
-                    onClick = {
-                        onPayServiceBill(serviceTitle, referenceInput, parsed)
-                        activeBillCategory = null
-                    },
-                    enabled = referenceInput.isNotBlank() && parsed > 0.0,
-                    colors = ButtonDefaults.buttonColors(containerColor = PulseCoral)
-                ) {
-                    Text("Pay $${if (parsed > 0) "%,.0f".format(parsed) else "0"}")
+                if (payWithMobileMoney) {
+                    Button(
+                        onClick = {
+                            val ugxAmount = CountryCurrencyHelper.convertAmount(parsed, walletCurrency, "UGX")
+                                .takeIf { it > 0.0 }
+                            val label = if (referenceInput.isNotBlank()) "$serviceTitle (${referenceInput.trim()})" else serviceTitle
+                            activeBillCategory = null
+                            onOpenMobileMoney(
+                                ObPaySheetRequest(
+                                    purpose = ObPayPurpose.BILL_PAYMENT,
+                                    targetLabel = label,
+                                    ugxAmount = ugxAmount
+                                )
+                            )
+                        },
+                        enabled = referenceInput.isNotBlank() && parsed > 0.0,
+                        colors = ButtonDefaults.buttonColors(containerColor = SuccessMint)
+                    ) {
+                        Text("Pay via Mobile Money", color = Color.Black, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            onPayServiceBill(serviceTitle, referenceInput, parsed)
+                            activeBillCategory = null
+                        },
+                        enabled = referenceInput.isNotBlank() && parsed > 0.0,
+                        colors = ButtonDefaults.buttonColors(containerColor = PulseCoral)
+                    ) {
+                        Text("Pay ${if (parsed > 0.0) formatWalletAmount(parsed, walletCurrency) else "0"}")
+                    }
                 }
             },
             dismissButton = {
@@ -776,18 +851,6 @@ fun MoreServicesSectionContent(
                     Text("Cancel", color = MistGray)
                 }
             }
-        )
-    }
-
-    if (showObPayDialog) {
-        com.example.ui.components.ObPayCollectDialog(
-            obPayState = obPayState,
-            defaultPhone = defaultObPayPhone.ifBlank { bankAccount?.accountNumber.orEmpty() },
-            defaultCustomerName = defaultObPayName.ifBlank { bankAccount?.accountHolder.orEmpty() },
-            defaultCustomerEmail = defaultObPayEmail,
-            onCollect = onCollectObPayPayment,
-            onClearResult = onClearObPayResult,
-            onDismiss = { showObPayDialog = false }
         )
     }
 }

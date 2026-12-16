@@ -332,10 +332,25 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun obPayClientValidatesInputsAndSanitizesPhones() {
+    fun obPayClientValidatesSanitizesPhonesAndHidesTechnicalDetails() {
         assertEquals("+256732884216", com.example.payments.ObPayClient.sanitizePhoneInput(" +256 732-884-216 "))
         assertEquals("0732884216", com.example.payments.ObPayClient.sanitizePhoneInput("0732 884 216"))
+        assertEquals("+256732884216", com.example.payments.ObPayClient.toInternationalPhone("0732884216"))
+        assertEquals("+256 732 884 216", com.example.payments.ObPayClient.formatPhoneForDisplay("0732884216"))
         assertEquals("", com.example.payments.ObPayClient.sanitizePhoneInput("abc"))
+
+        // Sanitized errors never expose raw JSON, HTTP status numbers, worker URLs, or exceptions
+        val rawException = "java.net.SocketTimeoutException: failed to connect to https://floral-smoke-e09a.elijahnabimanya80.workers.dev (HTTP 502) {\"error\":\"bad\"}"
+        val clean = com.example.payments.ObPayClient.sanitizeErrorMessage(rawException)
+        assertFalse(clean.contains("{"))
+        assertFalse(clean.contains("HTTP", ignoreCase = true))
+        assertFalse(clean.contains("workers.dev", ignoreCase = true))
+        assertFalse(clean.contains("Exception", ignoreCase = true))
+
+        // Currency conversion works accurately across UGX, USD, and KES
+        val usdFromUgx = com.example.data.model.CountryCurrencyHelper.convertAmount(37200.0, "UGX", "USD")
+        assertEquals(10.0, usdFromUgx, 0.01)
+        assertEquals(37200.0, com.example.data.model.CountryCurrencyHelper.convertAmount(10.0, "USD", "UGX"), 1.0)
 
         // Valid input passes
         val validErr = com.example.payments.ObPayClient.validateInputs(
@@ -409,8 +424,8 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun obPayCollectionRecordsLedgerAndCreditsOnlyWhenSettledUgx() = runBlocking {
-        // Pending status on UGX VIP wallet logs DEPOSIT tx without crediting balance yet
+    fun obPayCollectionConnectsToWalletSavingsLoansBillsAndAdsCleanly() = runBlocking {
+        // Pending status on UGX VIP wallet logs request without crediting balance yet
         val vipStore = GuestLocalStore()
         vipStore.applyLoginPhone("+256732884216")
         val initialUgx = vipStore.observeBankAccount().first()!!.balance
@@ -424,6 +439,9 @@ class ExampleUnitTest {
         ).getOrThrow()
         assertEquals(initialUgx, vipStore.observeBankAccount().first()!!.balance, 0.001)
         assertEquals(1, vipStore.observeTransactions().first().size)
+        val pendingTx = vipStore.observeTransactions().first().first()
+        assertFalse(pendingTx.subtitle.contains("OBP-"))
+        assertFalse(pendingTx.subtitle.contains("HTTP"))
 
         // Confirmed settled status on UGX wallet credits UGX balance
         vipStore.recordObPayCollection(
@@ -435,20 +453,80 @@ class ExampleUnitTest {
             isConfirmedSettled = true
         ).getOrThrow()
         assertEquals(initialUgx + 25000.0, vipStore.observeBankAccount().first()!!.balance, 0.001)
-        assertEquals(2, vipStore.observeTransactions().first().size)
 
-        // Settled UGX on a non-UGX (USD) wallet logs transaction without corrupting USD balance
+        // Settled Savings Deposit directly credits the target SavingsVault
+        vipStore.createSavingsVault("Studio Mic", targetAmount = 100_000.0, initialDeposit = 0.0, apyPercent = 6.5, accentColorHex = "#00F0FF").getOrThrow()
+        val vault = vipStore.observeSavingsVaults().first().first { it.name == "Studio Mic" }
+        vipStore.recordObPayCollection(
+            phone = "0732884216",
+            amount = 40_000.0,
+            reference = "OBP-SAV-1",
+            gatewayStatus = "SUCCESSFUL",
+            gatewayMessage = "Paid",
+            isConfirmedSettled = true,
+            purpose = com.example.payments.ObPayPurpose.SAVINGS_DEPOSIT,
+            targetId = vault.id,
+            targetLabel = vault.name
+        ).getOrThrow()
+        val updatedVault = vipStore.observeSavingsVaults().first().first { it.id == vault.id }
+        assertEquals(40_000.0, updatedVault.savedAmount, 0.001)
+
+        // Settled Loan Repayment reduces matching active LoanRecord and marks PAID when cleared
+        vipStore.applyForLoan("Gear", amount = 100.0, termMonths = 3).getOrThrow()
+        val loan = vipStore.observeLoans().first().first()
+        val ugxToClear = com.example.data.model.CountryCurrencyHelper.convertAmount(loan.remainingAmount, "UGX", "UGX")
+        vipStore.recordObPayCollection(
+            phone = "0732884216",
+            amount = ugxToClear,
+            reference = "OBP-LOAN-1",
+            gatewayStatus = "SUCCESSFUL",
+            gatewayMessage = "Paid",
+            isConfirmedSettled = true,
+            purpose = com.example.payments.ObPayPurpose.LOAN_REPAYMENT,
+            targetId = loan.id,
+            targetLabel = loan.purpose
+        ).getOrThrow()
+        val paidLoan = vipStore.observeLoans().first().first { it.id == loan.id }
+        assertEquals("PAID", paidLoan.status)
+        assertEquals(0.0, paidLoan.remainingAmount, 0.01)
+
+        // Settled Bill & Ad Boost log clean UTILITY and AD_SPEND entries
+        vipStore.recordObPayCollection(
+            phone = "0732884216",
+            amount = 15_000.0,
+            reference = "OBP-BILL-1",
+            gatewayStatus = "SUCCESSFUL",
+            gatewayMessage = "Paid",
+            isConfirmedSettled = true,
+            purpose = com.example.payments.ObPayPurpose.BILL_PAYMENT,
+            targetLabel = "Electric Grid"
+        ).getOrThrow()
+        vipStore.recordObPayCollection(
+            phone = "0732884216",
+            amount = 30_000.0,
+            reference = "OBP-AD-1",
+            gatewayStatus = "SUCCESSFUL",
+            gatewayMessage = "Paid",
+            isConfirmedSettled = true,
+            purpose = com.example.payments.ObPayPurpose.AD_BOOST,
+            targetLabel = "Creator Promo"
+        ).getOrThrow()
+        val allTxs = vipStore.observeTransactions().first()
+        assertTrue(allTxs.any { it.category == com.example.data.model.TransactionCategory.UTILITY && it.title.contains("Electric Grid") })
+        assertTrue(allTxs.any { it.category == com.example.data.model.TransactionCategory.AD_SPEND && it.title.contains("Creator Promo") })
+
+        // Settled UGX on a USD wallet converts UGX to USD accurately
         val usdStore = GuestLocalStore()
         val initialUsd = usdStore.observeBankAccount().first()!!.balance
         usdStore.recordObPayCollection(
             phone = "0732884216",
-            amount = 25000.0,
+            amount = 37_200.0,
             reference = "OBP-PAID-USD",
             gatewayStatus = "SUCCESSFUL",
             gatewayMessage = "Payment completed",
             isConfirmedSettled = true
         ).getOrThrow()
-        assertEquals(initialUsd, usdStore.observeBankAccount().first()!!.balance, 0.001)
+        assertEquals(initialUsd + 10.0, usdStore.observeBankAccount().first()!!.balance, 0.01)
         assertEquals(1, usdStore.observeTransactions().first().size)
     }
 }

@@ -75,7 +75,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `obpay response parser distinguishes pending settled and failed states`() {
+  fun `obpay response parser distinguishes pending settled and failed states without programmatic details`() {
     val pendingJson = """
       {
         "http_status": 200,
@@ -83,11 +83,21 @@ class ExampleRobolectricTest {
         "response": "{\"status\":\"pending\",\"message\":\"Approve mobile money prompt\"}"
       }
     """.trimIndent()
-    val pending = com.example.payments.ObPayClient.parseCollectResponse(pendingJson, "FALLBACK", "0732884216", 5000.0)
+    val pending = com.example.payments.ObPayClient.parseCollectResponse(
+      formattedJson = pendingJson,
+      fallbackReference = "FALLBACK",
+      phone = "0732884216",
+      amount = 5000.0,
+      purpose = com.example.payments.ObPayPurpose.WALLET_TOPUP,
+      targetLabel = "Elijah Wallet"
+    )
     assertTrue(pending.isHttpSuccess)
     assertFalse(pending.isConfirmedSettled)
     assertEquals("PENDING", pending.gatewayStatus)
-    assertEquals("OBP-101", pending.reference)
+    assertEquals("Check Your Phone", pending.userTitle)
+    assertTrue(pending.userMessage.contains("UGX 5,000"))
+    assertEquals("", pending.rawBody)
+    assertEquals("", pending.formattedJson)
 
     val settledJson = """
       {
@@ -96,32 +106,49 @@ class ExampleRobolectricTest {
         "response": "{\"status\":\"successful\",\"message\":\"Payment collected\"}"
       }
     """.trimIndent()
-    val settled = com.example.payments.ObPayClient.parseCollectResponse(settledJson, "FALLBACK", "0732884216", 10000.0)
+    val settled = com.example.payments.ObPayClient.parseCollectResponse(
+      formattedJson = settledJson,
+      fallbackReference = "FALLBACK",
+      phone = "0732884216",
+      amount = 10000.0,
+      purpose = com.example.payments.ObPayPurpose.SAVINGS_DEPOSIT,
+      targetLabel = "Emergency Fund"
+    )
     assertTrue(settled.isHttpSuccess)
     assertTrue(settled.isConfirmedSettled)
     assertEquals("SUCCESSFUL", settled.gatewayStatus)
+    assertEquals("Payment Confirmed", settled.userTitle)
+    assertTrue(settled.userMessage.contains("Emergency Fund"))
+    assertEquals("", settled.formattedJson)
 
     val failedHttpJson = """
       {
-        "http_status": 400,
+        "http_status": 502,
         "reference": "OBP-103",
-        "response": "{\"success\":false,\"status\":\"failed\",\"message\":\"Invalid phone number\"}"
+        "response": "{\"success\":false,\"status\":\"failed\",\"message\":\"HTTP 502 Cloudflare worker exception at https://floral-smoke-e09a.elijahnabimanya80.workers.dev\"}"
       }
     """.trimIndent()
     val failedHttp = com.example.payments.ObPayClient.parseCollectResponse(failedHttpJson, "FALLBACK", "0732884216", 5000.0)
     assertFalse(failedHttp.isHttpSuccess)
     assertFalse(failedHttp.isConfirmedSettled)
     assertEquals("FAILED", failedHttp.gatewayStatus)
+    assertEquals("Payment Not Completed", failedHttp.userTitle)
+    assertFalse(failedHttp.userMessage.contains("502"))
+    assertFalse(failedHttp.userMessage.contains("HTTP", ignoreCase = true))
+    assertFalse(failedHttp.userMessage.contains("workers.dev", ignoreCase = true))
+    assertFalse(failedHttp.userMessage.contains("{"))
 
     val networkErrorJson = """
       {
-        "error": "Network timeout"
+        "error": "java.net.UnknownHostException: floral-smoke-e09a.elijahnabimanya80.workers.dev"
       }
     """.trimIndent()
     val networkError = com.example.payments.ObPayClient.parseCollectResponse(networkErrorJson, "OBP-104", "0732884216", 5000.0)
     assertFalse(networkError.isHttpSuccess)
     assertFalse(networkError.isConfirmedSettled)
-    assertEquals("ERROR", networkError.gatewayStatus)
-    assertEquals("OBP-104", networkError.reference)
+    assertEquals("UNAVAILABLE", networkError.gatewayStatus)
+    assertEquals("Payment Not Completed", networkError.userTitle)
+    assertFalse(networkError.userMessage.contains("UnknownHostException"))
+    assertFalse(networkError.userMessage.contains("workers.dev"))
   }
 }
