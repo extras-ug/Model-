@@ -1,0 +1,27 @@
+name: OBPay payment callback received
+
+on:
+  repository_dispatch:
+    types: [obpay_payment]
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-event:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Inspect callback safely
+        env:
+          EVENT: ${{ toJson(github.event.client_payload) }}
+        run: |
+          python - <<'PY'
+          import json, os
+          payload = json.loads(os.environ["EVENT"])
+          event = payload.get("payment_event", {})
+          print("Callback received.")
+          print("Reference:", event.get("reference", "not supplied"))
+          print("Provider status:", event.get("status", "not supplied"))
+          print("Verification:", payload.get("verification_status", "unverified"))
+          print("Do not fulfil orders until payment is independently verified with OBPay.")
+          PY
