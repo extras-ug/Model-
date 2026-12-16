@@ -1,0 +1,37 @@
+
+name: OBPay Payment Processing
+
+on:
+  repository_dispatch:
+    types: [obpay_payment]
+
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  process-payment:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Process payment
+        env:
+          PAYMENT_EVENT: ${{ toJSON(github.event.client_payload) }}
+        run: python payments/process_payment.py
+
+      - name: Save payment records
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add payments/
+          git diff --cached --quiet || git commit -m "Record OBPay payment"
+          git push
