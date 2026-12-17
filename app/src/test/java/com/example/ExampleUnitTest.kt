@@ -691,6 +691,82 @@ class ExampleUnitTest {
                 it.subtitle.contains("Mobile Money", ignoreCase = true)
         })
     }
+
+    @Test
+    fun cloudflareR2Iphone13IntegratesWithMarketAndPresignsCleanly() = runBlocking {
+        // Starter catalog features Apple iPhone 13 with Cloudflare R2 bucket Elijah/IPHONE13.jpg
+        val store = GuestLocalStore()
+        store.applyLoginPhone("0732884216")
+        val repo = com.example.data.repository.MarketplaceRepository(
+            db = null,
+            userId = GuestLocalStore.GUEST_USER_ID,
+            isGuestMode = true,
+            guestStore = store
+        )
+
+        val items = repo.observeMarketItems().first()
+        val iphone13 = items.firstOrNull { it.id == "mkt_express_iphone_13" }
+        assertNotNull(iphone13)
+        assertEquals(
+            "https://c5ff48ab1c7a60aa83c7e1ed3e9d12d8.r2.cloudflarestorage.com/Elijah/IPHONE13.jpg",
+            iphone13!!.imageUrl
+        )
+
+        // Presigned S3 GET URL signing works cleanly for Cloudflare R2
+        val presigned = com.example.storage.CloudflareR2Client.resolveProductImageUrl(
+            raw = iphone13.imageUrl,
+            accessKeyId = "AKIAEXAMPLEKEY123",
+            secretAccessKey = "secretExampleKeyValue456",
+            publicBaseUrl = "",
+            nowMillis = 1_765_958_400_000L
+        )
+        assertTrue(presigned.startsWith("https://c5ff48ab1c7a60aa83c7e1ed3e9d12d8.r2.cloudflarestorage.com/Elijah/IPHONE13.jpg?"))
+        assertTrue(presigned.contains("X-Amz-Algorithm=AWS4-HMAC-SHA256"))
+        assertTrue(presigned.contains("auto%2Fs3%2Faws4_request"))
+        assertTrue(presigned.contains("X-Amz-Signature="))
+
+        // Public r2.dev base URL overrides S3 signing cleanly when set (and normalizes case to IPHONE13.jpg)
+        val publicUrl = com.example.storage.CloudflareR2Client.resolveProductImageUrl(
+            raw = "iphone13.jpg",
+            accessKeyId = "",
+            secretAccessKey = "",
+            publicBaseUrl = "https://pub-elijah-demo.r2.dev"
+        )
+        assertEquals("https://pub-elijah-demo.r2.dev/IPHONE13.jpg", publicUrl)
+
+        // Seller creating a new item with bare key "IPHONE13.jpg" normalizes to canonical R2 bucket HTTPS URL
+        val customListing = repo.createMarketListing(
+            title = "iPhone 13 256GB Starlight",
+            description = "Clean unit with box",
+            category = "Phones",
+            condition = "Like New",
+            location = "Kampala",
+            priceUgx = 1_950_000.0,
+            deliveryFeeUgx = 0.0,
+            estimatedDays = "Same-day",
+            stock = 2,
+            emoji = "📱",
+            sellerName = "Elijah",
+            sellerHandle = "@elijah",
+            sellerPhone = "+256732884216",
+            sellerWalletId = GuestLocalStore.GUEST_USER_ID,
+            imageUrl = "IPHONE13.jpg"
+        ).getOrThrow()
+        assertEquals(com.example.storage.CloudflareR2Client.IPHONE_13_S3_URL, customListing.imageUrl)
+
+        // Pay-first order propagates itemImageUrl into buyer's order receipt
+        val order = repo.placePayFirstOrderWithWallet(
+            item = iphone13,
+            quantity = 1,
+            buyerName = "Elijah",
+            buyerPhone = "+256732884216",
+            deliveryAddress = "Acacia Avenue 22, Kampala",
+            deliveryNote = "Call at gate",
+            buyerWalletDocId = GuestLocalStore.GUEST_USER_ID
+        ).getOrThrow()
+        assertEquals(iphone13.imageUrl, order.itemImageUrl)
+    }
 }
+
 
 

@@ -1391,4 +1391,61 @@ test("Paid Lab Service pass tiers & expiry updates validate owner & schema", asy
   );
 });
 
+test("Marketplace R2 product imageUrl allows HTTPS R2 URLs and rejects insecure schemes", async () => {
+  const ts = pastDate();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+
+  await assertSucceeds(
+    aliceDb.collection("market_items").doc("mkt_express_iphone_13").set({
+      sellerUid: "ELIJAH_MARKET_HUB",
+      sellerWalletId: "elijah_treasury",
+      sellerName: "Elijah Official Store",
+      sellerHandle: "@elijah_mall",
+      sellerPhone: "+256700000001",
+      title: "Apple iPhone 13 128GB (Factory Unlocked)",
+      description: "R2 product image item",
+      category: "Phones",
+      condition: "Brand New",
+      location: "Kampala • Acacia Mall Hub",
+      priceUgx: 1850000,
+      originalPriceUgx: 2250000,
+      deliveryFeeUgx: 0,
+      estimatedDays: "Same-day",
+      stock: 7,
+      soldCount: 0,
+      emoji: "📱",
+      accentHex: "#00F0FF",
+      imageBase64: "",
+      imageUrl: "https://c5ff48ab1c7a60aa83c7e1ed3e9d12d8.r2.cloudflarestorage.com/Elijah/IPHONE13.jpg",
+      status: "ACTIVE",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  await assertFails(
+    aliceDb.collection("market_items").doc("mkt_bad_url").set({
+      sellerUid: ALICE_UID,
+      sellerWalletId: ALICE_UID,
+      sellerName: "Alice",
+      sellerHandle: "@alice",
+      sellerPhone: "+256712000111",
+      title: "Bad Image Scheme Phone",
+      description: "Insecure http url",
+      category: "Phones",
+      condition: "Brand New",
+      location: "Kampala",
+      priceUgx: 1500000,
+      deliveryFeeUgx: 0,
+      stock: 2,
+      soldCount: 0,
+      imageUrl: "http://insecure.example.com/IPHONE13.jpg",
+      status: "ACTIVE",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+});
+
+
 

@@ -13,6 +13,7 @@ import com.example.data.model.MarketOrder
 import com.example.data.model.TransactionCategory
 import com.example.payments.ObPayClient
 import com.example.payments.ObPayPurpose
+import com.example.storage.CloudflareR2Client
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.auth
@@ -121,6 +122,7 @@ class MarketplaceRepository(
             emoji = doc.getString("emoji").orEmpty().ifBlank { "🛍️" },
             accentHex = doc.getString("accentHex").orEmpty().ifBlank { "#F59E0B" },
             imageBase64 = doc.getString("imageBase64").orEmpty(),
+            imageUrl = doc.getString("imageUrl").orEmpty(),
             status = doc.getString("status").orEmpty().ifBlank { "ACTIVE" },
             createdAt = doc.millis("createdAt"),
             updatedAt = doc.millis("updatedAt")
@@ -136,6 +138,7 @@ class MarketplaceRepository(
             itemTitle = doc.getString("itemTitle").orEmpty(),
             itemEmoji = doc.getString("itemEmoji").orEmpty().ifBlank { "🛍️" },
             itemImageBase64 = doc.getString("itemImageBase64").orEmpty(),
+            itemImageUrl = doc.getString("itemImageUrl").orEmpty(),
             sellerUid = doc.getString("sellerUid").orEmpty(),
             sellerWalletId = doc.getString("sellerWalletId").orEmpty(),
             sellerName = doc.getString("sellerName").orEmpty().ifBlank { "Seller" },
@@ -206,38 +209,44 @@ class MarketplaceRepository(
         if (isGuestMode) return
         try {
             requireUid()
-            val existing = itemsCol().limit(1).get().await()
-            if (!existing.isEmpty) return
+            val existing = itemsCol()
+                .whereEqualTo("sellerUid", ElijahMarketCatalog.EXPRESS_SELLER_UID)
+                .get()
+                .await()
+            val existingIds = existing.documents.map { it.id }.toSet()
             val starter = ElijahMarketCatalog.starterItems(System.currentTimeMillis())
+                .filter { it.id !in existingIds }
+            if (starter.isEmpty()) return
             val batch = firestoreDb().batch()
             starter.forEach { item ->
-                batch.set(
-                    itemsCol().document(item.id),
-                    mapOf(
-                        "sellerUid" to item.sellerUid,
-                        "sellerWalletId" to item.sellerWalletId,
-                        "sellerName" to item.sellerName,
-                        "sellerHandle" to item.sellerHandle,
-                        "sellerPhone" to item.sellerPhone,
-                        "title" to item.title,
-                        "description" to item.description,
-                        "category" to item.category,
-                        "condition" to item.condition,
-                        "location" to item.location,
-                        "priceUgx" to item.priceUgx,
-                        "originalPriceUgx" to item.originalPriceUgx,
-                        "deliveryFeeUgx" to item.deliveryFeeUgx,
-                        "estimatedDays" to item.estimatedDays,
-                        "stock" to item.stock,
-                        "soldCount" to 0,
-                        "emoji" to item.emoji,
-                        "accentHex" to item.accentHex,
-                        "imageBase64" to "",
-                        "status" to "ACTIVE",
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
+                val payload = hashMapOf<String, Any>(
+                    "sellerUid" to item.sellerUid,
+                    "sellerWalletId" to item.sellerWalletId,
+                    "sellerName" to item.sellerName,
+                    "sellerHandle" to item.sellerHandle,
+                    "sellerPhone" to item.sellerPhone,
+                    "title" to item.title,
+                    "description" to item.description,
+                    "category" to item.category,
+                    "condition" to item.condition,
+                    "location" to item.location,
+                    "priceUgx" to item.priceUgx,
+                    "originalPriceUgx" to item.originalPriceUgx,
+                    "deliveryFeeUgx" to item.deliveryFeeUgx,
+                    "estimatedDays" to item.estimatedDays,
+                    "stock" to item.stock,
+                    "soldCount" to item.soldCount,
+                    "emoji" to item.emoji,
+                    "accentHex" to item.accentHex,
+                    "imageBase64" to "",
+                    "status" to "ACTIVE",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
                 )
+                if (item.imageUrl.isNotBlank()) {
+                    payload["imageUrl"] = item.imageUrl
+                }
+                batch.set(itemsCol().document(item.id), payload)
             }
             batch.commit().await()
         } catch (e: CancellationException) {
@@ -263,7 +272,8 @@ class MarketplaceRepository(
         sellerPhone: String,
         sellerWalletId: String,
         context: Context? = null,
-        imageUri: Uri? = null
+        imageUri: Uri? = null,
+        imageUrl: String = ""
     ): Result<MarketItem> = try {
         val uid = if (isGuestMode) GuestLocalStore.GUEST_USER_ID else requireUid()
         val cleanTitle = title.trim().take(100)
@@ -282,6 +292,7 @@ class MarketplaceRepository(
         val encodedImage = if (imageUri != null && context != null) {
             encodeCompressedMarketImage(context, imageUri)
         } else ""
+        val cleanImageUrl = CloudflareR2Client.normalizeListingImageUrl(imageUrl)
 
         val itemId = "mkt_${UUID.randomUUID().toString().replace("-", "").take(14)}"
         val now = System.currentTimeMillis()
@@ -306,6 +317,7 @@ class MarketplaceRepository(
             emoji = cleanEmoji,
             accentHex = "#10B981",
             imageBase64 = encodedImage,
+            imageUrl = cleanImageUrl,
             status = "ACTIVE",
             createdAt = now,
             updatedAt = now
@@ -339,6 +351,9 @@ class MarketplaceRepository(
             )
             if (encodedImage.isNotEmpty()) {
                 payload["imageBase64"] = encodedImage
+            }
+            if (cleanImageUrl.isNotEmpty()) {
+                payload["imageUrl"] = cleanImageUrl
             }
             itemsCol().document(itemId).set(payload).await()
         }
@@ -463,6 +478,7 @@ class MarketplaceRepository(
                 itemTitle = currentItem.title,
                 itemEmoji = currentItem.emoji,
                 itemImageBase64 = currentItem.imageBase64,
+                itemImageUrl = currentItem.imageUrl,
                 sellerUid = currentItem.sellerUid,
                 sellerWalletId = currentItem.sellerWalletId,
                 sellerName = currentItem.sellerName,
@@ -540,6 +556,7 @@ class MarketplaceRepository(
                 val itemTitleLive = itemSnap.getString("title").orEmpty().ifBlank { item.title }
                 val itemEmojiLive = itemSnap.getString("emoji").orEmpty().ifBlank { item.emoji }
                 val itemImgLive = itemSnap.getString("imageBase64").orEmpty()
+                val itemImgUrlLive = itemSnap.getString("imageUrl").orEmpty().ifBlank { item.imageUrl }
 
                 tx.update(
                     buyerWalletRef,
@@ -594,6 +611,7 @@ class MarketplaceRepository(
                     "itemTitle" to itemTitleLive,
                     "itemEmoji" to itemEmojiLive,
                     "itemImageBase64" to itemImgLive,
+                    "itemImageUrl" to itemImgUrlLive,
                     "sellerUid" to item.sellerUid,
                     "sellerWalletId" to sellerWalletDocId,
                     "sellerName" to sellerDisplay,
@@ -623,6 +641,7 @@ class MarketplaceRepository(
                     itemTitle = itemTitleLive,
                     itemEmoji = itemEmojiLive,
                     itemImageBase64 = itemImgLive,
+                    itemImageUrl = itemImgUrlLive,
                     sellerUid = item.sellerUid,
                     sellerWalletId = sellerWalletDocId,
                     sellerName = sellerDisplay,
@@ -738,6 +757,7 @@ class MarketplaceRepository(
                 itemTitle = item.title,
                 itemEmoji = item.emoji,
                 itemImageBase64 = item.imageBase64,
+                itemImageUrl = item.imageUrl,
                 sellerUid = item.sellerUid,
                 sellerWalletId = item.sellerWalletId,
                 sellerName = item.sellerName,
@@ -826,6 +846,7 @@ class MarketplaceRepository(
                         "itemTitle" to item.title,
                         "itemEmoji" to item.emoji,
                         "itemImageBase64" to item.imageBase64,
+                        "itemImageUrl" to item.imageUrl,
                         "sellerUid" to item.sellerUid,
                         "sellerWalletId" to sellerWalletDocId,
                         "sellerName" to item.sellerName,
@@ -856,6 +877,7 @@ class MarketplaceRepository(
                 itemTitle = item.title,
                 itemEmoji = item.emoji,
                 itemImageBase64 = item.imageBase64,
+                itemImageUrl = item.imageUrl,
                 sellerUid = item.sellerUid,
                 sellerWalletId = sellerWalletDocId,
                 sellerName = item.sellerName,

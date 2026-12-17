@@ -25,6 +25,7 @@ data class MarketItem(
     val emoji: String = "🛍️",
     val accentHex: String = "#F59E0B",
     val imageBase64: String = "",
+    val imageUrl: String = "",
     val status: String = "ACTIVE",
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L
@@ -45,6 +46,7 @@ data class MarketOrder(
     val itemTitle: String = "",
     val itemEmoji: String = "🛍️",
     val itemImageBase64: String = "",
+    val itemImageUrl: String = "",
     val sellerUid: String = "",
     val sellerWalletId: String = "",
     val sellerName: String = "",
@@ -107,6 +109,31 @@ object ElijahMarketCatalog {
     )
 
     fun starterItems(now: Long): List<MarketItem> = listOf(
+        MarketItem(
+            id = "mkt_express_iphone_13",
+            sellerUid = EXPRESS_SELLER_UID,
+            sellerWalletId = EXPRESS_WALLET_ID,
+            sellerName = "Elijah Official Store",
+            sellerHandle = "@elijah_mall",
+            sellerPhone = "+256700000001",
+            title = "Apple iPhone 13 128GB (Factory Unlocked)",
+            description = "6.1-inch Super Retina XDR OLED, A15 Bionic chip, dual 12MP cinema camera, Face ID & clean battery health.",
+            category = "Phones",
+            condition = "Brand New",
+            location = "Kampala • Acacia Mall Hub",
+            priceUgx = 1_850_000.0,
+            originalPriceUgx = 2_250_000.0,
+            deliveryFeeUgx = 0.0,
+            estimatedDays = "Same-day",
+            stock = 7,
+            soldCount = 28,
+            emoji = "📱",
+            accentHex = "#00F0FF",
+            imageUrl = com.example.storage.CloudflareR2Client.IPHONE_13_S3_URL,
+            status = "ACTIVE",
+            createdAt = now - 50_000L,
+            updatedAt = now - 50_000L
+        ),
         MarketItem(
             id = "mkt_express_phone_s24",
             sellerUid = EXPRESS_SELLER_UID,

@@ -74,11 +74,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.data.model.CountryCurrencyHelper
 import com.example.data.model.ElijahMarketCatalog
 import com.example.data.model.MarketItem
+import com.example.data.model.MarketOrder
 import com.example.data.model.PersonAccount
 import com.example.payments.ObPayClient
+import com.example.storage.CloudflareR2Client
 import com.example.ui.theme.MistGray
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.ObsidianElevated
@@ -100,32 +104,89 @@ private fun rememberMarketProductBitmap(base64: String): ImageBitmap? {
 }
 
 @Composable
-fun MarketProductThumbnail(
-    item: MarketItem,
+fun MarketImageVisual(
+    imageBase64: String,
+    imageUrl: String,
+    emoji: String,
+    accentHex: String,
+    contentDescription: String,
     modifier: Modifier = Modifier
 ) {
-    val accent = parseHexColor(item.accentHex)
-    val bitmap = rememberMarketProductBitmap(item.imageBase64)
+    val context = LocalContext.current
+    val accent = parseHexColor(accentHex)
+    val bitmap = rememberMarketProductBitmap(imageBase64)
+    val resolvedUrl = remember(imageUrl) {
+        CloudflareR2Client.resolveProductImageUrl(imageUrl)
+    }
+    var remoteFailed by remember(resolvedUrl) { mutableStateOf(false) }
+
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(accent.copy(alpha = 0.14f)),
         contentAlignment = Alignment.Center
     ) {
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap,
-                contentDescription = item.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Text(
-                text = item.emoji.ifBlank { "🛍️" },
-                style = MaterialTheme.typography.displaySmall
-            )
+        when {
+            bitmap != null -> {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            resolvedUrl.isNotBlank() && !remoteFailed -> {
+                AsyncImage(
+                    model = remember(resolvedUrl) {
+                        ImageRequest.Builder(context)
+                            .data(resolvedUrl)
+                            .crossfade(true)
+                            .build()
+                    },
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Crop,
+                    onError = { remoteFailed = true },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            else -> {
+                Text(
+                    text = emoji.ifBlank { "🛍️" },
+                    style = MaterialTheme.typography.displaySmall
+                )
+            }
         }
     }
+}
+
+@Composable
+fun MarketProductThumbnail(
+    item: MarketItem,
+    modifier: Modifier = Modifier
+) {
+    MarketImageVisual(
+        imageBase64 = item.imageBase64,
+        imageUrl = item.imageUrl,
+        emoji = item.emoji,
+        accentHex = item.accentHex,
+        contentDescription = item.title,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun MarketOrderThumbnail(
+    order: MarketOrder,
+    modifier: Modifier = Modifier
+) {
+    MarketImageVisual(
+        imageBase64 = order.itemImageBase64,
+        imageUrl = order.itemImageUrl,
+        emoji = order.itemEmoji,
+        accentHex = "#F59E0B",
+        contentDescription = order.itemTitle,
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -522,7 +583,8 @@ fun SellMarketItemDialog(
         stock: Int,
         emoji: String,
         context: Context,
-        imageUri: Uri?
+        imageUri: Uri?,
+        imageUrl: String
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -538,6 +600,7 @@ fun SellMarketItemDialog(
     var stockInput by remember { mutableStateOf("5") }
     var selectedEmoji by remember { mutableStateOf("📦") }
     var pickedImageUri by remember { mutableStateOf<Uri?>(null) }
+    var imageUrlInput by remember { mutableStateOf("") }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -579,6 +642,27 @@ fun SellMarketItemDialog(
                         text = if (pickedImageUri != null) "Photo Attached ✓ (Tap to Change)" else "Add Product Photo (Optional)",
                         color = if (pickedImageUri != null) SuccessMint else Color.White
                     )
+                }
+
+                OutlinedTextField(
+                    value = imageUrlInput,
+                    onValueChange = { imageUrlInput = it },
+                    label = { Text("Cloudflare R2 Image Key or URL (Optional)") },
+                    placeholder = { Text("IPHONE13.jpg or https://...") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("sell_image_url_input")
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        FilterChip(
+                            selected = imageUrlInput.trim().equals(CloudflareR2Client.IPHONE_13_KEY, ignoreCase = true) ||
+                                imageUrlInput.trim() == CloudflareR2Client.IPHONE_13_S3_URL,
+                            onClick = { imageUrlInput = CloudflareR2Client.IPHONE_13_KEY },
+                            label = { Text("Use R2: IPHONE13.jpg") }
+                        )
+                    }
                 }
 
                 OutlinedTextField(
@@ -704,7 +788,8 @@ fun SellMarketItemDialog(
                         parsedStock,
                         selectedEmoji,
                         context,
-                        pickedImageUri
+                        pickedImageUri,
+                        imageUrlInput
                     )
                 },
                 enabled = title.trim().length >= 2 && priceUgx >= 1000.0 && parsedStock >= 1 && !isProcessing,

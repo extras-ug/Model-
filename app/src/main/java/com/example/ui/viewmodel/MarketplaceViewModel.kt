@@ -68,6 +68,7 @@ class MarketplaceViewModel(
         sellerWalletId: String,
         context: Context? = null,
         imageUri: Uri? = null,
+        imageUrl: String = "",
         onSuccess: (MarketItem) -> Unit = {}
     ) {
         if (_isProcessing.value) return
@@ -90,7 +91,8 @@ class MarketplaceViewModel(
                     sellerPhone = sellerPhone,
                     sellerWalletId = sellerWalletId,
                     context = context,
-                    imageUri = imageUri
+                    imageUri = imageUri,
+                    imageUrl = imageUrl
                 ).onSuccess { item ->
                     _statusMessage.value = "Listed \"${item.title}\" on Elijah Market"
                     onSuccess(item)

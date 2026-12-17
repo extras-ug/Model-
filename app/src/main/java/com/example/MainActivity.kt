@@ -1257,7 +1257,7 @@ fun ElijahMainShell(
                                 defaultUserHandle = userProfile?.handle.orEmpty().ifBlank { "@elijah_user" },
                                 defaultUserPhone = myLookupPhone.ifBlank { initialPhoneNumber.orEmpty() },
                                 isProcessing = isMarketProcessing,
-                                onCreateListing = { title, desc, cat, cond, loc, priceUgx, feeUgx, days, stock, emoji, sellerName, sellerHandle, sellerPhone, sellerWalletId, ctx, imageUri, onDone ->
+                                onCreateListing = { title, desc, cat, cond, loc, priceUgx, feeUgx, days, stock, emoji, sellerName, sellerHandle, sellerPhone, sellerWalletId, ctx, imageUri, imageUrl, onDone ->
                                     marketplaceViewModel.createListing(
                                         title = title,
                                         description = desc,
@@ -1275,6 +1275,7 @@ fun ElijahMainShell(
                                         sellerWalletId = sellerWalletId,
                                         context = ctx,
                                         imageUri = imageUri,
+                                        imageUrl = imageUrl,
                                         onSuccess = { onDone() }
                                     )
                                 },

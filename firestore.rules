@@ -545,7 +545,11 @@ service cloud.firestore {
         request.resource.data.soldCount == 0 &&
         request.resource.data.status == 'ACTIVE' &&
         (!('imageBase64' in request.resource.data) ||
-          (request.resource.data.imageBase64 is string && request.resource.data.imageBase64.size() <= 350000));
+          (request.resource.data.imageBase64 is string && request.resource.data.imageBase64.size() <= 350000)) &&
+        (!('imageUrl' in request.resource.data) ||
+          (request.resource.data.imageUrl is string &&
+            request.resource.data.imageUrl.size() <= 500 &&
+            (request.resource.data.imageUrl == '' || request.resource.data.imageUrl.matches('^https://.*'))));
       allow update: if isSignedIn() &&
         request.resource.data.sellerUid == resource.data.sellerUid &&
         request.resource.data.sellerWalletId == resource.data.sellerWalletId &&
@@ -557,7 +561,11 @@ service cloud.firestore {
             request.resource.data.priceUgx <= 500000000 &&
             request.resource.data.stock is int &&
             request.resource.data.stock >= 0 &&
-            request.resource.data.status in ['ACTIVE', 'PAUSED', 'SOLD_OUT']
+            request.resource.data.status in ['ACTIVE', 'PAUSED', 'SOLD_OUT'] &&
+            (!('imageUrl' in request.resource.data) ||
+              (request.resource.data.imageUrl is string &&
+                request.resource.data.imageUrl.size() <= 500 &&
+                (request.resource.data.imageUrl == '' || request.resource.data.imageUrl.matches('^https://.*'))))
           ) ||
           (
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock', 'soldCount', 'status', 'updatedAt']) &&
@@ -605,7 +613,9 @@ service cloud.firestore {
         (
           (request.resource.data.paymentStatus == 'PAID' && request.resource.data.deliveryStatus == 'PAID_CONFIRMED') ||
           (request.resource.data.paymentStatus == 'AWAITING_PIN' && request.resource.data.deliveryStatus == 'AWAITING_PAYMENT')
-        );
+        ) &&
+        (!('itemImageUrl' in request.resource.data) ||
+          (request.resource.data.itemImageUrl is string && request.resource.data.itemImageUrl.size() <= 500));
       allow update: if isSignedIn() &&
         request.resource.data.buyerUid == resource.data.buyerUid &&
         request.resource.data.sellerUid == resource.data.sellerUid &&

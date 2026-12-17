@@ -531,6 +531,7 @@
         "emoji": { "type": "string" },
         "accentHex": { "type": "string" },
         "imageBase64": { "type": "string" },
+        "imageUrl": { "type": "string" },
         "status": { "type": "string", "enum": ["ACTIVE", "PAUSED", "SOLD_OUT"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -545,6 +546,7 @@
         "itemId": { "type": "string" },
         "itemTitle": { "type": "string" },
         "itemEmoji": { "type": "string" },
+        "itemImageUrl": { "type": "string" },
         "sellerUid": { "type": "string" },
         "sellerWalletId": { "type": "string" },
         "sellerName": { "type": "string" },

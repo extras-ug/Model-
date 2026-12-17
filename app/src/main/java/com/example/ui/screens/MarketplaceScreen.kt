@@ -73,6 +73,7 @@ import com.example.data.model.ElijahMarketCatalog
 import com.example.data.model.MarketItem
 import com.example.data.model.MarketOrder
 import com.example.data.model.PersonAccount
+import com.example.ui.components.MarketOrderThumbnail
 import com.example.ui.components.MarketProductThumbnail
 import com.example.ui.components.PayFirstCheckoutDialog
 import com.example.ui.components.SellMarketItemDialog
@@ -116,6 +117,7 @@ fun MarketplaceScreen(
         sellerWalletId: String,
         context: Context,
         imageUri: Uri?,
+        imageUrl: String,
         onDone: () -> Unit
     ) -> Unit,
     onUpdateListingStockOrStatus: (MarketItem, Int, String) -> Unit,
@@ -533,7 +535,7 @@ fun MarketplaceScreen(
         SellMarketItemDialog(
             displayCurrency = displayCurrency,
             isProcessing = isProcessing,
-            onPublish = { title, desc, cat, cond, loc, priceUgx, feeUgx, days, stock, emoji, ctx, uri ->
+            onPublish = { title, desc, cat, cond, loc, priceUgx, feeUgx, days, stock, emoji, ctx, uri, imgUrl ->
                 onCreateListing(
                     title,
                     desc,
@@ -550,7 +552,8 @@ fun MarketplaceScreen(
                     defaultUserPhone,
                     receivingWalletId,
                     ctx,
-                    uri
+                    uri,
+                    imgUrl
                 ) {
                     showSellDialog = false
                     selectedSubTab = 2
@@ -588,7 +591,7 @@ private fun MarketGridItemCard(
                     item = item,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(112.dp)
+                        .height(132.dp)
                 )
                 if (item.discountPercent > 0) {
                     Surface(
@@ -747,15 +750,10 @@ private fun BuyerOrderTrackingCard(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(ObsidianElevated),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(order.itemEmoji, style = MaterialTheme.typography.titleLarge)
-                    }
+                    MarketOrderThumbnail(
+                        order = order,
+                        modifier = Modifier.size(44.dp)
+                    )
                     Column {
                         Text(
                             text = "${order.quantity}× ${order.itemTitle}",
