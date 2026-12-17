@@ -811,6 +811,128 @@ class ExampleUnitTest {
         ).getOrThrow()
         assertEquals(iphone12.imageUrl, order.itemImageUrl)
     }
+
+    @Test
+    fun countryDependentFairPricingAndListingGuardrailsWorkAccurately() = runBlocking {
+        val uganda = com.example.data.model.CountryCurrencyHelper.findByIso("UG")!!
+        val kenya = com.example.data.model.CountryCurrencyHelper.findByIso("KE")!!
+        val usa = com.example.data.model.CountryCurrencyHelper.findByIso("US")!!
+        val india = com.example.data.model.CountryCurrencyHelper.findByIso("IN")!!
+
+        // Country resolution respects phone dial code and falls back cleanly
+        assertEquals(
+            "KE",
+            com.example.data.model.MarketPricingHelper.resolveUserCountry(
+                phoneNumber = "+254712345678",
+                deviceCountry = uganda
+            ).isoCode
+        )
+        assertEquals(
+            "GB",
+            com.example.data.model.MarketPricingHelper.resolveUserCountry(
+                savedIsoCode = "GB",
+                phoneNumber = "+256732884216",
+                deviceCountry = uganda
+            ).isoCode
+        )
+
+        val store = GuestLocalStore()
+        store.applyLoginPhone("0732884216")
+        val repo = com.example.data.repository.MarketplaceRepository(
+            db = null,
+            userId = GuestLocalStore.GUEST_USER_ID,
+            isGuestMode = true,
+            guestStore = store
+        )
+        val iphone13 = repo.observeMarketItems().first().first { it.id == "mkt_express_iphone_13" }
+
+        // Country-dependent prices adapt across countries fairly
+        val ugPrice = com.example.data.model.MarketPricingHelper.displayUnitPrice(iphone13, uganda)
+        val kePrice = com.example.data.model.MarketPricingHelper.displayUnitPrice(iphone13, kenya)
+        val usPrice = com.example.data.model.MarketPricingHelper.displayUnitPrice(iphone13, usa)
+        val inPrice = com.example.data.model.MarketPricingHelper.displayUnitPrice(iphone13, india)
+        assertEquals(iphone13.priceUgx, ugPrice, 0.01)
+        assertTrue(kePrice > 10_000.0)
+        assertTrue(usPrice in 350.0..500.0)
+        assertTrue(inPrice > 25_000.0)
+
+        // Same-country seller listing preserves entered KES amount when viewed in Kenya
+        val kenyaPriceUgx = com.example.data.model.CountryCurrencyHelper.convertAmount(45_000.0, "KES", "UGX")
+        val kenyaListing = repo.createMarketListing(
+            title = "Samsung Galaxy A55 128GB",
+            description = "Sealed East Africa warranty",
+            category = "Phones",
+            condition = "Brand New",
+            location = "Nairobi • Westlands",
+            priceUgx = kenyaPriceUgx,
+            deliveryFeeUgx = 0.0,
+            estimatedDays = "Same-day",
+            stock = 4,
+            emoji = "📱",
+            sellerName = "Nairobi Hub",
+            sellerHandle = "@nairobi_hub",
+            sellerPhone = "+254712345678",
+            sellerWalletId = GuestLocalStore.GUEST_USER_ID,
+            imageUrl = "IPHONE13.jpg",
+            originCountryIso = "KE"
+        ).getOrThrow()
+        assertEquals("KE", kenyaListing.originCountryIso)
+        assertEquals("KES", kenyaListing.originCurrency)
+        assertEquals(
+            45_000.0,
+            com.example.data.model.MarketPricingHelper.displayUnitPrice(kenyaListing, kenya),
+            50.0
+        )
+
+        // Absurdly overpriced listing is blocked by fair price guardrails
+        val overpricedUsd = 9_500.0 // Way above fair Phones cap in US
+        val unfairAssessment = com.example.data.model.MarketPricingHelper.assessListingPrice(
+            enteredLocalPrice = overpricedUsd,
+            enteredLocalDeliveryFee = 0.0,
+            category = "Phones",
+            condition = "Brand New",
+            country = usa
+        )
+        assertEquals(com.example.data.model.FairPriceVerdict.OVERPRICED_BLOCKED, unfairAssessment.verdict)
+        assertFalse(unfairAssessment.isAllowedToPublish)
+
+        val blockedListing = repo.createMarketListing(
+            title = "Overpriced Sneakers",
+            description = "Way too expensive",
+            category = "Fashion",
+            condition = "Brand New",
+            location = "Kampala",
+            priceUgx = 5_000_000.0,
+            deliveryFeeUgx = 0.0,
+            estimatedDays = "1-2 days",
+            stock = 2,
+            emoji = "👟",
+            sellerName = "Seller",
+            sellerHandle = "@seller",
+            sellerPhone = "+256700000000",
+            sellerWalletId = GuestLocalStore.GUEST_USER_ID,
+            originCountryIso = "UG"
+        )
+        assertTrue(blockedListing.isFailure)
+
+        // Buying iPhone 13 from Kenya charges exact Kenya country-adjusted UGX equivalent
+        val expectedKeOrderUgx = com.example.data.model.MarketPricingHelper.countryAdjustedUgx(
+            baseUgx = iphone13.priceUgx,
+            originCountryIso = iphone13.originCountryIso,
+            viewerCountry = kenya
+        )
+        val keOrder = repo.placePayFirstOrderWithWallet(
+            item = iphone13,
+            quantity = 1,
+            buyerName = "Elijah",
+            buyerPhone = "+254712345678",
+            deliveryAddress = "Kilimani Rd 10, Nairobi",
+            deliveryNote = "",
+            buyerWalletDocId = GuestLocalStore.GUEST_USER_ID,
+            viewerCountryIso = "KE"
+        ).getOrThrow()
+        assertEquals(expectedKeOrderUgx, keOrder.unitPriceUgx, 0.01)
+    }
 }
 
 

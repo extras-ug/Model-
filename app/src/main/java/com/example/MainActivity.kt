@@ -1251,13 +1251,15 @@ fun ElijahMainShell(
                                 items = marketItems,
                                 orders = marketOrders,
                                 currentUserId = currentUserId,
+                                isGuestMode = isGuestMode,
                                 bankAccount = bankAccount,
                                 people = people,
                                 defaultUserName = userProfile?.displayName.orEmpty().ifBlank { initialDisplayName ?: "Elijah User" },
                                 defaultUserHandle = userProfile?.handle.orEmpty().ifBlank { "@elijah_user" },
                                 defaultUserPhone = myLookupPhone.ifBlank { initialPhoneNumber.orEmpty() },
                                 isProcessing = isMarketProcessing,
-                                onCreateListing = { title, desc, cat, cond, loc, priceUgx, feeUgx, days, stock, emoji, sellerName, sellerHandle, sellerPhone, sellerWalletId, ctx, imageUri, imageUrl, onDone ->
+                                onRequireSignIn = onSignOut,
+                                onCreateListing = { title, desc, cat, cond, loc, priceUgx, feeUgx, days, stock, emoji, sellerName, sellerHandle, sellerPhone, sellerWalletId, ctx, imageUri, imageUrl, originCountryIso, onDone ->
                                     marketplaceViewModel.createListing(
                                         title = title,
                                         description = desc,
@@ -1276,12 +1278,13 @@ fun ElijahMainShell(
                                         context = ctx,
                                         imageUri = imageUri,
                                         imageUrl = imageUrl,
+                                        originCountryIso = originCountryIso,
                                         onSuccess = { onDone() }
                                     )
                                 },
                                 onUpdateListingStockOrStatus = marketplaceViewModel::updateListingStockOrStatus,
                                 onDeleteListing = marketplaceViewModel::deleteListing,
-                                onPayFirstWithWallet = { item, qty, buyerName, buyerPhone, address, note, walletDocId, onDone ->
+                                onPayFirstWithWallet = { item, qty, buyerName, buyerPhone, address, note, walletDocId, viewerCountryIso, onDone ->
                                     marketplaceViewModel.payFirstWithWallet(
                                         item = item,
                                         quantity = qty,
@@ -1290,10 +1293,11 @@ fun ElijahMainShell(
                                         deliveryAddress = address,
                                         deliveryNote = note,
                                         buyerWalletDocId = walletDocId,
+                                        viewerCountryIso = viewerCountryIso,
                                         onOrderCreated = { onDone() }
                                     )
                                 },
-                                onPayFirstWithMobileMoney = { item, qty, buyerName, paymentPhone, address, note, onDone ->
+                                onPayFirstWithMobileMoney = { item, qty, buyerName, paymentPhone, address, note, viewerCountryIso, onDone ->
                                     marketplaceViewModel.payFirstWithMobileMoney(
                                         item = item,
                                         quantity = qty,
@@ -1302,6 +1306,7 @@ fun ElijahMainShell(
                                         paymentPhone = paymentPhone,
                                         deliveryAddress = address,
                                         deliveryNote = note,
+                                        viewerCountryIso = viewerCountryIso,
                                         onOrderCreated = { _, _ -> onDone() }
                                     )
                                 },

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -34,12 +35,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddAPhoto
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -76,10 +81,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.data.model.CountryCurrency
 import com.example.data.model.CountryCurrencyHelper
 import com.example.data.model.ElijahMarketCatalog
+import com.example.data.model.FairPriceVerdict
 import com.example.data.model.MarketItem
 import com.example.data.model.MarketOrder
+import com.example.data.model.MarketPricingHelper
 import com.example.data.model.PersonAccount
 import com.example.payments.ObPayClient
 import com.example.storage.CloudflareR2Client
@@ -194,7 +202,7 @@ fun PayFirstCheckoutDialog(
     item: MarketItem,
     currentUserId: String,
     ownerWallets: List<PersonAccount>,
-    displayCurrency: String,
+    viewerCountry: CountryCurrency,
     defaultBuyerName: String,
     defaultPhone: String,
     isProcessing: Boolean,
@@ -215,6 +223,7 @@ fun PayFirstCheckoutDialog(
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val displayCurrency = viewerCountry.currencyCode
     var quantity by remember(item.id) { mutableIntStateOf(1) }
     var paymentMethod by remember { mutableStateOf("ELIJAH_WALLET") }
     var selectedWalletId by remember(ownerWallets) {
@@ -229,9 +238,11 @@ fun PayFirstCheckoutDialog(
 
     val selectedWallet = ownerWallets.firstOrNull { it.id == selectedWalletId } ?: ownerWallets.firstOrNull()
     val maxQty = item.stock.coerceIn(1, 99)
-    val unitDisplay = CountryCurrencyHelper.convertAmount(item.priceUgx, "UGX", displayCurrency)
-    val feeDisplay = CountryCurrencyHelper.convertAmount(item.deliveryFeeUgx, "UGX", displayCurrency)
-    val totalUgx = (item.priceUgx * quantity) + item.deliveryFeeUgx
+    val unitDisplay = MarketPricingHelper.displayUnitPrice(item, viewerCountry)
+    val feeDisplay = MarketPricingHelper.displayDeliveryFee(item, viewerCountry)
+    val adjustedUnitUgx = MarketPricingHelper.countryAdjustedUgx(item.priceUgx, item.originCountryIso, viewerCountry)
+    val adjustedFeeUgx = MarketPricingHelper.countryAdjustedDeliveryUgx(item.deliveryFeeUgx, item.originCountryIso, viewerCountry)
+    val totalUgx = (adjustedUnitUgx * quantity) + adjustedFeeUgx
     val totalDisplay = (unitDisplay * quantity) + feeDisplay
 
     val walletCurrency = selectedWallet?.currency?.ifBlank { displayCurrency } ?: displayCurrency
@@ -297,7 +308,7 @@ fun PayFirstCheckoutDialog(
                                 fontWeight = FontWeight.Bold
                             )
                             if (item.originalPriceUgx > item.priceUgx) {
-                                val oldDisplay = CountryCurrencyHelper.convertAmount(item.originalPriceUgx, "UGX", displayCurrency)
+                                val oldDisplay = MarketPricingHelper.displayOriginalPrice(item, viewerCountry)
                                 Text(
                                     text = formatWalletAmount(oldDisplay, displayCurrency),
                                     style = MaterialTheme.typography.labelSmall,
@@ -306,6 +317,11 @@ fun PayFirstCheckoutDialog(
                                 )
                             }
                         }
+                        Text(
+                            text = "${viewerCountry.flagEmoji} ${viewerCountry.countryName} Fair Price • ${viewerCountry.currencyCode}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SuccessMint
+                        )
                     }
                 }
 
@@ -453,8 +469,13 @@ fun PayFirstCheckoutDialog(
                         color = SuccessMint.copy(alpha = 0.12f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        val promptAmountText = if (displayCurrency == "UGX") {
+                            CountryCurrencyHelper.formatAmount(totalUgx, "UGX")
+                        } else {
+                            "${formatWalletAmount(totalDisplay, displayCurrency)} (${CountryCurrencyHelper.formatAmount(totalUgx, "UGX")})"
+                        }
                         Text(
-                            text = "ELIJAH prompt for ${CountryCurrencyHelper.formatAmount(totalUgx, "UGX")} will be sent first. Delivery dispatches once payment clears.",
+                            text = "ELIJAH prompt for $promptAmountText will be sent first. Delivery dispatches once payment clears.",
                             style = MaterialTheme.typography.labelSmall,
                             color = SuccessMint,
                             modifier = Modifier.padding(10.dp)
@@ -568,8 +589,8 @@ fun PayFirstCheckoutDialog(
 
 @Composable
 fun SellMarketItemDialog(
-    displayCurrency: String,
-    defaultLocation: String = "Kampala • City Center",
+    activeCountry: CountryCurrency,
+    defaultLocation: String = "${activeCountry.countryName} • City Hub",
     isProcessing: Boolean,
     onPublish: (
         title: String,
@@ -589,11 +610,12 @@ fun SellMarketItemDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val displayCurrency = activeCountry.currencyCode
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("Electronics") }
     var condition by remember { mutableStateOf("Brand New") }
-    var location by remember { mutableStateOf(defaultLocation) }
+    var location by remember(activeCountry.isoCode) { mutableStateOf(defaultLocation) }
     var priceInput by remember { mutableStateOf("") }
     var deliveryFeeInput by remember { mutableStateOf("0") }
     var estimatedDays by remember { mutableStateOf("1-2 days") }
@@ -615,39 +637,175 @@ fun SellMarketItemDialog(
     val feeUgx = if (enteredFee <= 0.0) 0.0 else CountryCurrencyHelper.convertAmount(enteredFee, displayCurrency, "UGX")
     val parsedStock = (stockInput.toIntOrNull() ?: 0).coerceIn(0, 9999)
 
+    val fairAssessment = remember(enteredPrice, enteredFee, category, condition, activeCountry.isoCode) {
+        MarketPricingHelper.assessListingPrice(
+            enteredLocalPrice = enteredPrice,
+            enteredLocalDeliveryFee = enteredFee,
+            category = category,
+            condition = condition,
+            country = activeCountry
+        )
+    }
+    val hasResolvedImageUrl = remember(imageUrlInput) {
+        CloudflareR2Client.resolveProductImageUrl(imageUrlInput).isNotBlank()
+    }
+    val hasUploadedPhoto = pickedImageUri != null || hasResolvedImageUrl
+
+    val verdictColor = when (fairAssessment.verdict) {
+        FairPriceVerdict.GREAT_DEAL, FairPriceVerdict.FAIR_PRICE -> SuccessMint
+        FairPriceVerdict.SLIGHTLY_HIGH -> WarningAmber
+        FairPriceVerdict.TOO_LOW, FairPriceVerdict.OVERPRICED_BLOCKED -> PulseCoral
+        FairPriceVerdict.EMPTY -> MistGray
+    }
+
     AlertDialog(
         onDismissRequest = { if (!isProcessing) onDismiss() },
         containerColor = ObsidianSurface,
         titleContentColor = Color.White,
         textContentColor = Color.White,
-        title = { Text("Sell on Elijah Market", fontWeight = FontWeight.Bold) },
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Post Product on Elijah Market", fontWeight = FontWeight.Bold)
+                Text(
+                    text = "${activeCountry.flagEmoji} ${activeCountry.countryName} (${activeCountry.currencyCode}) • Fair Pricing Active",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SuccessMint
+                )
+            }
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(
-                    onClick = {
-                        photoPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
+                // Visual Product Photo Upload Box with Live Preview
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = ObsidianElevated,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(148.dp)
+                        .border(
+                            width = 1.dp,
+                            color = if (hasUploadedPhoto) SuccessMint.copy(alpha = 0.7f) else WarningAmber.copy(alpha = 0.55f),
+                            shape = RoundedCornerShape(16.dp)
+                        )
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(enabled = !isProcessing) {
+                            photoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
                         .testTag("sell_pick_photo_button")
                 ) {
-                    Icon(Icons.Rounded.AddAPhoto, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (pickedImageUri != null) "Photo Attached ✓ (Tap to Change)" else "Add Product Photo (Optional)",
-                        color = if (pickedImageUri != null) SuccessMint else Color.White
-                    )
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        when {
+                            pickedImageUri != null -> {
+                                AsyncImage(
+                                    model = remember(pickedImageUri) {
+                                        ImageRequest.Builder(context)
+                                            .data(pickedImageUri)
+                                            .crossfade(true)
+                                            .build()
+                                    },
+                                    contentDescription = "Uploaded product photo preview",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color.Black.copy(alpha = 0.65f),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Photo Ready ✓ • Tap to Change",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = SuccessMint,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { pickedImageUri = null },
+                                    modifier = Modifier.align(Alignment.TopEnd)
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color.Black.copy(alpha = 0.7f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Remove uploaded photo",
+                                            tint = Color.White,
+                                            modifier = Modifier.padding(6.dp).size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            hasResolvedImageUrl -> {
+                                MarketImageVisual(
+                                    imageBase64 = "",
+                                    imageUrl = imageUrlInput,
+                                    emoji = selectedEmoji,
+                                    accentHex = "#00F0FF",
+                                    contentDescription = "Product image preview",
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color.Black.copy(alpha = 0.65f),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Cloud Image Preview • Tap to Upload Photo",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = NeonCyan,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            else -> {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(12.dp)
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = WarningAmber.copy(alpha = 0.18f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AddAPhoto,
+                                            contentDescription = null,
+                                            tint = WarningAmber,
+                                            modifier = Modifier.padding(10.dp).size(24.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "Tap to Upload Product Image",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Required • Pick a clear photo from your device",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MistGray
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 OutlinedTextField(
                     value = imageUrlInput,
                     onValueChange = { imageUrlInput = it },
-                    label = { Text("Cloudflare R2 Image Key or URL (Optional)") },
+                    label = { Text("Or Paste Image URL / R2 Key (Optional)") },
                     placeholder = { Text("IPHONE13.jpg, iphone12.webp or https://...") },
                     singleLine = true,
                     modifier = Modifier
@@ -720,7 +878,15 @@ fun SellMarketItemDialog(
                     OutlinedTextField(
                         value = priceInput,
                         onValueChange = { priceInput = it },
-                        label = { Text("Price ($displayCurrency)") },
+                        label = { Text("Price (${activeCountry.currencyCode})") },
+                        placeholder = {
+                            val example = if (activeCountry.decimals == 0) {
+                                "%.0f".format(java.util.Locale.US, fairAssessment.band.suggestedLocal)
+                            } else {
+                                "%.2f".format(java.util.Locale.US, fairAssessment.band.suggestedLocal)
+                            }
+                            Text(example)
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier
@@ -735,6 +901,72 @@ fun SellMarketItemDialog(
                         singleLine = true,
                         modifier = Modifier.weight(0.9f)
                     )
+                }
+
+                // Live Country-Aware Fair Price Guardrail Card
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = verdictColor.copy(alpha = 0.12f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, verdictColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = when (fairAssessment.verdict) {
+                                    FairPriceVerdict.GREAT_DEAL, FairPriceVerdict.FAIR_PRICE -> Icons.Rounded.CheckCircle
+                                    FairPriceVerdict.TOO_LOW, FairPriceVerdict.OVERPRICED_BLOCKED, FairPriceVerdict.SLIGHTLY_HIGH -> Icons.Rounded.WarningAmber
+                                    FairPriceVerdict.EMPTY -> Icons.Rounded.Public
+                                },
+                                contentDescription = null,
+                                tint = verdictColor,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = fairAssessment.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = verdictColor,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            text = fairAssessment.detail,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MistGray
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item {
+                                FilterChip(
+                                    selected = false,
+                                    onClick = {
+                                        val s = fairAssessment.band.suggestedLocal
+                                        priceInput = if (activeCountry.decimals == 0) {
+                                            s.toLong().toString()
+                                        } else {
+                                            "%.2f".format(java.util.Locale.US, s)
+                                        }
+                                    },
+                                    label = {
+                                        Text("Use Fair Price: ${formatWalletAmount(fairAssessment.band.suggestedLocal, displayCurrency)}")
+                                    }
+                                )
+                            }
+                            item {
+                                FilterChip(
+                                    selected = enteredFee == 0.0,
+                                    onClick = { deliveryFeeInput = "0" },
+                                    label = { Text("Free Delivery") }
+                                )
+                            }
+                        }
+                    }
                 }
 
                 Row(
@@ -779,6 +1011,14 @@ fun SellMarketItemDialog(
                         )
                     }
                 }
+
+                if (!hasUploadedPhoto) {
+                    Text(
+                        text = "Upload a product photo above (or select an image URL) before publishing.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = WarningAmber
+                    )
+                }
             }
         },
         confirmButton = {
@@ -800,7 +1040,12 @@ fun SellMarketItemDialog(
                         imageUrlInput
                     )
                 },
-                enabled = title.trim().length >= 2 && priceUgx >= 1000.0 && parsedStock >= 1 && !isProcessing,
+                enabled = title.trim().length >= 2 &&
+                    hasUploadedPhoto &&
+                    priceUgx >= 1000.0 &&
+                    fairAssessment.isAllowedToPublish &&
+                    parsedStock >= 1 &&
+                    !isProcessing,
                 colors = ButtonDefaults.buttonColors(containerColor = SuccessMint),
                 modifier = Modifier.testTag("publish_market_item_button")
             ) {
@@ -808,11 +1053,139 @@ fun SellMarketItemDialog(
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.Black)
                     Spacer(modifier = Modifier.width(6.dp))
                 }
-                Text("Publish Item", color = Color.Black, fontWeight = FontWeight.Bold)
+                Text("Publish Product", color = Color.Black, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isProcessing) {
+                Text("Cancel", color = MistGray)
+            }
+        }
+    )
+}
+
+@Composable
+fun MarketCountryPickerDialog(
+    currentCountry: CountryCurrency,
+    onSelectCountry: (CountryCurrency) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var filter by remember { mutableStateOf("") }
+    val filteredCountries = remember(filter) {
+        val q = filter.trim().lowercase()
+        if (q.isEmpty()) CountryCurrencyHelper.supportedCountries
+        else CountryCurrencyHelper.supportedCountries.filter {
+            it.countryName.lowercase().contains(q) ||
+                it.currencyCode.lowercase().contains(q) ||
+                it.isoCode.lowercase().contains(q)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianSurface,
+        titleContentColor = Color.White,
+        textContentColor = Color.White,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Select Your Country", fontWeight = FontWeight.Bold)
+                Text(
+                    text = "Market prices adapt fairly to your local country & currency",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MistGray
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = filter,
+                    onValueChange = { filter = it },
+                    placeholder = { Text("Search country or currency...") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(300.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(filteredCountries, key = { it.isoCode }) { country ->
+                        val isSelected = country.isoCode == currentCountry.isoCode
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isSelected) WarningAmber.copy(alpha = 0.16f) else ObsidianElevated,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(
+                                    1.dp,
+                                    if (isSelected) WarningAmber else ObsidianOutline,
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onSelectCountry(country) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${country.flagEmoji} ${country.countryName}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                )
+                                Text(
+                                    text = "${country.currencyCode} (${country.currencySymbol})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isSelected) WarningAmber else SuccessMint,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = MistGray)
+            }
+        }
+    )
+}
+
+@Composable
+fun SignInToSellDialog(
+    onSignInClick: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianSurface,
+        titleContentColor = Color.White,
+        textContentColor = Color.White,
+        title = { Text("Sign In to Post Products", fontWeight = FontWeight.Bold) },
+        text = {
+            Text(
+                text = "Only logged-in users can upload product photos, set fair country prices, and publish live listings on Elijah Market.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MistGray
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onSignInClick,
+                colors = ButtonDefaults.buttonColors(containerColor = WarningAmber),
+                modifier = Modifier.testTag("market_sign_in_to_sell_button")
+            ) {
+                Text("Sign In Now", color = Color.Black, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
                 Text("Cancel", color = MistGray)
             }
         }

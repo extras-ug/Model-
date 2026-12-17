@@ -123,6 +123,8 @@ class MarketplaceRepository(
             accentHex = doc.getString("accentHex").orEmpty().ifBlank { "#F59E0B" },
             imageBase64 = doc.getString("imageBase64").orEmpty(),
             imageUrl = doc.getString("imageUrl").orEmpty(),
+            originCountryIso = doc.getString("originCountryIso").orEmpty().ifBlank { "UG" },
+            originCurrency = doc.getString("originCurrency").orEmpty().ifBlank { "UGX" },
             status = doc.getString("status").orEmpty().ifBlank { "ACTIVE" },
             createdAt = doc.millis("createdAt"),
             updatedAt = doc.millis("updatedAt")
@@ -239,6 +241,8 @@ class MarketplaceRepository(
                     "emoji" to item.emoji,
                     "accentHex" to item.accentHex,
                     "imageBase64" to "",
+                    "originCountryIso" to item.originCountryIso,
+                    "originCurrency" to item.originCurrency,
                     "status" to "ACTIVE",
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -273,7 +277,8 @@ class MarketplaceRepository(
         sellerWalletId: String,
         context: Context? = null,
         imageUri: Uri? = null,
-        imageUrl: String = ""
+        imageUrl: String = "",
+        originCountryIso: String = "UG"
     ): Result<MarketItem> = try {
         val uid = if (isGuestMode) GuestLocalStore.GUEST_USER_ID else requireUid()
         val cleanTitle = title.trim().take(100)
@@ -285,6 +290,16 @@ class MarketplaceRepository(
         val cleanPrice = roundUgx(priceUgx)
         require(cleanPrice in 1_000.0..500_000_000.0) { "Enter a price between UGX 1,000 and UGX 500,000,000." }
         val cleanDeliveryFee = roundUgx(deliveryFeeUgx).coerceIn(0.0, 5_000_000.0)
+        val originCountry = com.example.data.model.CountryCurrencyHelper.findByIso(originCountryIso)
+            ?: com.example.data.model.CountryCurrencyHelper.defaultUganda
+        val fairError = com.example.data.model.MarketPricingHelper.validateFairListingUgx(
+            category = cleanCategory,
+            condition = cleanCondition,
+            priceUgx = cleanPrice,
+            deliveryFeeUgx = cleanDeliveryFee,
+            originCountryIso = originCountry.isoCode
+        )
+        require(fairError == null) { fairError ?: "Please enter a fair market price." }
         val cleanStock = stock.coerceIn(1, 9999)
         val cleanDays = estimatedDays.trim().ifBlank { "1-2 days" }.take(32)
         val cleanEmoji = emoji.trim().ifBlank { "🛍️" }.take(8)
@@ -318,6 +333,8 @@ class MarketplaceRepository(
             accentHex = "#10B981",
             imageBase64 = encodedImage,
             imageUrl = cleanImageUrl,
+            originCountryIso = originCountry.isoCode,
+            originCurrency = originCountry.currencyCode,
             status = "ACTIVE",
             createdAt = now,
             updatedAt = now
@@ -345,6 +362,8 @@ class MarketplaceRepository(
                 "soldCount" to 0,
                 "emoji" to item.emoji,
                 "accentHex" to item.accentHex,
+                "originCountryIso" to item.originCountryIso,
+                "originCurrency" to item.originCurrency,
                 "status" to "ACTIVE",
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -430,7 +449,8 @@ class MarketplaceRepository(
         buyerPhone: String,
         deliveryAddress: String,
         deliveryNote: String,
-        buyerWalletDocId: String
+        buyerWalletDocId: String,
+        viewerCountryIso: String = "UG"
     ): Result<MarketOrder> = try {
         val buyerUid = if (isGuestMode) GuestLocalStore.GUEST_USER_ID else requireUid()
         require(item.sellerUid != buyerUid) { "You cannot buy your own listing." }
@@ -440,8 +460,17 @@ class MarketplaceRepository(
         val cleanPhone = buyerPhone.trim().take(25)
         require(cleanPhone.length >= 7) { "Enter a reachable phone number for courier delivery." }
         val cleanNote = deliveryNote.trim().take(160)
-        val unitUgx = roundUgx(item.priceUgx)
-        val delivUgx = roundUgx(item.deliveryFeeUgx)
+        val viewerCountry = CountryCurrencyHelper.findByIso(viewerCountryIso) ?: CountryCurrencyHelper.defaultUganda
+        val unitUgx = com.example.data.model.MarketPricingHelper.countryAdjustedUgx(
+            baseUgx = item.priceUgx,
+            originCountryIso = item.originCountryIso,
+            viewerCountry = viewerCountry
+        )
+        val delivUgx = com.example.data.model.MarketPricingHelper.countryAdjustedDeliveryUgx(
+            baseFeeUgx = item.deliveryFeeUgx,
+            originCountryIso = item.originCountryIso,
+            viewerCountry = viewerCountry
+        )
         val totalUgx = roundUgx((unitUgx * qty) + delivUgx)
         val tracking = generateTrackingCode()
         val orderId = "mord_${UUID.randomUUID().toString().replace("-", "").take(14)}"
@@ -452,8 +481,19 @@ class MarketplaceRepository(
             val currentItem = guestItems.value.firstOrNull { it.id == item.id }
                 ?: error("This item is no longer available.")
             require(currentItem.stock >= qty) { "Only ${currentItem.stock} left in stock." }
+            val guestUnitUgx = com.example.data.model.MarketPricingHelper.countryAdjustedUgx(
+                baseUgx = currentItem.priceUgx,
+                originCountryIso = currentItem.originCountryIso,
+                viewerCountry = viewerCountry
+            )
+            val guestDelivUgx = com.example.data.model.MarketPricingHelper.countryAdjustedDeliveryUgx(
+                baseFeeUgx = currentItem.deliveryFeeUgx,
+                originCountryIso = currentItem.originCountryIso,
+                viewerCountry = viewerCountry
+            )
+            val guestTotalUgx = roundUgx((guestUnitUgx * qty) + guestDelivUgx)
             guestStore?.debitWalletForMarketPurchase(
-                totalUgx = totalUgx,
+                totalUgx = guestTotalUgx,
                 itemTitle = "${qty}x ${currentItem.title}",
                 sellerName = currentItem.sellerName,
                 trackingCode = tracking
@@ -489,9 +529,9 @@ class MarketplaceRepository(
                 deliveryNote = cleanNote,
                 participantUids = participants,
                 quantity = qty,
-                unitPriceUgx = currentItem.priceUgx,
-                deliveryFeeUgx = currentItem.deliveryFeeUgx,
-                totalUgx = roundUgx((currentItem.priceUgx * qty) + currentItem.deliveryFeeUgx),
+                unitPriceUgx = guestUnitUgx,
+                deliveryFeeUgx = guestDelivUgx,
+                totalUgx = guestTotalUgx,
                 paymentMethod = "ELIJAH_WALLET",
                 paymentStatus = "PAID",
                 deliveryStatus = "PAID_CONFIRMED",
@@ -530,8 +570,19 @@ class MarketplaceRepository(
                 require(itemSnap.exists()) { "This item is no longer available." }
                 val curStock = (itemSnap.get("stock") as? Number)?.toInt() ?: 0
                 val curSold = (itemSnap.get("soldCount") as? Number)?.toInt() ?: 0
-                val livePriceUgx = roundUgx((itemSnap.get("priceUgx") as? Number)?.toDouble() ?: unitUgx)
-                val liveFeeUgx = roundUgx((itemSnap.get("deliveryFeeUgx") as? Number)?.toDouble() ?: delivUgx)
+                val liveOriginIso = itemSnap.getString("originCountryIso").orEmpty().ifBlank { item.originCountryIso }
+                val rawLivePriceUgx = roundUgx((itemSnap.get("priceUgx") as? Number)?.toDouble() ?: item.priceUgx)
+                val rawLiveFeeUgx = roundUgx((itemSnap.get("deliveryFeeUgx") as? Number)?.toDouble() ?: item.deliveryFeeUgx)
+                val livePriceUgx = com.example.data.model.MarketPricingHelper.countryAdjustedUgx(
+                    baseUgx = rawLivePriceUgx,
+                    originCountryIso = liveOriginIso,
+                    viewerCountry = viewerCountry
+                )
+                val liveFeeUgx = com.example.data.model.MarketPricingHelper.countryAdjustedDeliveryUgx(
+                    baseFeeUgx = rawLiveFeeUgx,
+                    originCountryIso = liveOriginIso,
+                    viewerCountry = viewerCountry
+                )
                 val serverTotalUgx = roundUgx((livePriceUgx * qty) + liveFeeUgx)
                 require(curStock >= qty) { "Only $curStock left in stock." }
 
@@ -685,7 +736,8 @@ class MarketplaceRepository(
         buyerEmail: String,
         paymentPhone: String,
         deliveryAddress: String,
-        deliveryNote: String
+        deliveryNote: String,
+        viewerCountryIso: String = "UG"
     ): Result<Pair<MarketOrder, String>> = try {
         val buyerUid = if (isGuestMode) GuestLocalStore.GUEST_USER_ID else requireUid()
         require(item.sellerUid != buyerUid) { "You cannot buy your own listing." }
@@ -697,8 +749,17 @@ class MarketplaceRepository(
         require(cleanPhone.count { it.isDigit() } in 9..15) { "Enter a valid ELIJAH phone number." }
         val cleanNote = deliveryNote.trim().take(160)
 
-        val unitUgx = roundUgx(item.priceUgx)
-        val feeUgx = roundUgx(item.deliveryFeeUgx)
+        val viewerCountry = CountryCurrencyHelper.findByIso(viewerCountryIso) ?: CountryCurrencyHelper.defaultUganda
+        val unitUgx = com.example.data.model.MarketPricingHelper.countryAdjustedUgx(
+            baseUgx = item.priceUgx,
+            originCountryIso = item.originCountryIso,
+            viewerCountry = viewerCountry
+        )
+        val feeUgx = com.example.data.model.MarketPricingHelper.countryAdjustedDeliveryUgx(
+            baseFeeUgx = item.deliveryFeeUgx,
+            originCountryIso = item.originCountryIso,
+            viewerCountry = viewerCountry
+        )
         val totalUgx = roundUgx((unitUgx * qty) + feeUgx)
         val ref = ObPayClient.generateReference()
 
@@ -1117,11 +1178,25 @@ class MarketplaceRepository(
 
     private suspend fun encodeCompressedMarketImage(context: Context, uri: Uri): String =
         withContext(Dispatchers.IO) {
-            val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: error("Could not read selected product photo")
-            val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
-                ?: error("Unsupported image format")
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, bounds)
+            } ?: error("Could not read selected product photo")
+
             val maxSide = 720
+            var sampleSize = 1
+            while ((bounds.outWidth / sampleSize) > maxSide * 2 || (bounds.outHeight / sampleSize) > maxSide * 2) {
+                sampleSize *= 2
+            }
+
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val decoded = context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, decodeOpts)
+            } ?: error("Unsupported image format")
+
             val ratio = minOf(1f, maxSide.toFloat() / maxOf(decoded.width, decoded.height).toFloat())
             val scaled = if (ratio < 1f) {
                 Bitmap.createScaledBitmap(
@@ -1132,13 +1207,13 @@ class MarketplaceRepository(
                 )
             } else decoded
 
-            var quality = 72
+            var quality = 78
             var encoded: String
             do {
                 val out = ByteArrayOutputStream()
                 scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
                 encoded = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-                quality -= 12
+                quality -= 10
             } while (encoded.length > 320_000 && quality >= 24)
 
             if (scaled !== decoded) scaled.recycle()

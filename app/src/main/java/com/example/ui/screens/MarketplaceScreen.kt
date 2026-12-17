@@ -29,9 +29,11 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Storefront
@@ -49,6 +51,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -60,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -67,16 +71,21 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.auth.PhoneLoginHelper
 import com.example.data.model.BankAccount
+import com.example.data.model.CountryCurrency
 import com.example.data.model.CountryCurrencyHelper
 import com.example.data.model.ElijahMarketCatalog
 import com.example.data.model.MarketItem
 import com.example.data.model.MarketOrder
+import com.example.data.model.MarketPricingHelper
 import com.example.data.model.PersonAccount
+import com.example.ui.components.MarketCountryPickerDialog
 import com.example.ui.components.MarketOrderThumbnail
 import com.example.ui.components.MarketProductThumbnail
 import com.example.ui.components.PayFirstCheckoutDialog
 import com.example.ui.components.SellMarketItemDialog
+import com.example.ui.components.SignInToSellDialog
 import com.example.ui.components.formatTxTimestamp
 import com.example.ui.components.formatWalletAmount
 import com.example.ui.theme.MistGray
@@ -94,12 +103,14 @@ fun MarketplaceScreen(
     items: List<MarketItem>,
     orders: List<MarketOrder>,
     currentUserId: String,
+    isGuestMode: Boolean = false,
     bankAccount: BankAccount?,
     people: List<PersonAccount>,
     defaultUserName: String,
     defaultUserHandle: String,
     defaultUserPhone: String,
     isProcessing: Boolean,
+    onRequireSignIn: () -> Unit = {},
     onCreateListing: (
         title: String,
         description: String,
@@ -118,6 +129,7 @@ fun MarketplaceScreen(
         context: Context,
         imageUri: Uri?,
         imageUrl: String,
+        originCountryIso: String,
         onDone: () -> Unit
     ) -> Unit,
     onUpdateListingStockOrStatus: (MarketItem, Int, String) -> Unit,
@@ -130,6 +142,7 @@ fun MarketplaceScreen(
         deliveryAddress: String,
         deliveryNote: String,
         walletDocId: String,
+        viewerCountryIso: String,
         onDone: () -> Unit
     ) -> Unit,
     onPayFirstWithMobileMoney: (
@@ -139,16 +152,20 @@ fun MarketplaceScreen(
         paymentPhone: String,
         deliveryAddress: String,
         deliveryNote: String,
+        viewerCountryIso: String,
         onDone: () -> Unit
     ) -> Unit,
     onCompletePendingOrderWithWallet: (MarketOrder, String) -> Unit,
     onAdvanceDelivery: (MarketOrder, String) -> Unit
 ) {
+    val context = LocalContext.current
     var selectedSubTab by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("All") }
     var checkoutItem by remember { mutableStateOf<MarketItem?>(null) }
     var showSellDialog by remember { mutableStateOf(false) }
+    var showSignInPrompt by remember { mutableStateOf(false) }
+    var showCountryPicker by remember { mutableStateOf(false) }
 
     val ownerWallets = remember(people) {
         people.filter { it.isOwner && !it.isTreasury }
@@ -158,10 +175,29 @@ fun MarketplaceScreen(
             CountryCurrencyHelper.convertAmount(it.balance, it.currency, "UGX")
         }.firstOrNull()
     }
-    val displayCurrency = primaryWallet?.currency?.ifBlank { "USD" }
-        ?: bankAccount?.currency?.ifBlank { "USD" }
-        ?: "USD"
+    val detectedInitialCountry = remember(defaultUserPhone, primaryWallet?.currency, bankAccount?.currency) {
+        MarketPricingHelper.resolveUserCountry(
+            savedIsoCode = PhoneLoginHelper.getSavedCountryIso(context),
+            phoneNumber = defaultUserPhone,
+            walletCurrencyCode = primaryWallet?.currency ?: bankAccount?.currency,
+            deviceCountry = CountryCurrencyHelper.detectDeviceCountry(context)
+        )
+    }
+    var selectedCountryIso by remember(detectedInitialCountry.isoCode) {
+        mutableStateOf(detectedInitialCountry.isoCode)
+    }
+    val activeCountry = remember(selectedCountryIso) {
+        CountryCurrencyHelper.findByIso(selectedCountryIso) ?: CountryCurrencyHelper.defaultUganda
+    }
+    val displayCurrency = activeCountry.currencyCode
     val receivingWalletId = primaryWallet?.id ?: bankAccount?.accountId ?: currentUserId
+    val handleOpenSell = {
+        if (isGuestMode) {
+            showSignInPrompt = true
+        } else {
+            showSellDialog = true
+        }
+    }
 
     val filteredItems = remember(items, searchQuery, selectedCategory) {
         val q = searchQuery.trim().lowercase()
@@ -234,14 +270,75 @@ fun MarketplaceScreen(
                         )
                     }
                     Button(
-                        onClick = { showSellDialog = true },
+                        onClick = handleOpenSell,
                         colors = ButtonDefaults.buttonColors(containerColor = WarningAmber),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                         modifier = Modifier.testTag("market_open_sell_button")
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Sell Item", color = Color.Black, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (isGuestMode) "Sign In to Sell" else "Sell Item",
+                            color = Color.Black,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                // Active Country & Fair Pricing Selector Strip
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = ObsidianSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .border(1.dp, ObsidianOutline, RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { showCountryPicker = true }
+                        .testTag("market_country_selector")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Public,
+                                contentDescription = "Active country pricing",
+                                tint = SuccessMint,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "${activeCountry.flagEmoji} ${activeCountry.countryName} (${activeCountry.currencyCode})",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Fair Local Prices",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = SuccessMint,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "Change country",
+                                tint = MistGray,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
 
@@ -388,7 +485,7 @@ fun MarketplaceScreen(
                                 pair.forEach { item ->
                                     MarketGridItemCard(
                                         item = item,
-                                        displayCurrency = displayCurrency,
+                                        activeCountry = activeCountry,
                                         isOwnListing = item.sellerUid == currentUserId,
                                         onClick = { checkoutItem = item },
                                         modifier = Modifier.weight(1f)
@@ -472,10 +569,10 @@ fun MarketplaceScreen(
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold
                             )
-                            OutlinedButton(onClick = { showSellDialog = true }) {
+                            OutlinedButton(onClick = handleOpenSell) {
                                 Icon(Icons.Rounded.Add, contentDescription = null, tint = SuccessMint, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Post Item", color = Color.White)
+                                Text(if (isGuestMode) "Sign In to Post" else "Post Item", color = Color.White)
                             }
                         }
                     }
@@ -483,15 +580,19 @@ fun MarketplaceScreen(
                     if (myListings.isEmpty()) {
                         item {
                             EmptyFinanceCard(
-                                title = "Start selling on Elijah Market",
-                                subtitle = "Post electronics, fashion, or gear like Jiji & Jumia. Buyers pay first before you deliver."
+                                title = if (isGuestMode) "Sign in to sell on Elijah Market" else "Start selling on Elijah Market",
+                                subtitle = if (isGuestMode) {
+                                    "Log in with Google or Phone to upload product photos, set fair prices in your country, and receive pay-first orders."
+                                } else {
+                                    "Post electronics, fashion, or gear like Jiji & Jumia. Upload a photo and set a fair local price."
+                                }
                             )
                         }
                     } else {
                         items(myListings, key = { "mine_${it.id}" }) { item ->
                             SellerListingCard(
                                 item = item,
-                                displayCurrency = displayCurrency,
+                                activeCountry = activeCountry,
                                 onRestock = { onUpdateListingStockOrStatus(item, item.stock + 5, "ACTIVE") },
                                 onTogglePause = {
                                     val nextStatus = if (item.status == "PAUSED") "ACTIVE" else "PAUSED"
@@ -511,18 +612,18 @@ fun MarketplaceScreen(
             item = item,
             currentUserId = currentUserId,
             ownerWallets = ownerWallets,
-            displayCurrency = displayCurrency,
+            viewerCountry = activeCountry,
             defaultBuyerName = defaultUserName,
             defaultPhone = defaultUserPhone,
             isProcessing = isProcessing,
             onPayWithWallet = { qty, bName, bPhone, address, note, walletId ->
-                onPayFirstWithWallet(item, qty, bName, bPhone, address, note, walletId) {
+                onPayFirstWithWallet(item, qty, bName, bPhone, address, note, walletId, activeCountry.isoCode) {
                     checkoutItem = null
                     selectedSubTab = 1
                 }
             },
             onPayWithMobileMoney = { qty, bName, pPhone, address, note ->
-                onPayFirstWithMobileMoney(item, qty, bName, pPhone, address, note) {
+                onPayFirstWithMobileMoney(item, qty, bName, pPhone, address, note, activeCountry.isoCode) {
                     checkoutItem = null
                     selectedSubTab = 1
                 }
@@ -531,9 +632,9 @@ fun MarketplaceScreen(
         )
     }
 
-    if (showSellDialog) {
+    if (showSellDialog && !isGuestMode) {
         SellMarketItemDialog(
-            displayCurrency = displayCurrency,
+            activeCountry = activeCountry,
             isProcessing = isProcessing,
             onPublish = { title, desc, cat, cond, loc, priceUgx, feeUgx, days, stock, emoji, ctx, uri, imgUrl ->
                 onCreateListing(
@@ -553,7 +654,8 @@ fun MarketplaceScreen(
                     receivingWalletId,
                     ctx,
                     uri,
-                    imgUrl
+                    imgUrl,
+                    activeCountry.isoCode
                 ) {
                     showSellDialog = false
                     selectedSubTab = 2
@@ -562,17 +664,40 @@ fun MarketplaceScreen(
             onDismiss = { showSellDialog = false }
         )
     }
+
+    if (showSignInPrompt) {
+        SignInToSellDialog(
+            onSignInClick = {
+                showSignInPrompt = false
+                onRequireSignIn()
+            },
+            onDismiss = { showSignInPrompt = false }
+        )
+    }
+
+    if (showCountryPicker) {
+        MarketCountryPickerDialog(
+            currentCountry = activeCountry,
+            onSelectCountry = { chosen ->
+                selectedCountryIso = chosen.isoCode
+                PhoneLoginHelper.saveLoginCountry(context, chosen.isoCode, chosen.currencyCode)
+                showCountryPicker = false
+            },
+            onDismiss = { showCountryPicker = false }
+        )
+    }
 }
 
 @Composable
 private fun MarketGridItemCard(
     item: MarketItem,
-    displayCurrency: String,
+    activeCountry: CountryCurrency,
     isOwnListing: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val displayPrice = CountryCurrencyHelper.convertAmount(item.priceUgx, "UGX", displayCurrency)
+    val displayCurrency = activeCountry.currencyCode
+    val displayPrice = MarketPricingHelper.displayUnitPrice(item, activeCountry)
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = ObsidianSurface,
@@ -649,7 +774,7 @@ private fun MarketGridItemCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 if (item.originalPriceUgx > item.priceUgx) {
-                    val oldDisplay = CountryCurrencyHelper.convertAmount(item.originalPriceUgx, "UGX", displayCurrency)
+                    val oldDisplay = MarketPricingHelper.displayOriginalPrice(item, activeCountry)
                     Text(
                         text = formatWalletAmount(oldDisplay, displayCurrency),
                         style = MaterialTheme.typography.labelSmall,
@@ -658,6 +783,12 @@ private fun MarketGridItemCard(
                         maxLines = 1
                     )
                 }
+                Text(
+                    text = "${activeCountry.flagEmoji} Fair Price ✓",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SuccessMint,
+                    maxLines = 1
+                )
             }
 
             Row(
@@ -958,12 +1089,13 @@ private fun SellerOrderDispatchCard(
 @Composable
 private fun SellerListingCard(
     item: MarketItem,
-    displayCurrency: String,
+    activeCountry: CountryCurrency,
     onRestock: () -> Unit,
     onTogglePause: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val displayPrice = CountryCurrencyHelper.convertAmount(item.priceUgx, "UGX", displayCurrency)
+    val displayCurrency = activeCountry.currencyCode
+    val displayPrice = MarketPricingHelper.displayUnitPrice(item, activeCountry)
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = ObsidianSurface,

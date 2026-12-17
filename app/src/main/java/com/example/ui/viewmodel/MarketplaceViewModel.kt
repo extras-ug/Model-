@@ -69,6 +69,7 @@ class MarketplaceViewModel(
         context: Context? = null,
         imageUri: Uri? = null,
         imageUrl: String = "",
+        originCountryIso: String = "UG",
         onSuccess: (MarketItem) -> Unit = {}
     ) {
         if (_isProcessing.value) return
@@ -92,7 +93,8 @@ class MarketplaceViewModel(
                     sellerWalletId = sellerWalletId,
                     context = context,
                     imageUri = imageUri,
-                    imageUrl = imageUrl
+                    imageUrl = imageUrl,
+                    originCountryIso = originCountryIso
                 ).onSuccess { item ->
                     _statusMessage.value = "Listed \"${item.title}\" on Elijah Market"
                     onSuccess(item)
@@ -129,6 +131,7 @@ class MarketplaceViewModel(
         deliveryAddress: String,
         deliveryNote: String,
         buyerWalletDocId: String,
+        viewerCountryIso: String = "UG",
         onOrderCreated: (MarketOrder) -> Unit = {}
     ) {
         if (_isProcessing.value) return
@@ -142,7 +145,8 @@ class MarketplaceViewModel(
                     buyerPhone = buyerPhone,
                     deliveryAddress = deliveryAddress,
                     deliveryNote = deliveryNote,
-                    buyerWalletDocId = buyerWalletDocId
+                    buyerWalletDocId = buyerWalletDocId,
+                    viewerCountryIso = viewerCountryIso
                 ).onSuccess { order ->
                     _statusMessage.value = "Payment confirmed! Delivery ${order.trackingCode} scheduled."
                     onOrderCreated(order)
@@ -163,6 +167,7 @@ class MarketplaceViewModel(
         paymentPhone: String,
         deliveryAddress: String,
         deliveryNote: String,
+        viewerCountryIso: String = "UG",
         onOrderCreated: (MarketOrder, String) -> Unit = { _, _ -> }
     ) {
         if (_isProcessing.value) return
@@ -176,7 +181,8 @@ class MarketplaceViewModel(
                     buyerEmail = buyerEmail,
                     paymentPhone = paymentPhone,
                     deliveryAddress = deliveryAddress,
-                    deliveryNote = deliveryNote
+                    deliveryNote = deliveryNote,
+                    viewerCountryIso = viewerCountryIso
                 ).onSuccess { (order, message) ->
                     _statusMessage.value = if (order.isPaid) {
                         "Payment confirmed! Delivery ${order.trackingCode} scheduled."
