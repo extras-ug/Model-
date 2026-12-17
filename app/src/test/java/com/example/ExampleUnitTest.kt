@@ -694,7 +694,7 @@ class ExampleUnitTest {
 
     @Test
     fun cloudflareR2Iphone13IntegratesWithMarketAndPresignsCleanly() = runBlocking {
-        // Starter catalog features Apple iPhone 13 with Cloudflare R2 bucket Elijah/IPHONE13.jpg
+        // Starter catalog features Apple iPhone 13 with Cloudflare R2 bucket elijah/IPHONE13.jpg
         val store = GuestLocalStore()
         store.applyLoginPhone("0732884216")
         val repo = com.example.data.repository.MarketplaceRepository(
@@ -708,24 +708,43 @@ class ExampleUnitTest {
         val iphone13 = items.firstOrNull { it.id == "mkt_express_iphone_13" }
         assertNotNull(iphone13)
         assertEquals(
-            "https://c5ff48ab1c7a60aa83c7e1ed3e9d12d8.r2.cloudflarestorage.com/Elijah/IPHONE13.jpg",
+            "https://c5ff48ab1c7a60aa83c7e1ed3e9d12d8.r2.cloudflarestorage.com/elijah/IPHONE13.jpg",
             iphone13!!.imageUrl
         )
 
-        // Presigned S3 GET URL signing works cleanly for Cloudflare R2
+        val iphone12 = items.firstOrNull { it.id == "mkt_express_iphone_12" }
+        assertNotNull(iphone12)
+        assertEquals(
+            "https://c5ff48ab1c7a60aa83c7e1ed3e9d12d8.r2.cloudflarestorage.com/elijah/iphone12.webp",
+            iphone12!!.imageUrl
+        )
+
+        // Presigned S3 GET URL signing works cleanly even if R2_PUBLIC_BASE_URL was set to the S3 API endpoint,
+        // and legacy /Elijah/iphone13.jpg references normalize cleanly to /elijah/IPHONE13.jpg
         val presigned = com.example.storage.CloudflareR2Client.resolveProductImageUrl(
-            raw = iphone13.imageUrl,
+            raw = "https://c5ff48ab1c7a60aa83c7e1ed3e9d12d8.r2.cloudflarestorage.com/Elijah/iphone13.jpg",
+            accessKeyId = "AKIAEXAMPLEKEY123",
+            secretAccessKey = "secretExampleKeyValue456",
+            publicBaseUrl = "https://c5ff48ab1c7a60aa83c7e1ed3e9d12d8.r2.cloudflarestorage.com",
+            nowMillis = 1_765_958_400_000L
+        )
+        assertTrue(presigned.startsWith("https://c5ff48ab1c7a60aa83c7e1ed3e9d12d8.r2.cloudflarestorage.com/elijah/IPHONE13.jpg?"))
+        assertTrue(presigned.contains("X-Amz-Algorithm=AWS4-HMAC-SHA256"))
+        assertTrue(presigned.contains("auto%2Fs3%2Faws4_request"))
+        assertTrue(presigned.contains("X-Amz-Signature="))
+
+        // Presigned S3 GET URL for iphone12.webp normalizes uppercase/mixed input back to lowercase iphone12.webp
+        val presigned12 = com.example.storage.CloudflareR2Client.resolveProductImageUrl(
+            raw = "IPHONE12.WEBP",
             accessKeyId = "AKIAEXAMPLEKEY123",
             secretAccessKey = "secretExampleKeyValue456",
             publicBaseUrl = "",
             nowMillis = 1_765_958_400_000L
         )
-        assertTrue(presigned.startsWith("https://c5ff48ab1c7a60aa83c7e1ed3e9d12d8.r2.cloudflarestorage.com/Elijah/IPHONE13.jpg?"))
-        assertTrue(presigned.contains("X-Amz-Algorithm=AWS4-HMAC-SHA256"))
-        assertTrue(presigned.contains("auto%2Fs3%2Faws4_request"))
-        assertTrue(presigned.contains("X-Amz-Signature="))
+        assertTrue(presigned12.startsWith("https://c5ff48ab1c7a60aa83c7e1ed3e9d12d8.r2.cloudflarestorage.com/elijah/iphone12.webp?"))
+        assertTrue(presigned12.contains("X-Amz-Signature="))
 
-        // Public r2.dev base URL overrides S3 signing cleanly when set (and normalizes case to IPHONE13.jpg)
+        // Public r2.dev base URL overrides S3 signing cleanly when set (and normalizes case to IPHONE13.jpg / iphone12.webp)
         val publicUrl = com.example.storage.CloudflareR2Client.resolveProductImageUrl(
             raw = "iphone13.jpg",
             accessKeyId = "",
@@ -733,8 +752,15 @@ class ExampleUnitTest {
             publicBaseUrl = "https://pub-elijah-demo.r2.dev"
         )
         assertEquals("https://pub-elijah-demo.r2.dev/IPHONE13.jpg", publicUrl)
+        val publicUrl12 = com.example.storage.CloudflareR2Client.resolveProductImageUrl(
+            raw = "iphone12.webp",
+            accessKeyId = "",
+            secretAccessKey = "",
+            publicBaseUrl = "https://pub-elijah-demo.r2.dev"
+        )
+        assertEquals("https://pub-elijah-demo.r2.dev/iphone12.webp", publicUrl12)
 
-        // Seller creating a new item with bare key "IPHONE13.jpg" normalizes to canonical R2 bucket HTTPS URL
+        // Seller creating a new item with bare keys normalizes to canonical R2 bucket HTTPS URLs
         val customListing = repo.createMarketListing(
             title = "iPhone 13 256GB Starlight",
             description = "Clean unit with box",
@@ -754,9 +780,28 @@ class ExampleUnitTest {
         ).getOrThrow()
         assertEquals(com.example.storage.CloudflareR2Client.IPHONE_13_S3_URL, customListing.imageUrl)
 
+        val customListing12 = repo.createMarketListing(
+            title = "iPhone 12 64GB Blue",
+            description = "Clean unit",
+            category = "Phones",
+            condition = "Like New",
+            location = "Kampala",
+            priceUgx = 1_350_000.0,
+            deliveryFeeUgx = 0.0,
+            estimatedDays = "Same-day",
+            stock = 3,
+            emoji = "📱",
+            sellerName = "Elijah",
+            sellerHandle = "@elijah",
+            sellerPhone = "+256732884216",
+            sellerWalletId = GuestLocalStore.GUEST_USER_ID,
+            imageUrl = "iphone12.webp"
+        ).getOrThrow()
+        assertEquals(com.example.storage.CloudflareR2Client.IPHONE_12_S3_URL, customListing12.imageUrl)
+
         // Pay-first order propagates itemImageUrl into buyer's order receipt
         val order = repo.placePayFirstOrderWithWallet(
-            item = iphone13,
+            item = iphone12,
             quantity = 1,
             buyerName = "Elijah",
             buyerPhone = "+256732884216",
@@ -764,7 +809,7 @@ class ExampleUnitTest {
             deliveryNote = "Call at gate",
             buyerWalletDocId = GuestLocalStore.GUEST_USER_ID
         ).getOrThrow()
-        assertEquals(iphone13.imageUrl, order.itemImageUrl)
+        assertEquals(iphone12.imageUrl, order.itemImageUrl)
     }
 }
 

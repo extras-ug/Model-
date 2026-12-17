@@ -1416,7 +1416,7 @@ test("Marketplace R2 product imageUrl allows HTTPS R2 URLs and rejects insecure 
       emoji: "📱",
       accentHex: "#00F0FF",
       imageBase64: "",
-      imageUrl: "https://c5ff48ab1c7a60aa83c7e1ed3e9d12d8.r2.cloudflarestorage.com/Elijah/IPHONE13.jpg",
+      imageUrl: "https://c5ff48ab1c7a60aa83c7e1ed3e9d12d8.r2.cloudflarestorage.com/elijah/IPHONE13.jpg",
       status: "ACTIVE",
       createdAt: ts,
       updatedAt: ts,

@@ -648,7 +648,7 @@ fun SellMarketItemDialog(
                     value = imageUrlInput,
                     onValueChange = { imageUrlInput = it },
                     label = { Text("Cloudflare R2 Image Key or URL (Optional)") },
-                    placeholder = { Text("IPHONE13.jpg or https://...") },
+                    placeholder = { Text("IPHONE13.jpg, iphone12.webp or https://...") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -661,6 +661,14 @@ fun SellMarketItemDialog(
                                 imageUrlInput.trim() == CloudflareR2Client.IPHONE_13_S3_URL,
                             onClick = { imageUrlInput = CloudflareR2Client.IPHONE_13_KEY },
                             label = { Text("Use R2: IPHONE13.jpg") }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = imageUrlInput.trim().equals(CloudflareR2Client.IPHONE_12_KEY, ignoreCase = true) ||
+                                imageUrlInput.trim() == CloudflareR2Client.IPHONE_12_S3_URL,
+                            onClick = { imageUrlInput = CloudflareR2Client.IPHONE_12_KEY },
+                            label = { Text("Use R2: iphone12.webp") }
                         )
                     }
                 }

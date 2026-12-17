@@ -23,10 +23,12 @@ object CloudflareR2Client {
     const val ACCOUNT_ID = "c5ff48ab1c7a60aa83c7e1ed3e9d12d8"
     const val S3_HOST = "$ACCOUNT_ID.r2.cloudflarestorage.com"
     const val S3_API_ENDPOINT = "https://$S3_HOST"
-    const val BUCKET_NAME = "Elijah"
+    const val BUCKET_NAME = "elijah"
 
     const val IPHONE_13_KEY = "IPHONE13.jpg"
     const val IPHONE_13_S3_URL = "$S3_API_ENDPOINT/$BUCKET_NAME/$IPHONE_13_KEY"
+    const val IPHONE_12_KEY = "iphone12.webp"
+    const val IPHONE_12_S3_URL = "$S3_API_ENDPOINT/$BUCKET_NAME/$IPHONE_12_KEY"
 
     private const val REGION = "auto"
     private const val SERVICE = "s3"
@@ -50,12 +52,18 @@ object CloudflareR2Client {
     fun configuredSecretAccessKey(): String =
         readSecretSafe { BuildConfig.R2_SECRET_ACCESS_KEY }
 
+    fun isPublicCdnBaseUrl(url: String): Boolean {
+        val clean = url.trim().trimEnd('/')
+        return clean.startsWith("https://", ignoreCase = true) &&
+            !clean.contains(".r2.cloudflarestorage.com", ignoreCase = true)
+    }
+
     fun isConfiguredForMedia(
         accessKeyId: String = configuredAccessKeyId(),
         secretAccessKey: String = configuredSecretAccessKey(),
         publicBaseUrl: String = configuredPublicBaseUrl()
     ): Boolean {
-        val hasPublic = publicBaseUrl.trim().startsWith("https://", ignoreCase = true)
+        val hasPublic = isPublicCdnBaseUrl(publicBaseUrl)
         val hasKeys = accessKeyId.isNotBlank() && secretAccessKey.isNotBlank()
         return hasPublic || hasKeys
     }
@@ -93,6 +101,7 @@ object CloudflareR2Client {
         return when {
             extracted == null -> null
             extracted.equals(IPHONE_13_KEY, ignoreCase = true) -> IPHONE_13_KEY
+            extracted.equals(IPHONE_12_KEY, ignoreCase = true) -> IPHONE_12_KEY
             else -> extracted
         }
     }
@@ -127,7 +136,7 @@ object CloudflareR2Client {
         val objectKey = extractBucketObjectKey(trimmed)
         if (objectKey != null) {
             val cleanPublic = publicBaseUrl.trim().trimEnd('/')
-            if (cleanPublic.startsWith("https://", ignoreCase = true)) {
+            if (isPublicCdnBaseUrl(cleanPublic)) {
                 return "$cleanPublic/${encodeKeyPath(objectKey)}"
             }
             val cleanAk = accessKeyId.trim()
