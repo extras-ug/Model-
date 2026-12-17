@@ -103,7 +103,7 @@ object ElijahMarketCatalog {
 
     val paymentMethods = listOf(
         "ELIJAH_WALLET" to "Elijah Wallet",
-        "MOBILE_MONEY" to "Mobile Money (MTN / Airtel)"
+        "MOBILE_MONEY" to "ELIJAH Mobile Money"
     )
 
     fun starterItems(now: Long): List<MarketItem> = listOf(

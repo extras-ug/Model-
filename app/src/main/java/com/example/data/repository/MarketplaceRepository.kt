@@ -675,7 +675,7 @@ class MarketplaceRepository(
         val cleanAddress = deliveryAddress.trim().take(200)
         require(cleanAddress.length >= 4) { "Enter a delivery address before paying." }
         val cleanPhone = paymentPhone.trim().take(25)
-        require(cleanPhone.count { it.isDigit() } in 9..15) { "Enter a valid mobile money phone number." }
+        require(cleanPhone.count { it.isDigit() } in 9..15) { "Enter a valid ELIJAH phone number." }
         val cleanNote = deliveryNote.trim().take(160)
 
         val unitUgx = roundUgx(item.priceUgx)
@@ -807,11 +807,11 @@ class MarketplaceRepository(
                             "toAccountId" to sellerWalletDocId,
                             "fromAccountNumber" to displayPhone.take(24),
                             "toAccountNumber" to "MARKET",
-                            "fromName" to "Mobile Money",
+                            "fromName" to "ELIJAH",
                             "toName" to item.sellerName,
                             "participantUids" to participants,
                             "title" to "Market Order: ${qty}x ${item.title}".take(120),
-                            "subtitle" to "Paid via Mobile Money ($displayPhone)".take(160),
+                            "subtitle" to "Paid via ELIJAH ($displayPhone)".take(160),
                             "category" to TransactionCategory.TRANSFER.name,
                             "amount" to totalUgx,
                             "createdAt" to FieldValue.serverTimestamp()

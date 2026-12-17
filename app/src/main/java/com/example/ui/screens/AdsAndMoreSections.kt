@@ -406,7 +406,7 @@ fun AdsSectionContent(
                             FilterChip(
                                 selected = payWithMobileMoney,
                                 onClick = { payWithMobileMoney = true },
-                                label = { Text("Mobile Money") }
+                                label = { Text("ELIJAH") }
                             )
                         }
                         Text(
@@ -436,7 +436,7 @@ fun AdsSectionContent(
                         enabled = selectedReelId.isNotBlank() && totalCost > 0.0,
                         colors = ButtonDefaults.buttonColors(containerColor = SuccessMint)
                     ) {
-                        Text("Pay via Mobile Money", color = Color.Black, fontWeight = FontWeight.Bold)
+                        Text("Pay via ELIJAH", color = Color.Black, fontWeight = FontWeight.Bold)
                     }
                 } else {
                     Button(
@@ -560,8 +560,8 @@ fun MoreServicesSectionContent(
 
         item {
             ServiceActionRowCard(
-                title = "Mobile Money Payments",
-                subtitle = "Pay bills, add wallet funds & settle goals via MTN / Airtel",
+                title = "ELIJAH Mobile Money",
+                subtitle = "Pay bills, add wallet funds & settle goals via ELIJAH",
                 icon = Icons.Rounded.PhoneAndroid,
                 accent = SuccessMint,
                 buttonLabel = "Pay",
@@ -768,7 +768,7 @@ fun MoreServicesSectionContent(
                         FilterChip(
                             selected = payWithMobileMoney,
                             onClick = { payWithMobileMoney = true },
-                            label = { Text("Mobile Money") }
+                            label = { Text("ELIJAH") }
                         )
                     }
                 }
@@ -792,7 +792,7 @@ fun MoreServicesSectionContent(
                         enabled = referenceInput.isNotBlank() && parsed > 0.0,
                         colors = ButtonDefaults.buttonColors(containerColor = SuccessMint)
                     ) {
-                        Text("Pay via Mobile Money", color = Color.Black, fontWeight = FontWeight.Bold)
+                        Text("Pay via ELIJAH", color = Color.Black, fontWeight = FontWeight.Bold)
                     }
                 } else {
                     Button(

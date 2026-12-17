@@ -15,6 +15,7 @@ import com.example.data.model.ChatConversation
 import com.example.data.model.ChatMessage
 import com.example.data.model.ChatUploadState
 import com.example.data.model.FeedMode
+import com.example.data.model.LabServiceTier
 import com.example.data.model.LibraryVideoClip
 import com.example.data.model.LoanRecord
 import com.example.data.model.MainTab
@@ -805,7 +806,7 @@ class VibeReelViewModel(
                 _statusMessage.value = if (result.isConfirmedSettled) {
                     "Payment confirmed for ${purpose.label}"
                 } else {
-                    "Mobile money prompt sent to ${ObPayClient.formatPhoneForDisplay(intlPhone)}"
+                    "ELIJAH payment prompt sent to ${ObPayClient.formatPhoneForDisplay(intlPhone)}"
                 }
             } else {
                 _statusMessage.value = result.userMessage
@@ -815,6 +816,23 @@ class VibeReelViewModel(
 
     fun clearObPayLastResult() {
         _obPayState.update { it.copy(lastResult = null) }
+    }
+
+    fun purchaseLabPassWithWallet(
+        tier: LabServiceTier,
+        walletDocId: String = "",
+        onSuccess: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repository.purchaseLabPassWithWallet(tier, walletDocId)
+                .onSuccess {
+                    _statusMessage.value = "${tier.label} unlocked! All Lab tools are now active."
+                    onSuccess()
+                }
+                .onFailure { err ->
+                    _statusMessage.value = err.localizedMessage ?: "Lab purchase failed"
+                }
+        }
     }
 
     fun transferBetweenPeople(fromPersonId: String, toPersonId: String, amount: Double, note: String) {

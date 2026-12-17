@@ -27,29 +27,39 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Biotech
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FindReplace
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.OpenWith
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +70,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,16 +87,24 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.BankAccount
+import com.example.data.model.CountryCurrencyHelper
+import com.example.data.model.LabServiceTier
+import com.example.data.model.PersonAccount
 import com.example.data.model.SavedMoleculeRecord
 import com.example.data.model.TechProjectRecord
-import com.example.science.ChemElementSpec
+import com.example.data.model.UserProfile
+import com.example.payments.ObPayClient
+import com.example.payments.ObPayUiState
 import com.example.science.ElijahScienceUiState
 import com.example.science.LogicGateType
 import com.example.science.MoleculeEditorTool
 import com.example.science.MoleculeGraph
 import com.example.science.ScienceDomain
+import com.example.ui.components.formatWalletAmount
 import com.example.ui.components.parseHexColor
 import com.example.ui.theme.ElectricViolet
 import com.example.ui.theme.MistGray
@@ -97,11 +116,14 @@ import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.PulseCoral
 import com.example.ui.theme.SuccessMint
 import com.example.ui.theme.WarningAmber
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
- * Pure UI Screen for AI, Science & Chemistry Molecule Editing.
- * All chemistry, stoichiometry, and assistant logic runs instantaneously
- * on-device inside `com.example.science.ElijahScienceClient`.
+ * Paid Lab Service Screen for AI, Chemistry Molecule Editing & Tech Development.
+ * Features are unlocked with an active Lab Pass (Day Pass, Monthly Pro, or Lifetime Lab)
+ * purchased via Elijah Wallet or ELIJAH Mobile Money.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -141,9 +163,28 @@ fun ElijahScienceAiScreen(
     onUpdateApiConfig: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     onRunTechEval: () -> Unit = {},
     onSaveTechProject: (String) -> Unit = {},
-    onDeleteTechProject: (String) -> Unit = {}
+    onDeleteTechProject: (String) -> Unit = {},
+    userProfile: UserProfile? = null,
+    bankAccount: BankAccount? = null,
+    people: List<PersonAccount> = emptyList(),
+    defaultPhone: String = "",
+    defaultCustomerName: String = "",
+    defaultCustomerEmail: String = "",
+    obPayState: ObPayUiState = ObPayUiState(),
+    onPurchaseLabWithWallet: (tier: LabServiceTier, walletDocId: String, onDone: () -> Unit) -> Unit = { _, _, _ -> },
+    onPurchaseLabWithElijah: (tier: LabServiceTier, phone: String, name: String, email: String) -> Unit = { _, _, _, _ -> },
+    onClearObPayResult: () -> Unit = {}
 ) {
     var showMolPreviewDialog by remember { mutableStateOf(false) }
+    var showUnlockLabDialog by remember { mutableStateOf(false) }
+    val hasActiveLabAccess = remember(userProfile?.labAccessTier, userProfile?.labAccessExpiresAt) {
+        userProfile?.hasActiveLabAccess() == true
+    }
+    val displayCurrency = bankAccount?.currency?.takeIf { it.isNotBlank() } ?: "UGX"
+
+    fun guarded(action: () -> Unit): () -> Unit = {
+        if (hasActiveLabAccess) action() else showUnlockLabDialog = true
+    }
 
     Column(
         modifier = Modifier
@@ -180,7 +221,7 @@ fun ElijahScienceAiScreen(
                 }
                 Column {
                     Text(
-                        text = "AI & Chemistry",
+                        text = "Paid Science & Tech Lab",
                         style = MaterialTheme.typography.titleLarge,
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
@@ -188,9 +229,13 @@ fun ElijahScienceAiScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "On-Device • Instant Solver",
+                        text = if (hasActiveLabAccess) {
+                            "${userProfile?.activeLabTierLabel() ?: "Lab Pass"} • Active"
+                        } else {
+                            "Paid Lab Service • Unlock from UGX 5,000"
+                        },
                         style = MaterialTheme.typography.labelSmall,
-                        color = SuccessMint,
+                        color = if (hasActiveLabAccess) SuccessMint else WarningAmber,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -199,31 +244,38 @@ fun ElijahScienceAiScreen(
 
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = ObsidianSurface,
+                color = if (hasActiveLabAccess) ObsidianSurface else WarningAmber.copy(alpha = 0.16f),
                 modifier = Modifier
                     .border(
                         1.dp,
-                        SuccessMint.copy(alpha = 0.55f),
+                        if (hasActiveLabAccess) SuccessMint.copy(alpha = 0.55f) else WarningAmber,
                         RoundedCornerShape(14.dp)
                     )
                     .clip(RoundedCornerShape(14.dp))
-                    .testTag("elijah_on_device_badge")
+                    .minimumInteractiveComponentSize()
+                    .clickable { showUnlockLabDialog = true }
+                    .testTag(if (hasActiveLabAccess) "lab_access_status_badge" else "unlock_lab_button")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.CloudDone,
-                        contentDescription = "On-Device Solver Active",
-                        tint = SuccessMint,
+                        imageVector = if (hasActiveLabAccess) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
+                        contentDescription = if (hasActiveLabAccess) "Lab Pass Active" else "Unlock Paid Lab",
+                        tint = if (hasActiveLabAccess) SuccessMint else WarningAmber,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = if (savedMolecules.isNotEmpty()) "On-Device (${savedMolecules.size})" else "On-Device",
+                        text = if (hasActiveLabAccess) {
+                            userProfile?.activeLabTierLabel() ?: "Unlocked"
+                        } else {
+                            "Unlock Lab"
+                        },
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color.White
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
@@ -281,62 +333,99 @@ fun ElijahScienceAiScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item {
+                LabServiceBannerCard(
+                    userProfile = userProfile,
+                    hasActiveLabAccess = hasActiveLabAccess,
+                    displayCurrency = displayCurrency,
+                    onOpenUnlockDialog = { showUnlockLabDialog = true }
+                )
+            }
+
             when (state.selectedDomain) {
                 ScienceDomain.CHEMISTRY -> {
                     item {
                         MoleculePresetsRow(
                             presets = state.presets,
                             activeName = state.molecule.name,
-                            onSelectPreset = onLoadPreset
+                            onSelectPreset = { preset ->
+                                if (hasActiveLabAccess) onLoadPreset(preset) else showUnlockLabDialog = true
+                            }
                         )
                     }
 
                     item {
                         MoleculeCanvasCard(
                             state = state,
-                            onCanvasTapNormalized = onCanvasTapNormalized,
-                            onAtomDragStartNormalized = onAtomDragStartNormalized,
-                            onAtomDragNormalized = onAtomDragNormalized,
-                            onUndo = onUndo,
-                            onClearCanvas = onClearCanvas,
-                            onOpenMolPreview = { showMolPreviewDialog = true },
-                            onExportMol = onExportMol
+                            onCanvasTapNormalized = { x, y ->
+                                if (hasActiveLabAccess) onCanvasTapNormalized(x, y) else showUnlockLabDialog = true
+                            },
+                            onAtomDragStartNormalized = { x, y ->
+                                if (hasActiveLabAccess) onAtomDragStartNormalized(x, y) else showUnlockLabDialog = true
+                            },
+                            onAtomDragNormalized = { x, y ->
+                                if (hasActiveLabAccess) onAtomDragNormalized(x, y) else showUnlockLabDialog = true
+                            },
+                            onUndo = guarded(onUndo),
+                            onClearCanvas = guarded(onClearCanvas),
+                            onOpenMolPreview = guarded { showMolPreviewDialog = true },
+                            onExportMol = guarded(onExportMol)
                         )
                     }
 
                     item {
                         HandSelectedAtomCard(
                             state = state,
-                            onReplaceSelectedAtom = onReplaceSelectedAtom,
-                            onRemoveSelectedAtom = onRemoveSelectedAtom
+                            onReplaceSelectedAtom = { sym ->
+                                if (hasActiveLabAccess) onReplaceSelectedAtom(sym) else showUnlockLabDialog = true
+                            },
+                            onRemoveSelectedAtom = guarded(onRemoveSelectedAtom)
                         )
                     }
 
                     item {
                         EditorToolsAndElementPalette(
                             state = state,
-                            onSelectTool = onSelectTool,
-                            onSelectElement = onSelectElement,
-                            onSelectBondOrder = onSelectBondOrder
+                            onSelectTool = { tool ->
+                                if (hasActiveLabAccess) onSelectTool(tool) else showUnlockLabDialog = true
+                            },
+                            onSelectElement = { sym ->
+                                if (hasActiveLabAccess) onSelectElement(sym) else showUnlockLabDialog = true
+                            },
+                            onSelectBondOrder = { ord ->
+                                if (hasActiveLabAccess) onSelectBondOrder(ord) else showUnlockLabDialog = true
+                            }
                         )
                     }
 
                     item {
                         EditableChemistryFunctionsCard(
                             state = state,
-                            onRenameMolecule = onRenameMolecule,
-                            onApplyFunctionalGroup = onApplyFunctionalGroup,
-                            onSelectReplacePair = onSelectReplacePair,
-                            onApplyBulkReplace = onApplyBulkReplace,
-                            onRemoveAllElement = onRemoveAllElement
+                            onRenameMolecule = { name ->
+                                if (hasActiveLabAccess) onRenameMolecule(name) else showUnlockLabDialog = true
+                            },
+                            onApplyFunctionalGroup = { grp ->
+                                if (hasActiveLabAccess) onApplyFunctionalGroup(grp) else showUnlockLabDialog = true
+                            },
+                            onSelectReplacePair = { fromSym, toSym ->
+                                if (hasActiveLabAccess) onSelectReplacePair(fromSym, toSym) else showUnlockLabDialog = true
+                            },
+                            onApplyBulkReplace = guarded(onApplyBulkReplace),
+                            onRemoveAllElement = { sym ->
+                                if (hasActiveLabAccess) onRemoveAllElement(sym) else showUnlockLabDialog = true
+                            }
                         )
                     }
 
                     item {
                         BiochemistryLabCard(
                             state = state,
-                            onLoadBiochemPreset = onLoadPreset,
-                            onApplyBiochemTransform = onApplyBiochemTransform
+                            onLoadBiochemPreset = { preset ->
+                                if (hasActiveLabAccess) onLoadPreset(preset) else showUnlockLabDialog = true
+                            },
+                            onApplyBiochemTransform = { tr ->
+                                if (hasActiveLabAccess) onApplyBiochemTransform(tr) else showUnlockLabDialog = true
+                            }
                         )
                     }
 
@@ -347,9 +436,13 @@ fun ElijahScienceAiScreen(
                     item {
                         SavedMoleculesCloudCard(
                             savedMolecules = savedMolecules,
-                            onSaveCurrentMolecule = onSaveMoleculeToCloud,
-                            onLoadMolecule = onLoadSavedMolecule,
-                            onDeleteMolecule = onDeleteSavedMolecule
+                            onSaveCurrentMolecule = guarded(onSaveMoleculeToCloud),
+                            onLoadMolecule = { rec ->
+                                if (hasActiveLabAccess) onLoadSavedMolecule(rec) else showUnlockLabDialog = true
+                            },
+                            onDeleteMolecule = { id ->
+                                if (hasActiveLabAccess) onDeleteSavedMolecule(id) else showUnlockLabDialog = true
+                            }
                         )
                     }
 
@@ -357,7 +450,9 @@ fun ElijahScienceAiScreen(
                         AiSciencePromptCard(
                             state = state,
                             onPromptChange = onAiPromptChange,
-                            onRunAi = onRunAi
+                            onRunAi = { prompt ->
+                                if (hasActiveLabAccess) onRunAi(prompt) else showUnlockLabDialog = true
+                            }
                         )
                     }
                 }
@@ -368,15 +463,31 @@ fun ElijahScienceAiScreen(
                             techState = state.techDev,
                             savedProjects = techProjects,
                             isProcessing = state.isProcessing,
-                            onSelectToolTab = onSelectTechToolTab,
-                            onSelectGate1 = onSelectLogicGate1,
-                            onSelectGate2 = onSelectLogicGate2,
-                            onToggleLogicInput = onToggleLogicInput,
-                            onUpdateIotConfig = onUpdateIotConfig,
-                            onUpdateApiConfig = onUpdateApiConfig,
-                            onRunEvaluation = onRunTechEval,
-                            onSaveProject = onSaveTechProject,
-                            onDeleteProject = onDeleteTechProject
+                            onSelectToolTab = { idx ->
+                                if (hasActiveLabAccess) onSelectTechToolTab(idx) else showUnlockLabDialog = true
+                            },
+                            onSelectGate1 = { g ->
+                                if (hasActiveLabAccess) onSelectLogicGate1(g) else showUnlockLabDialog = true
+                            },
+                            onSelectGate2 = { g ->
+                                if (hasActiveLabAccess) onSelectLogicGate2(g) else showUnlockLabDialog = true
+                            },
+                            onToggleLogicInput = { ch ->
+                                if (hasActiveLabAccess) onToggleLogicInput(ch) else showUnlockLabDialog = true
+                            },
+                            onUpdateIotConfig = { a, b, c, d ->
+                                if (hasActiveLabAccess) onUpdateIotConfig(a, b, c, d) else showUnlockLabDialog = true
+                            },
+                            onUpdateApiConfig = { a, b, c, d ->
+                                if (hasActiveLabAccess) onUpdateApiConfig(a, b, c, d) else showUnlockLabDialog = true
+                            },
+                            onRunEvaluation = guarded(onRunTechEval),
+                            onSaveProject = { name ->
+                                if (hasActiveLabAccess) onSaveTechProject(name) else showUnlockLabDialog = true
+                            },
+                            onDeleteProject = { id ->
+                                if (hasActiveLabAccess) onDeleteTechProject(id) else showUnlockLabDialog = true
+                            }
                         )
                     }
                 }
@@ -386,14 +497,20 @@ fun ElijahScienceAiScreen(
                         AiSciencePromptCard(
                             state = state,
                             onPromptChange = onAiPromptChange,
-                            onRunAi = onRunAi
+                            onRunAi = { prompt ->
+                                if (hasActiveLabAccess) onRunAi(prompt) else showUnlockLabDialog = true
+                            }
                         )
                     }
                     item {
                         MolecularMetricsCard(state = state)
                     }
                     item {
-                        AiScienceDomainsCard(onRunQuickPrompt = onRunAi)
+                        AiScienceDomainsCard(
+                            onRunQuickPrompt = { prompt ->
+                                if (hasActiveLabAccess) onRunAi(prompt) else showUnlockLabDialog = true
+                            }
+                        )
                     }
                 }
             }
@@ -432,6 +549,27 @@ fun ElijahScienceAiScreen(
                 TextButton(onClick = { showMolPreviewDialog = false }) {
                     Text("Close", color = MistGray)
                 }
+            }
+        )
+    }
+
+    if (showUnlockLabDialog) {
+        UnlockLabServiceDialog(
+            userProfile = userProfile,
+            hasActiveLabAccess = hasActiveLabAccess,
+            bankAccount = bankAccount,
+            people = people,
+            displayCurrency = displayCurrency,
+            defaultPhone = defaultPhone,
+            defaultCustomerName = defaultCustomerName,
+            defaultCustomerEmail = defaultCustomerEmail,
+            obPayState = obPayState,
+            onPurchaseWithWallet = onPurchaseLabWithWallet,
+            onPurchaseWithElijah = onPurchaseLabWithElijah,
+            onClearObPayResult = onClearObPayResult,
+            onDismiss = {
+                onClearObPayResult()
+                showUnlockLabDialog = false
             }
         )
     }
@@ -511,17 +649,17 @@ private fun MoleculeCanvasCard(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    IconButton(onClick = onUndo, enabled = state.undoStackSize > 0, modifier = Modifier.size(40.dp)) {
+                    IconButton(onClick = onUndo, enabled = state.undoStackSize > 0, modifier = Modifier.size(48.dp)) {
                         Icon(
                             Icons.AutoMirrored.Rounded.Undo,
                             contentDescription = "Undo",
                             tint = if (state.undoStackSize > 0) Color.White else MistGray.copy(alpha = 0.4f)
                         )
                     }
-                    IconButton(onClick = onClearCanvas, modifier = Modifier.size(40.dp)) {
+                    IconButton(onClick = onClearCanvas, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear", tint = PulseCoral)
                     }
-                    IconButton(onClick = onOpenMolPreview, modifier = Modifier.size(40.dp)) {
+                    IconButton(onClick = onOpenMolPreview, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Rounded.Download, contentDescription = "Export .MOL", tint = SuccessMint)
                     }
                 }
@@ -781,6 +919,7 @@ private fun EditorToolsAndElementPalette(
                         shape = CircleShape,
                         color = if (isSelected) elColor else ObsidianElevated,
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(44.dp)
                             .border(
                                 width = if (isSelected) 2.5.dp else 1.dp,
@@ -1088,6 +1227,7 @@ private fun HandSelectedAtomCard(
                             shape = CircleShape,
                             color = if (isCurrent) elColor else ObsidianElevated,
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(40.dp)
                                 .border(
                                     width = if (isCurrent) 2.dp else 1.dp,
@@ -1240,3 +1380,464 @@ private fun toolIcon(tool: MoleculeEditorTool): ImageVector = when (tool) {
     MoleculeEditorTool.REMOVE_ATOM -> Icons.Rounded.DeleteOutline
     MoleculeEditorTool.BOND -> Icons.Rounded.Hub
 }
+
+@Composable
+private fun LabServiceBannerCard(
+    userProfile: UserProfile?,
+    hasActiveLabAccess: Boolean,
+    displayCurrency: String,
+    onOpenUnlockDialog: () -> Unit
+) {
+    val startDisplayPrice = CountryCurrencyHelper.convertAmount(
+        LabServiceTier.DAY_PASS.priceUgx,
+        "UGX",
+        displayCurrency
+    )
+    val startFormatted = formatWalletAmount(startDisplayPrice, displayCurrency, compact = true)
+    val expiryText = remember(userProfile?.labAccessTier, userProfile?.labAccessExpiresAt) {
+        val tier = userProfile?.labAccessTier?.trim()?.uppercase().orEmpty()
+        val exp = userProfile?.labAccessExpiresAt ?: 0L
+        when {
+            tier == LabServiceTier.UNLIMITED.name -> "Lifetime access • Never expires"
+            exp > 0L -> {
+                val fmt = SimpleDateFormat("MMM d, yyyy h:mm a", Locale.US)
+                "Active until ${fmt.format(Date(exp))}"
+            }
+            else -> "All Chemistry, Biotech, Tech & AI tools unlocked"
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = ObsidianSurface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                1.dp,
+                if (hasActiveLabAccess) SuccessMint.copy(alpha = 0.5f) else WarningAmber.copy(alpha = 0.65f),
+                RoundedCornerShape(18.dp)
+            )
+            .testTag("lab_service_banner_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .background(
+                    Brush.horizontalGradient(
+                        if (hasActiveLabAccess) {
+                            listOf(SuccessMint.copy(alpha = 0.12f), NeonCyan.copy(alpha = 0.08f))
+                        } else {
+                            listOf(WarningAmber.copy(alpha = 0.16f), ElectricViolet.copy(alpha = 0.16f))
+                        }
+                    )
+                )
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = if (hasActiveLabAccess) Icons.Rounded.WorkspacePremium else Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = if (hasActiveLabAccess) SuccessMint else WarningAmber,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        Text(
+                            text = if (hasActiveLabAccess) {
+                                "Lab Service Active • ${userProfile?.activeLabTierLabel().orEmpty()}"
+                            } else {
+                                "Paid Science & Tech Lab Service"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (hasActiveLabAccess) {
+                                expiryText
+                            } else {
+                                "Pay from $startFormatted to edit molecules, run AI solvers, simulate circuits & export .MOL"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (hasActiveLabAccess) SuccessMint else MistGray
+                        )
+                    }
+                }
+            }
+
+            if (!hasActiveLabAccess) {
+                Button(
+                    onClick = onOpenUnlockDialog,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = WarningAmber,
+                        contentColor = Color.Black
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("lab_banner_unlock_button")
+                ) {
+                    Icon(Icons.Rounded.LockOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Unlock Lab Service ($startFormatted)", fontWeight = FontWeight.Bold)
+                }
+            } else if (userProfile?.labAccessTier != LabServiceTier.UNLIMITED.name) {
+                OutlinedButton(
+                    onClick = onOpenUnlockDialog,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("lab_banner_manage_button")
+                ) {
+                    Text("Upgrade or Extend Lab Pass", color = NeonCyan, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun UnlockLabServiceDialog(
+    userProfile: UserProfile?,
+    hasActiveLabAccess: Boolean,
+    bankAccount: BankAccount?,
+    people: List<PersonAccount>,
+    displayCurrency: String,
+    defaultPhone: String,
+    defaultCustomerName: String,
+    defaultCustomerEmail: String,
+    obPayState: ObPayUiState,
+    onPurchaseWithWallet: (tier: LabServiceTier, walletDocId: String, onDone: () -> Unit) -> Unit,
+    onPurchaseWithElijah: (tier: LabServiceTier, phone: String, name: String, email: String) -> Unit,
+    onClearObPayResult: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selectedTier by remember { mutableStateOf(LabServiceTier.DAY_PASS) }
+    var paymentMethod by remember { mutableStateOf("WALLET") }
+    val ownerWallets = remember(people, bankAccount) {
+        val owned = people.filter { it.isOwner && !it.isTreasury }
+        if (owned.isNotEmpty()) {
+            owned.sortedByDescending { CountryCurrencyHelper.convertAmount(it.balance, it.currency, "UGX") }
+        } else if (bankAccount != null && bankAccount.accountId.isNotBlank()) {
+            listOf(
+                PersonAccount(
+                    id = bankAccount.accountId,
+                    ownerUid = bankAccount.accountId,
+                    name = bankAccount.accountHolder.ifBlank { "My Wallet" },
+                    handle = "@wallet",
+                    accountNumber = bankAccount.accountNumber,
+                    balance = bankAccount.balance,
+                    currency = bankAccount.currency.ifBlank { "USD" },
+                    isOwner = true,
+                    cardFrozen = bankAccount.cardFrozen
+                )
+            )
+        } else {
+            emptyList()
+        }
+    }
+    var selectedWalletId by remember(ownerWallets) {
+        mutableStateOf(ownerWallets.firstOrNull()?.id.orEmpty())
+    }
+    val selectedWallet = ownerWallets.firstOrNull { it.id == selectedWalletId } ?: ownerWallets.firstOrNull()
+
+    var phoneInput by remember(defaultPhone) { mutableStateOf(defaultPhone) }
+    var customerName by remember(defaultCustomerName) { mutableStateOf(defaultCustomerName.ifBlank { "Elijah Researcher" }) }
+    var customerEmail by remember(defaultCustomerEmail) { mutableStateOf(defaultCustomerEmail.ifBlank { "lab@elijah.app" }) }
+    var isWalletSubmitting by remember { mutableStateOf(false) }
+
+    val wasAlreadyActiveOnOpen = remember { hasActiveLabAccess }
+    LaunchedEffect(hasActiveLabAccess, obPayState.lastResult?.isConfirmedSettled) {
+        if (!wasAlreadyActiveOnOpen && hasActiveLabAccess) {
+            onClearObPayResult()
+            onDismiss()
+        }
+    }
+
+    val walletCurrency = selectedWallet?.currency?.ifBlank { displayCurrency } ?: displayCurrency
+    val walletNeeded = CountryCurrencyHelper.convertAmount(selectedTier.priceUgx, "UGX", walletCurrency)
+    val hasEnoughWalletBalance = selectedWallet != null && !selectedWallet.cardFrozen && selectedWallet.balance >= walletNeeded
+
+    val cleanPhone = ObPayClient.sanitizePhoneInput(phoneInput)
+    val formattedPhone = ObPayClient.toInternationalPhone(cleanPhone)
+    val phoneValid = cleanPhone.count { it.isDigit() } in 9..15
+
+    AlertDialog(
+        onDismissRequest = { if (!isWalletSubmitting && !obPayState.isProcessing) onDismiss() },
+        containerColor = ObsidianSurface,
+        titleContentColor = Color.White,
+        textContentColor = Color.White,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.WorkspacePremium, contentDescription = null, tint = WarningAmber)
+                Text("Paid Lab Service Passes", fontWeight = FontWeight.Bold)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Choose a pass to unlock 3D Molecule Editing, Biochemistry Lipinski/pH Analysis, Logic/IoT/API Tech Dev, AI Solver, .MOL Export & Cloud Saves.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MistGray
+                )
+
+                LabServiceTier.entries.forEach { tier ->
+                    val isSelected = selectedTier == tier
+                    val tierDisplayPrice = CountryCurrencyHelper.convertAmount(tier.priceUgx, "UGX", displayCurrency)
+                    val tierUgxFormatted = formatWalletAmount(tier.priceUgx, "UGX", compact = true)
+                    val tierDisplayFormatted = formatWalletAmount(tierDisplayPrice, displayCurrency, compact = false)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isSelected) WarningAmber.copy(alpha = 0.14f) else ObsidianElevated,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(
+                                1.5.dp,
+                                if (isSelected) WarningAmber else ObsidianOutline,
+                                RoundedCornerShape(14.dp)
+                            )
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { selectedTier = tier }
+                            .testTag("lab_tier_${tier.name}")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = tier.label,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = NeonCyan.copy(alpha = 0.16f)
+                                    ) {
+                                        Text(
+                                            text = tier.durationLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = NeonCyan,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = tier.summary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MistGray
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = tierUgxFormatted,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = WarningAmber,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (!displayCurrency.equals("UGX", ignoreCase = true)) {
+                                    Text(
+                                        text = tierDisplayFormatted,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MistGray
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = ObsidianOutline)
+
+                Text("Payment Method", style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = FontWeight.Bold)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = paymentMethod == "WALLET",
+                        onClick = { paymentMethod = "WALLET" },
+                        leadingIcon = { Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("Elijah Wallet") },
+                        modifier = Modifier.weight(1f).testTag("lab_pay_method_wallet")
+                    )
+                    FilterChip(
+                        selected = paymentMethod == "ELIJAH",
+                        onClick = { paymentMethod = "ELIJAH" },
+                        leadingIcon = { Icon(Icons.Rounded.PhoneAndroid, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("ELIJAH") },
+                        modifier = Modifier.weight(1f).testTag("lab_pay_method_elijah")
+                    )
+                }
+
+                if (paymentMethod == "WALLET") {
+                    if (ownerWallets.isEmpty()) {
+                        Text(
+                            text = "No Elijah Wallet loaded yet. Top up or pay via ELIJAH Mobile Money.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PulseCoral
+                        )
+                    } else {
+                        Text("Select Wallet to Debit", style = MaterialTheme.typography.labelSmall, color = MistGray)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ownerWallets.forEach { wallet ->
+                                val balStr = formatWalletAmount(wallet.balance, wallet.currency, compact = true)
+                                FilterChip(
+                                    selected = selectedWallet?.id == wallet.id,
+                                    onClick = { selectedWalletId = wallet.id },
+                                    label = { Text("${wallet.accountNumber.ifBlank { wallet.name }} ($balStr)") }
+                                )
+                            }
+                        }
+                        if (selectedWallet != null) {
+                            Text(
+                                text = "Charge: ${formatWalletAmount(walletNeeded, walletCurrency)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (hasEnoughWalletBalance) SuccessMint else PulseCoral,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (selectedWallet.cardFrozen) {
+                                Text("This wallet card is frozen.", style = MaterialTheme.typography.labelSmall, color = PulseCoral)
+                            } else if (!hasEnoughWalletBalance) {
+                                Text(
+                                    text = "Insufficient wallet balance. Deposit via ELIJAH Mobile Money or switch wallet.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PulseCoral
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = phoneInput,
+                        onValueChange = { if (it.length <= 20) phoneInput = it },
+                        label = { Text("ELIJAH Mobile Money Phone") },
+                        placeholder = { Text("0732884216 or +256…") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        modifier = Modifier.fillMaxWidth().testTag("lab_elijah_phone_input")
+                    )
+                    OutlinedTextField(
+                        value = customerName,
+                        onValueChange = { if (it.length <= 80) customerName = it },
+                        label = { Text("Customer Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("lab_elijah_name_input")
+                    )
+                    OutlinedTextField(
+                        value = customerEmail,
+                        onValueChange = { if (it.length <= 100) customerEmail = it },
+                        label = { Text("Receipt Email") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        modifier = Modifier.fillMaxWidth().testTag("lab_elijah_email_input")
+                    )
+                    if (phoneValid) {
+                        Text(
+                            text = "ELIJAH Charge: ${formatWalletAmount(selectedTier.priceUgx, "UGX", compact = true)} -> $formattedPhone",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NeonCyan
+                        )
+                    }
+                    obPayState.lastResult?.let { res ->
+                        val accent = when {
+                            res.isConfirmedSettled -> SuccessMint
+                            res.isHttpSuccess -> WarningAmber
+                            else -> PulseCoral
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = accent.copy(alpha = 0.14f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = res.userTitle.ifBlank { "ELIJAH Status" },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = accent,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = res.userMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (paymentMethod == "WALLET") {
+                Button(
+                    onClick = {
+                        val wallet = selectedWallet ?: return@Button
+                        isWalletSubmitting = true
+                        onPurchaseWithWallet(selectedTier, wallet.id) {
+                            isWalletSubmitting = false
+                            onDismiss()
+                        }
+                    },
+                    enabled = !isWalletSubmitting && hasEnoughWalletBalance,
+                    colors = ButtonDefaults.buttonColors(containerColor = SuccessMint, contentColor = Color.Black),
+                    modifier = Modifier.testTag("confirm_lab_wallet_pay_button")
+                ) {
+                    if (isWalletSubmitting) {
+                        CircularProgressIndicator(color = Color.Black, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    Text("Pay & Unlock", fontWeight = FontWeight.Bold)
+                }
+            } else {
+                Button(
+                    onClick = {
+                        onPurchaseWithElijah(selectedTier, phoneInput, customerName, customerEmail)
+                    },
+                    enabled = !obPayState.isProcessing && phoneValid,
+                    colors = ButtonDefaults.buttonColors(containerColor = WarningAmber, contentColor = Color.Black),
+                    modifier = Modifier.testTag("confirm_lab_elijah_pay_button")
+                ) {
+                    if (obPayState.isProcessing) {
+                        CircularProgressIndicator(color = Color.Black, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    Text("Pay with ELIJAH", fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isWalletSubmitting && !obPayState.isProcessing
+            ) {
+                Text(if (hasActiveLabAccess) "Done" else "Cancel", color = MistGray)
+            }
+        }
+    )
+}
+

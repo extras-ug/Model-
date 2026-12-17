@@ -23,6 +23,7 @@ import com.example.data.model.TechProjectRecord
 import com.example.data.model.TechProjectType
 import com.example.data.model.TransactionCategory
 import com.example.data.model.CountryCurrencyHelper
+import com.example.data.model.LabServiceTier
 import com.example.data.model.UserLookupEntry
 import com.example.data.model.UserProfile
 import com.example.data.model.VibeReelCatalog
@@ -510,6 +511,7 @@ class GuestLocalStore {
             ObPayPurpose.LOAN_REPAYMENT -> TransactionCategory.LOAN
             ObPayPurpose.BILL_PAYMENT -> TransactionCategory.UTILITY
             ObPayPurpose.AD_BOOST -> TransactionCategory.AD_SPEND
+            ObPayPurpose.LAB_SERVICE -> TransactionCategory.UTILITY
         }
         var txToId = guest.id
         var txToNum = guest.accountNumber
@@ -596,13 +598,34 @@ class GuestLocalStore {
                     txToNum = "ADS"
                     txToName = cleanTargetLabel.ifBlank { "Elijah Ads" }
                 }
+
+                ObPayPurpose.LAB_SERVICE -> {
+                    val tier = LabServiceTier.fromNameOrAmount(cleanTargetId, roundedUgx)
+                    val curProfile = _userProfile.value ?: UserProfile(userId = GUEST_USER_ID)
+                    val currentExpiry = if (curProfile.hasActiveLabAccess(ts)) curProfile.labAccessExpiresAt else ts
+                    val nextExpiry = if (tier == LabServiceTier.UNLIMITED) {
+                        0L
+                    } else {
+                        maxOf(ts, currentExpiry) + tier.durationMillis
+                    }
+                    _userProfile.update { cur ->
+                        (cur ?: UserProfile(userId = GUEST_USER_ID)).copy(
+                            labAccessTier = tier.name,
+                            labAccessExpiresAt = nextExpiry,
+                            updatedAt = ts
+                        )
+                    }
+                    txToId = "lab_service_settlement"
+                    txToNum = "LAB"
+                    txToName = "Elijah Lab (${tier.label})"
+                }
             }
         }
 
         val titleBase = if (isConfirmedSettled) purpose.ledgerTitle else purpose.pendingLedgerTitle
         val fullTitle = if (cleanTargetLabel.isNotBlank()) "$titleBase: $cleanTargetLabel" else titleBase
         val cleanSubtitle = if (isConfirmedSettled) {
-            "Paid via Mobile Money ($displayPhone)"
+            "Paid via ELIJAH ($displayPhone)"
         } else {
             "Waiting for PIN approval on $displayPhone"
         }
@@ -612,7 +635,7 @@ class GuestLocalStore {
             toId = txToId,
             fromNum = displayPhone.take(24),
             toNum = txToNum,
-            fromName = "Mobile Money",
+            fromName = "ELIJAH",
             toName = txToName,
             title = fullTitle.take(120),
             subtitle = cleanSubtitle.take(160),
@@ -620,6 +643,68 @@ class GuestLocalStore {
             amount = walletAmount
         )
         return Result.success(Unit)
+    }
+
+    fun purchaseLabPassWithWallet(
+        tier: LabServiceTier,
+        buyerWalletDocId: String = ""
+    ): Result<UserProfile> {
+        val targetId = buyerWalletDocId.ifBlank { GUEST_USER_ID }
+        val wallet = _wallets.value.firstOrNull {
+            it.id == targetId && !it.isTreasury && (it.id == GUEST_USER_ID || it.isOwner)
+        } ?: myWallet() ?: return Result.failure(IllegalStateException("Wallet unavailable"))
+        if (wallet.cardFrozen) {
+            return Result.failure(IllegalStateException("Your wallet card is frozen."))
+        }
+        val treasury = treasuryWallet() ?: return Result.failure(IllegalStateException("Lab service unavailable"))
+        val currency = wallet.currency.ifBlank { "USD" }
+        val walletCost = roundCents(
+            CountryCurrencyHelper.convertAmount(tier.priceUgx, "UGX", currency)
+        ).coerceAtLeast(0.01)
+        if (wallet.balance < walletCost) {
+            return Result.failure(
+                IllegalArgumentException(
+                    "Insufficient wallet balance (need ${CountryCurrencyHelper.formatAmount(walletCost, currency)})."
+                )
+            )
+        }
+        val usdCredit = roundCents(CountryCurrencyHelper.convertAmount(tier.priceUgx, "UGX", "USD"))
+        val ts = System.currentTimeMillis()
+        _wallets.update { list ->
+            list.map {
+                when (it.id) {
+                    wallet.id -> it.copy(balance = roundCents(it.balance - walletCost), updatedAt = ts)
+                    treasury.id -> it.copy(balance = roundCents(it.balance + usdCredit), updatedAt = ts)
+                    else -> it
+                }
+            }
+        }
+        val curProfile = _userProfile.value ?: UserProfile(userId = GUEST_USER_ID)
+        val baseExpiry = if (curProfile.hasActiveLabAccess(ts)) curProfile.labAccessExpiresAt else ts
+        val nextExpiry = if (tier == LabServiceTier.UNLIMITED) {
+            0L
+        } else {
+            maxOf(ts, baseExpiry) + tier.durationMillis
+        }
+        val updatedProfile = curProfile.copy(
+            labAccessTier = tier.name,
+            labAccessExpiresAt = nextExpiry,
+            updatedAt = ts
+        )
+        _userProfile.value = updatedProfile
+        appendRawTx(
+            fromId = wallet.id,
+            toId = treasury.id,
+            fromNum = wallet.accountNumber,
+            toNum = "LAB",
+            fromName = wallet.name,
+            toName = "Elijah Science & Tech Lab",
+            title = "Elijah Lab Pass: ${tier.label}".take(120),
+            subtitle = "${tier.durationLabel} • Chemistry, Tech & AI Lab".take(160),
+            category = TransactionCategory.UTILITY,
+            amount = walletCost
+        )
+        return Result.success(updatedProfile)
     }
 
     fun debitWalletForMarketPurchase(

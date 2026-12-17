@@ -315,7 +315,7 @@ fun PayFirstCheckoutDialog(
                     onValueChange = { buyerPhone = ObPayClient.sanitizePhoneInput(it) },
                     label = {
                         Text(
-                            if (paymentMethod == "MOBILE_MONEY") "Mobile Money & Courier Phone"
+                            if (paymentMethod == "MOBILE_MONEY") "ELIJAH & Courier Phone"
                             else "Delivery Contact Phone"
                         )
                     },
@@ -350,7 +350,7 @@ fun PayFirstCheckoutDialog(
                         selected = paymentMethod == "MOBILE_MONEY",
                         onClick = { paymentMethod = "MOBILE_MONEY" },
                         leadingIcon = { Icon(Icons.Rounded.PhoneAndroid, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text("Mobile Money") },
+                        label = { Text("ELIJAH") },
                         modifier = Modifier.testTag("market_pay_momo_chip")
                     )
                 }
@@ -376,10 +376,10 @@ fun PayFirstCheckoutDialog(
                     ) {
                         Text(
                             text = when {
-                                selectedWallet == null -> "No wallet ready yet. Use Mobile Money instead."
-                                selectedWallet.cardFrozen -> "Your wallet card is frozen. Unfreeze it or use Mobile Money."
+                                selectedWallet == null -> "No wallet ready yet. Use ELIJAH instead."
+                                selectedWallet.cardFrozen -> "Your wallet card is frozen. Unfreeze it or use ELIJAH."
                                 hasEnoughWalletBalance -> "Available: ${formatWalletAmount(selectedWallet.balance, walletCurrency)} • Instant dispatch after payment."
-                                else -> "Need ${formatWalletAmount(walletNeeded, walletCurrency)} in wallet (Available: ${formatWalletAmount(selectedWallet.balance, walletCurrency)}). Top up or use Mobile Money."
+                                else -> "Need ${formatWalletAmount(walletNeeded, walletCurrency)} in wallet (Available: ${formatWalletAmount(selectedWallet.balance, walletCurrency)}). Top up or use ELIJAH."
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = if (hasEnoughWalletBalance) SuccessMint else PulseCoral,
@@ -393,7 +393,7 @@ fun PayFirstCheckoutDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "MTN / Airtel Money prompt for ${CountryCurrencyHelper.formatAmount(totalUgx, "UGX")} will be sent first. Delivery dispatches once payment clears.",
+                            text = "ELIJAH prompt for ${CountryCurrencyHelper.formatAmount(totalUgx, "UGX")} will be sent first. Delivery dispatches once payment clears.",
                             style = MaterialTheme.typography.labelSmall,
                             color = SuccessMint,
                             modifier = Modifier.padding(10.dp)
@@ -493,7 +493,7 @@ fun PayFirstCheckoutDialog(
                         Icon(Icons.Rounded.Lock, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                     }
-                    Text("Pay with MoMo", color = Color.Black, fontWeight = FontWeight.Bold)
+                    Text("Pay with ELIJAH", color = Color.Black, fontWeight = FontWeight.Bold)
                 }
             }
         },

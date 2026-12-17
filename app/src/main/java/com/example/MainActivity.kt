@@ -107,6 +107,8 @@ import com.example.data.repository.LiveStageAndShopRepository
 import com.example.data.repository.MarketplaceRepository
 import com.example.data.repository.VibeReelRepository
 import com.example.notifications.ElijahNotificationHelper
+import com.example.payments.ObPayClient
+import com.example.payments.ObPayPurpose
 import com.example.studio.StudioToolId
 import com.example.ui.components.ActiveCallOverlay
 import com.example.ui.components.GiftBurstOverlay
@@ -1342,7 +1344,28 @@ fun ElijahMainShell(
                                 onUpdateApiConfig = viewModel::setApiSchemaConfig,
                                 onRunTechEval = viewModel::runTechDevEvaluation,
                                 onSaveTechProject = viewModel::saveCurrentTechProject,
-                                onDeleteTechProject = viewModel::deleteTechProject
+                                onDeleteTechProject = viewModel::deleteTechProject,
+                                userProfile = userProfile,
+                                bankAccount = bankAccount,
+                                people = people,
+                                defaultPhone = myLookupPhone.ifBlank { bankAccount?.accountNumber.orEmpty() },
+                                defaultCustomerName = userProfile?.displayName.orEmpty().ifBlank { bankAccount?.accountHolder.orEmpty() },
+                                defaultCustomerEmail = initialEmail.orEmpty(),
+                                obPayState = obPayState,
+                                onPurchaseLabWithWallet = viewModel::purchaseLabPassWithWallet,
+                                onPurchaseLabWithElijah = { tier, phone, name, email ->
+                                    viewModel.collectObPayPayment(
+                                        phone = phone,
+                                        amount = tier.priceUgx,
+                                        customerName = name,
+                                        customerEmail = email,
+                                        reference = ObPayClient.generateReference(),
+                                        purpose = ObPayPurpose.LAB_SERVICE,
+                                        targetId = tier.name,
+                                        targetLabel = tier.label
+                                    )
+                                },
+                                onClearObPayResult = viewModel::clearObPayLastResult
                             )
 
                             MainTab.SERVICES -> ServicesScreen(
@@ -1415,6 +1438,10 @@ fun ElijahMainShell(
                                     inboxInitialTab = 0
                                     showAddUserDirectory = false
                                     showActivityOverlay = true
+                                },
+                                onVerifyPhoneSaved = { verifiedPhone ->
+                                    viewModel.registerMyLookupPhone(verifiedPhone)
+                                    localToastMessage = "Phone number $verifiedPhone verified!"
                                 },
                                 onSignOut = onSignOut,
                                 isGuestMode = isGuestMode,

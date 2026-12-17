@@ -90,8 +90,13 @@ service cloud.firestore {
         request.resource.data.userId == resource.data.userId &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'displayName', 'handle', 'bio', 'avatarUrl', 'lookupPhone',
-          'followersCount', 'followingCount', 'totalLikesCount', 'updatedAt'
-        ]);
+          'followersCount', 'followingCount', 'totalLikesCount',
+          'labAccessTier', 'labAccessExpiresAt', 'updatedAt'
+        ]) &&
+        (!('labAccessTier' in request.resource.data.diff(resource.data).affectedKeys()) ||
+          request.resource.data.labAccessTier in ['NONE', 'DAY_PASS', 'MONTHLY_PRO', 'UNLIMITED']) &&
+        (!('labAccessExpiresAt' in request.resource.data.diff(resource.data).affectedKeys()) ||
+          (request.resource.data.labAccessExpiresAt is int && request.resource.data.labAccessExpiresAt >= 0));
 
       match /{subcol}/{docId} {
         allow read, delete: if isOwner(userId) && subcol in [

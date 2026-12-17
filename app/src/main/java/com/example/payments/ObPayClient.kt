@@ -15,28 +15,33 @@ enum class ObPayPurpose(
 ) {
     WALLET_TOPUP(
         label = "Wallet Top-Up",
-        ledgerTitle = "Mobile Money Deposit",
-        pendingLedgerTitle = "Mobile Money Deposit Request"
+        ledgerTitle = "ELIJAH Deposit",
+        pendingLedgerTitle = "ELIJAH Deposit Request"
     ),
     SAVINGS_DEPOSIT(
         label = "Savings Deposit",
-        ledgerTitle = "Savings Mobile Money Deposit",
-        pendingLedgerTitle = "Savings Mobile Money Request"
+        ledgerTitle = "Savings ELIJAH Deposit",
+        pendingLedgerTitle = "Savings ELIJAH Request"
     ),
     LOAN_REPAYMENT(
         label = "Loan Repayment",
-        ledgerTitle = "Loan Mobile Money Repayment",
-        pendingLedgerTitle = "Loan Mobile Money Request"
+        ledgerTitle = "Loan ELIJAH Repayment",
+        pendingLedgerTitle = "Loan ELIJAH Request"
     ),
     BILL_PAYMENT(
         label = "Bill Payment",
-        ledgerTitle = "Mobile Money Bill Payment",
-        pendingLedgerTitle = "Bill Mobile Money Request"
+        ledgerTitle = "ELIJAH Bill Payment",
+        pendingLedgerTitle = "Bill ELIJAH Request"
     ),
     AD_BOOST(
         label = "Ad Campaign",
-        ledgerTitle = "Ad Boost via Mobile Money",
-        pendingLedgerTitle = "Ad Boost Mobile Money Request"
+        ledgerTitle = "Ad Boost via ELIJAH",
+        pendingLedgerTitle = "Ad Boost ELIJAH Request"
+    ),
+    LAB_SERVICE(
+        label = "Lab Service",
+        ledgerTitle = "Elijah Lab Service Pass",
+        pendingLedgerTitle = "Elijah Lab Service Request"
     )
 }
 
@@ -142,7 +147,7 @@ object ObPayClient {
         val cleanPhone = sanitizePhoneInput(phone)
         val digitCount = cleanPhone.count { it.isDigit() }
         if (digitCount !in 9..15) {
-            return "Enter a valid mobile money phone number (9 to 15 digits)."
+            return "Enter a valid ELIJAH phone number (9 to 15 digits)."
         }
         if (amount.isNaN() || amount.isInfinite() || amount <= 0.0) {
             return "Enter an amount greater than zero."
@@ -280,18 +285,18 @@ object ObPayClient {
         val lower = text.lowercase()
         return when {
             text.isBlank() ->
-                "We couldn't reach Mobile Money right now. Please try again in a moment."
+                "We couldn't reach ELIJAH right now. Please try again in a moment."
             lower.contains("timeout") || lower.contains("timed out") ->
                 "The payment request timed out. Please check your connection and try again."
             lower.contains("unknownhost") || lower.contains("unable to resolve") ||
                 lower.contains("network") || lower.contains("connect") || lower.contains("ssl") ->
-                "Unable to connect to Mobile Money. Check your internet connection and try again."
+                "Unable to connect to ELIJAH. Check your internet connection and try again."
             lower.contains("insufficient") ->
-                "Insufficient mobile money balance on this phone number."
+                "Insufficient ELIJAH mobile balance on this phone number."
             lower.contains("invalid") && (lower.contains("phone") || lower.contains("number")) ->
-                "Please check your mobile money phone number and try again."
+                "Please check your ELIJAH phone number and try again."
             containsProgrammaticDetails(text) ->
-                "We couldn't complete this mobile money payment right now. Please try again."
+                "We couldn't complete this ELIJAH payment right now. Please try again."
             else -> text.take(140)
         }
     }
@@ -391,7 +396,7 @@ object ObPayClient {
                 isSettled ->
                     "Received $formattedUgx from $displayPhone$targetPhrase. Your balance has been updated."
                 isActuallyOk ->
-                    "A mobile money prompt for $formattedUgx has been sent to $displayPhone$targetPhrase. Enter your PIN on your phone to confirm."
+                    "An ELIJAH prompt for $formattedUgx has been sent to $displayPhone$targetPhrase. Enter your PIN on your phone to confirm."
                 else ->
                     sanitizeErrorMessage(rawMessage)
             }

@@ -1,5 +1,46 @@
 package com.example.data.model
 
+enum class LabServiceTier(
+    val label: String,
+    val priceUgx: Double,
+    val durationLabel: String,
+    val durationMillis: Long,
+    val summary: String
+) {
+    DAY_PASS(
+        label = "Day Pass",
+        priceUgx = 5_000.0,
+        durationLabel = "24 Hours",
+        durationMillis = 24L * 60L * 60L * 1000L,
+        summary = "Full 24h access to Molecule Studio, Biotech, Tech Lab & AI Solver"
+    ),
+    MONTHLY_PRO(
+        label = "Monthly Pro",
+        priceUgx = 25_000.0,
+        durationLabel = "30 Days",
+        durationMillis = 30L * 24L * 60L * 60L * 1000L,
+        summary = "30 days of unlimited Lab builds, .MOL exports & Cloud Saves"
+    ),
+    UNLIMITED(
+        label = "Lifetime Lab",
+        priceUgx = 100_000.0,
+        durationLabel = "Lifetime",
+        durationMillis = Long.MAX_VALUE / 4L,
+        summary = "Permanent access to every Chemistry, Tech & AI Lab suite"
+    );
+
+    companion object {
+        fun fromNameOrAmount(name: String, amountUgx: Double = 0.0): LabServiceTier {
+            entries.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }?.let { return it }
+            return when {
+                amountUgx >= UNLIMITED.priceUgx -> UNLIMITED
+                amountUgx >= MONTHLY_PRO.priceUgx -> MONTHLY_PRO
+                else -> DAY_PASS
+            }
+        }
+    }
+}
+
 data class UserProfile(
     val id: String = "",
     val userId: String = "",
@@ -10,9 +51,27 @@ data class UserProfile(
     val followersCount: Long = 0L,
     val followingCount: Long = 0L,
     val totalLikesCount: Long = 0L,
+    val labAccessTier: String = "NONE",
+    val labAccessExpiresAt: Long = 0L,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L
-)
+) {
+    fun hasActiveLabAccess(nowMs: Long = System.currentTimeMillis()): Boolean {
+        val tier = labAccessTier.trim().uppercase()
+        if (tier == LabServiceTier.UNLIMITED.name) return true
+        if (tier == LabServiceTier.DAY_PASS.name || tier == LabServiceTier.MONTHLY_PRO.name) {
+            return labAccessExpiresAt == 0L || labAccessExpiresAt > nowMs
+        }
+        return false
+    }
+
+    fun activeLabTierLabel(): String = when (labAccessTier.trim().uppercase()) {
+        LabServiceTier.UNLIMITED.name -> LabServiceTier.UNLIMITED.label
+        LabServiceTier.MONTHLY_PRO.name -> LabServiceTier.MONTHLY_PRO.label
+        LabServiceTier.DAY_PASS.name -> LabServiceTier.DAY_PASS.label
+        else -> "Free Preview"
+    }
+}
 
 data class Reel(
     val id: String = "",

@@ -106,6 +106,8 @@ internal object FirestoreMapper {
             followersCount = doc.longVal("followersCount", 0L),
             followingCount = doc.longVal("followingCount", 0L),
             totalLikesCount = doc.longVal("totalLikesCount", 0L),
+            labAccessTier = doc.getString("labAccessTier") ?: "NONE",
+            labAccessExpiresAt = doc.longVal("labAccessExpiresAt", 0L),
             createdAt = doc.millis("createdAt"),
             updatedAt = doc.millis("updatedAt")
         )

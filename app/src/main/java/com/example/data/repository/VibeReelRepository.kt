@@ -13,6 +13,7 @@ import com.example.data.model.CallSession
 import com.example.data.model.ChatConversation
 import com.example.data.model.ChatMessage
 import com.example.data.model.CountryCurrencyHelper
+import com.example.data.model.LabServiceTier
 import com.example.data.model.LibraryVideoClip
 import com.example.data.model.LoanRecord
 import com.example.data.model.NotificationType
@@ -494,6 +495,8 @@ class VibeReelRepository(
                     "followersCount" to 0L,
                     "followingCount" to 0L,
                     "totalLikesCount" to 0L,
+                    "labAccessTier" to "NONE",
+                    "labAccessExpiresAt" to 0L,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).filterValues { it != null }
@@ -1435,10 +1438,14 @@ class VibeReelRepository(
                 ObPayPurpose.LOAN_REPAYMENT -> TransactionCategory.LOAN
                 ObPayPurpose.BILL_PAYMENT -> TransactionCategory.UTILITY
                 ObPayPurpose.AD_BOOST -> TransactionCategory.AD_SPEND
+                ObPayPurpose.LAB_SERVICE -> TransactionCategory.UTILITY
             }
 
             firestoreDb().runTransaction { tx ->
                 val uSnap = tx.get(myWalletRef())
+                val pSnap = if (isConfirmedSettled && purpose == ObPayPurpose.LAB_SERVICE) {
+                    tx.get(userDoc())
+                } else null
                 val vaultRef = if (isConfirmedSettled && purpose == ObPayPurpose.SAVINGS_DEPOSIT && isValidDocId(cleanTargetId)) {
                     vaultsCol().document(cleanTargetId)
                 } else null
@@ -1551,13 +1558,41 @@ class VibeReelRepository(
                             toAccountNumber = "ADS"
                             toName = cleanTargetLabel.ifBlank { "Elijah Ads" }.take(80)
                         }
+
+                        ObPayPurpose.LAB_SERVICE -> {
+                            val tier = LabServiceTier.fromNameOrAmount(cleanTargetId, roundedUgx)
+                            val nowMs = System.currentTimeMillis()
+                            val curTier = pSnap?.getString("labAccessTier") ?: "NONE"
+                            val curExpiry = (pSnap?.get("labAccessExpiresAt") as? Number)?.toLong() ?: 0L
+                            val hasCurActive = curTier == LabServiceTier.UNLIMITED.name ||
+                                ((curTier == LabServiceTier.DAY_PASS.name || curTier == LabServiceTier.MONTHLY_PRO.name) && curExpiry > nowMs)
+                            val baseExpiry = if (hasCurActive) curExpiry else nowMs
+                            val nextExpiry = if (tier == LabServiceTier.UNLIMITED) {
+                                0L
+                            } else {
+                                maxOf(nowMs, baseExpiry) + tier.durationMillis
+                            }
+                            if (pSnap != null && pSnap.exists()) {
+                                tx.update(
+                                    userDoc(),
+                                    mapOf(
+                                        "labAccessTier" to tier.name,
+                                        "labAccessExpiresAt" to nextExpiry,
+                                        "updatedAt" to FieldValue.serverTimestamp()
+                                    )
+                                )
+                            }
+                            toAccountId = "lab_service_settlement"
+                            toAccountNumber = "LAB"
+                            toName = "Elijah Lab (${tier.label})".take(80)
+                        }
                     }
                 }
 
                 val titleBase = if (isConfirmedSettled) purpose.ledgerTitle else purpose.pendingLedgerTitle
                 val fullTitle = if (cleanTargetLabel.isNotBlank()) "$titleBase: $cleanTargetLabel" else titleBase
                 val cleanSubtitle = if (isConfirmedSettled) {
-                    "Paid via Mobile Money ($displayPhone)"
+                    "Paid via ELIJAH ($displayPhone)"
                 } else {
                     "Waiting for PIN approval on $displayPhone"
                 }
@@ -1569,7 +1604,7 @@ class VibeReelRepository(
                         "toAccountId" to toAccountId,
                         "fromAccountNumber" to displayPhone,
                         "toAccountNumber" to toAccountNumber,
-                        "fromName" to "Mobile Money",
+                        "fromName" to "ELIJAH",
                         "toName" to toName,
                         "participantUids" to listOf(uid),
                         "title" to fullTitle.take(120),
@@ -1782,6 +1817,121 @@ class VibeReelRepository(
                 )
             }.await()
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun purchaseLabPassWithWallet(
+        tier: LabServiceTier,
+        buyerWalletDocId: String = ""
+    ): Result<UserProfile> {
+        guestStore?.let { return it.purchaseLabPassWithWallet(tier, buyerWalletDocId) }
+        return try {
+            val uid = requireUid()
+            val walletDocId = buyerWalletDocId.trim().ifBlank { uid }
+            require(isValidDocId(walletDocId)) { "Invalid wallet ID" }
+            val currentUser = Firebase.auth.currentUser
+            val canSpendFromVipUgx = walletDocId == VIP_UGX_ACCOUNT_ID &&
+                isVipUgxOwner(currentUser?.phoneNumber, currentUser?.email)
+            require(walletDocId == uid || canSpendFromVipUgx) {
+                if (walletDocId == VIP_UGX_ACCOUNT_ID) {
+                    "Verify phone number +256732884216 or sign in as the VIP owner to spend from the VIP UGX account"
+                } else {
+                    "You can only pay from your own wallet"
+                }
+            }
+
+            val walletRef = walletAccountsCol().document(walletDocId)
+            val txRef = ledgerTxCol().document("tx_lab_${UUID.randomUUID().toString().replace("-", "").take(12)}")
+            val nowMs = System.currentTimeMillis()
+            var updatedProfile: UserProfile? = null
+
+            firestoreDb().runTransaction { tx ->
+                val wSnap = tx.get(walletRef)
+                val tSnap = tx.get(treasuryRef())
+                val pSnap = tx.get(userDoc())
+                require(wSnap.exists() && tSnap.exists() && pSnap.exists()) { "Lab payment service unavailable" }
+                val frozen = wSnap.getBoolean("cardFrozen") ?: false
+                require(!frozen) { "Your wallet card is frozen. Unfreeze card first." }
+
+                val wCurrency = wSnap.getString("currency").orEmpty().ifBlank { "USD" }
+                val wBal = (wSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                val walletCost = roundCents(
+                    CountryCurrencyHelper.convertAmount(tier.priceUgx, "UGX", wCurrency)
+                ).coerceAtLeast(0.01)
+                require(wBal >= walletCost) {
+                    "Insufficient wallet balance (need ${CountryCurrencyHelper.formatAmount(walletCost, wCurrency)})"
+                }
+
+                val tBal = (tSnap.get("balance") as? Number)?.toDouble() ?: 0.0
+                val usdCredit = roundCents(CountryCurrencyHelper.convertAmount(tier.priceUgx, "UGX", "USD"))
+                val wAcct = wSnap.getString("accountNumber") ?: uid.take(12)
+                val wName = wSnap.getString("name") ?: "Member"
+                val tAcct = tSnap.getString("accountNumber") ?: TREASURY_ACCOUNT_NUMBER
+
+                val curTier = pSnap.getString("labAccessTier") ?: "NONE"
+                val curExpiry = (pSnap.get("labAccessExpiresAt") as? Number)?.toLong() ?: 0L
+                val hasCurActive = curTier == LabServiceTier.UNLIMITED.name ||
+                    ((curTier == LabServiceTier.DAY_PASS.name || curTier == LabServiceTier.MONTHLY_PRO.name) && curExpiry > nowMs)
+                val baseExpiry = if (hasCurActive) curExpiry else nowMs
+                val nextExpiry = if (tier == LabServiceTier.UNLIMITED) {
+                    0L
+                } else {
+                    maxOf(nowMs, baseExpiry) + tier.durationMillis
+                }
+
+                tx.update(
+                    walletRef,
+                    mapOf(
+                        "balance" to roundCents(wBal - walletCost),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    treasuryRef(),
+                    mapOf(
+                        "balance" to roundCents(tBal + usdCredit),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    userDoc(),
+                    mapOf(
+                        "labAccessTier" to tier.name,
+                        "labAccessExpiresAt" to nextExpiry,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.set(
+                    txRef,
+                    mapOf(
+                        "fromAccountId" to walletDocId,
+                        "toAccountId" to TREASURY_ACCOUNT_ID,
+                        "fromAccountNumber" to wAcct,
+                        "toAccountNumber" to "LAB",
+                        "fromName" to wName.take(80),
+                        "toName" to "Elijah Science & Tech Lab",
+                        "participantUids" to listOf(uid, TREASURY_UID),
+                        "title" to "Elijah Lab Pass: ${tier.label}".take(120),
+                        "subtitle" to "${tier.durationLabel} • Chemistry, Tech & AI Lab".take(160),
+                        "category" to TransactionCategory.UTILITY.name,
+                        "amount" to walletCost,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+
+                val parsed = FirestoreMapper.toUserProfile(pSnap) ?: UserProfile(id = uid, userId = uid)
+                updatedProfile = parsed.copy(
+                    labAccessTier = tier.name,
+                    labAccessExpiresAt = nextExpiry,
+                    updatedAt = nowMs
+                )
+            }.await()
+
+            Result.success(updatedProfile ?: UserProfile(id = uid, userId = uid, labAccessTier = tier.name))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

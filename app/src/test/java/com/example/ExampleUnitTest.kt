@@ -615,5 +615,82 @@ class ExampleUnitTest {
         val delivered = repo.observeMyMarketOrders().first().first { it.id == paidOrder.id }
         assertEquals("DELIVERED", delivered.deliveryStatus)
     }
+
+    @Test
+    fun paidLabServiceUnlocksOnlyAfterPaymentAndUsesElijahBranding() = runBlocking {
+        // Default profile has no active Lab access
+        val defaultProfile = com.example.data.model.UserProfile(userId = "u1")
+        assertFalse(defaultProfile.hasActiveLabAccess())
+
+        val expiredProfile = defaultProfile.copy(
+            labAccessTier = com.example.data.model.LabServiceTier.DAY_PASS.name,
+            labAccessExpiresAt = 1_000L
+        )
+        assertFalse(expiredProfile.hasActiveLabAccess(nowMs = 2_000L))
+
+        val lifetimeProfile = defaultProfile.copy(
+            labAccessTier = com.example.data.model.LabServiceTier.UNLIMITED.name,
+            labAccessExpiresAt = 0L
+        )
+        assertTrue(lifetimeProfile.hasActiveLabAccess(nowMs = 9_999_999L))
+
+        // VIP UGX wallet (0732884216) starts locked, debits exact UGX tier fee & unlocks Lab
+        val vipStore = GuestLocalStore()
+        vipStore.applyLoginPhone("0732884216")
+        assertFalse(vipStore.observeUserProfile().first()!!.hasActiveLabAccess())
+        val initialUgx = vipStore.observeBankAccount().first()!!.balance
+        assertEquals(500_000_000.0, initialUgx, 0.01)
+
+        val unlockedProfile = vipStore.purchaseLabPassWithWallet(
+            tier = com.example.data.model.LabServiceTier.MONTHLY_PRO
+        ).getOrThrow()
+        assertEquals(com.example.data.model.LabServiceTier.MONTHLY_PRO.name, unlockedProfile.labAccessTier)
+        assertTrue(unlockedProfile.hasActiveLabAccess())
+        assertEquals(
+            initialUgx - com.example.data.model.LabServiceTier.MONTHLY_PRO.priceUgx,
+            vipStore.observeBankAccount().first()!!.balance,
+            0.01
+        )
+        val labTx = vipStore.observeTransactions().first().first()
+        assertTrue(labTx.title.contains("Lab Pass", ignoreCase = true))
+
+        // Fresh guest store: pending ELIJAH Mobile Money request does NOT unlock Lab until settled
+        val freshStore = GuestLocalStore()
+        freshStore.recordObPayCollection(
+            phone = "0732884216",
+            amount = com.example.data.model.LabServiceTier.DAY_PASS.priceUgx,
+            reference = "ELJ-LAB-PENDING",
+            gatewayStatus = "PENDING",
+            gatewayMessage = "Approve ELIJAH PIN prompt",
+            isConfirmedSettled = false,
+            purpose = com.example.payments.ObPayPurpose.LAB_SERVICE,
+            targetId = com.example.data.model.LabServiceTier.DAY_PASS.name,
+            targetLabel = com.example.data.model.LabServiceTier.DAY_PASS.label
+        ).getOrThrow()
+        assertFalse(freshStore.observeUserProfile().first()!!.hasActiveLabAccess())
+
+        // Once settled via ELIJAH Mobile Money, Lab Pass unlocks & ledger uses ELIJAH branding (never OBPay/Mobile Money)
+        freshStore.recordObPayCollection(
+            phone = "0732884216",
+            amount = com.example.data.model.LabServiceTier.DAY_PASS.priceUgx,
+            reference = "ELJ-LAB-PAID",
+            gatewayStatus = "SUCCESSFUL",
+            gatewayMessage = "Payment confirmed",
+            isConfirmedSettled = true,
+            purpose = com.example.payments.ObPayPurpose.LAB_SERVICE,
+            targetId = com.example.data.model.LabServiceTier.DAY_PASS.name,
+            targetLabel = com.example.data.model.LabServiceTier.DAY_PASS.label
+        ).getOrThrow()
+        assertTrue(freshStore.observeUserProfile().first()!!.hasActiveLabAccess())
+        val elijahTxs = freshStore.observeTransactions().first()
+        assertTrue(elijahTxs.all { it.fromName == "ELIJAH" })
+        assertTrue(elijahTxs.none {
+            it.title.contains("OBPay", ignoreCase = true) ||
+                it.subtitle.contains("OBPay", ignoreCase = true) ||
+                it.title.contains("Mobile Money", ignoreCase = true) ||
+                it.subtitle.contains("Mobile Money", ignoreCase = true)
+        })
+    }
 }
+
 

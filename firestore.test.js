@@ -1337,3 +1337,58 @@ test("Marketplace items and orders enforce seller ownership, atomic stock update
   );
 });
 
+test("Paid Lab Service pass tiers & expiry updates validate owner & schema", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ts = pastDate();
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      handle: "@alice_lab",
+      displayName: "Alice Lab",
+      followersCount: 0,
+      followingCount: 0,
+      totalLikesCount: 0,
+      labAccessTier: "NONE",
+      labAccessExpiresAt: 0,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Owner can activate valid DAY_PASS, MONTHLY_PRO, UNLIMITED Lab passes
+  const futureExp = Date.now() + 86400000;
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      labAccessTier: "DAY_PASS",
+      labAccessExpiresAt: futureExp,
+      updatedAt: ts,
+    })
+  );
+
+  // Invalid tier names or negative expiration timestamps fail
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      labAccessTier: "FREE_FOREVER",
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      labAccessExpiresAt: -10,
+      updatedAt: ts,
+    })
+  );
+
+  // Non-owner cannot alter Alice's Lab pass
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).update({
+      labAccessTier: "UNLIMITED",
+      labAccessExpiresAt: 0,
+      updatedAt: ts,
+    })
+  );
+});
+
+

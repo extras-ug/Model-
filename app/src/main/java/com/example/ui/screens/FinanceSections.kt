@@ -207,7 +207,7 @@ fun BankingSectionContent(
                         .testTag("bank_topup_button")
                 )
                 QuickActionTile(
-                    label = "MoMo",
+                    label = "ELIJAH",
                     icon = Icons.Rounded.PhoneAndroid,
                     accent = SuccessMint,
                     onClick = { onOpenMobileMoney(ObPaySheetRequest(purpose = ObPayPurpose.WALLET_TOPUP)) },
@@ -245,7 +245,7 @@ fun BankingSectionContent(
             }
         }
 
-        // OBPay Mobile Money Hub Card
+        // ELIJAH Mobile Money Hub Card
         item {
             ObPayCollectionsCard(
                 obPayState = obPayState,
@@ -1041,7 +1041,7 @@ fun SavingsSectionContent(
                         FilterChip(
                             selected = fundWithMobileMoney,
                             onClick = { fundWithMobileMoney = true },
-                            label = { Text("Mobile Money") }
+                            label = { Text("ELIJAH") }
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1354,7 +1354,7 @@ fun LoansSectionContent(
                                     },
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text("MoMo", color = SuccessMint, maxLines = 1)
+                                    Text("ELIJAH", color = SuccessMint, maxLines = 1)
                                 }
                                 OutlinedButton(
                                     onClick = { activeRepayLoan = loan },
@@ -1710,7 +1710,7 @@ fun AmountPromptDialog(
                         FilterChip(
                             selected = useMobileMoney,
                             onClick = { useMobileMoney = true },
-                            label = { Text("Mobile Money") }
+                            label = { Text("ELIJAH") }
                         )
                     }
                 }
@@ -1723,7 +1723,7 @@ fun AmountPromptDialog(
                     enabled = parsed > 0.0,
                     colors = ButtonDefaults.buttonColors(containerColor = SuccessMint)
                 ) {
-                    Text("Pay via Mobile Money", color = Color.Black, fontWeight = FontWeight.Bold)
+                    Text("Pay via ELIJAH", color = Color.Black, fontWeight = FontWeight.Bold)
                 }
             } else {
                 Button(

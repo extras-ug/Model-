@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,9 +20,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
@@ -35,10 +38,14 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,11 +58,13 @@ import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,9 +79,13 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.auth.AuthManager
+import com.example.auth.PhoneLoginHelper
+import com.example.data.model.CountryCurrencyHelper
 import com.example.data.model.Reel
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
@@ -80,10 +93,13 @@ import com.example.ui.components.formatCompactCount
 import com.example.ui.theme.MistGray
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.ObsidianBlack
+import com.example.ui.theme.ObsidianOutline
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.PulseCoral
 import com.example.ui.theme.SuccessMint
 import com.example.ui.theme.WarningAmber
+import com.google.firebase.auth.PhoneAuthProvider
+import kotlinx.coroutines.launch
 
 @Composable
 fun ProfileScreen(
@@ -104,6 +120,7 @@ fun ProfileScreen(
     onDeleteReel: (String) -> Unit,
     onSelectReel: (Reel) -> Unit,
     onOpenActivity: () -> Unit,
+    onVerifyPhoneSaved: (String) -> Unit = {},
     onSignOut: () -> Unit = {},
     isGuestMode: Boolean = false,
     onSignInWithGoogle: () -> Unit = {}
@@ -112,6 +129,7 @@ fun ProfileScreen(
     val clipboard = LocalClipboardManager.current
     var selectedTab by remember { mutableIntStateOf(0) }
     var showEditDialog by remember { mutableStateOf(false) }
+    var showVerifyPhoneDialog by remember { mutableStateOf(false) }
 
     val allPublic = (publicReelsState as? UiState.Success)?.data ?: emptyList()
     val combinedById = remember(myReels, allPublic) {
@@ -264,60 +282,82 @@ fun ProfileScreen(
                 )
             }
 
-            if (accountNumber.isNotBlank() || phoneNumber.isNotBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = ObsidianSurface,
+            val localVerifiedPhone = remember(phoneNumber, isPhoneVerified) {
+                isPhoneVerified || PhoneLoginHelper.isPhoneVerified(context, phoneNumber.ifBlank { null })
+            }
+            val shownPhone = phoneNumber.ifBlank { PhoneLoginHelper.getVerifiedPhone(context) }
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = ObsidianSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        1.dp,
+                        if (localVerifiedPhone) SuccessMint.copy(alpha = 0.45f) else NeonCyan.copy(alpha = 0.35f),
+                        RoundedCornerShape(14.dp)
+                    )
+                    .testTag("profile_id_card")
+            ) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, NeonCyan.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                        .testTag("profile_id_card")
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.VerifiedUser,
-                            contentDescription = "Verified ID",
-                            tint = NeonCyan,
-                            modifier = Modifier.size(20.dp)
+                    Icon(
+                        imageVector = Icons.Rounded.VerifiedUser,
+                        contentDescription = "Verified ID",
+                        tint = if (localVerifiedPhone) SuccessMint else NeonCyan,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Elijah ID: ${accountNumber.ifBlank { "Assigning…" }}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Elijah ID: ${accountNumber.ifBlank { "Assigning…" }}",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
+                        Text(
+                            text = when {
+                                shownPhone.isNotBlank() && localVerifiedPhone -> "Phone: $shownPhone • Verified"
+                                shownPhone.isNotBlank() -> "Phone: $shownPhone • Unverified"
+                                else -> "No verified phone linked yet"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (localVerifiedPhone) SuccessMint else WarningAmber
+                        )
+                    }
+                    TextButton(
+                        onClick = { showVerifyPhoneDialog = true },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("profile_verify_phone_button")
+                    ) {
+                        Text(
+                            text = if (localVerifiedPhone) "Change" else "Verify Phone",
+                            color = if (localVerifiedPhone) NeonCyan else SuccessMint,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                    if (accountNumber.isNotBlank()) {
+                        IconButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(accountNumber))
+                                Toast.makeText(context, "Copied Elijah ID: $accountNumber", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("copy_profile_id_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = "Copy Elijah ID",
+                                tint = NeonCyan,
+                                modifier = Modifier.size(18.dp)
                             )
-                            if (phoneNumber.isNotBlank()) {
-                                Text(
-                                    text = if (isPhoneVerified) "Phone: $phoneNumber • Verified" else "Phone: $phoneNumber",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isPhoneVerified) SuccessMint else MistGray
-                                )
-                            }
-                        }
-                        if (accountNumber.isNotBlank()) {
-                            IconButton(
-                                onClick = {
-                                    clipboard.setText(AnnotatedString(accountNumber))
-                                    Toast.makeText(context, "Copied Elijah ID: $accountNumber", Toast.LENGTH_SHORT).show()
-                                },
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .testTag("copy_profile_id_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ContentCopy,
-                                    contentDescription = "Copy Elijah ID",
-                                    tint = NeonCyan,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
                         }
                     }
                 }
@@ -556,7 +596,9 @@ fun ProfileScreen(
                             ) {
                                 IconButton(
                                     onClick = { onDeleteReel(reel.id) },
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(48.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.DeleteOutline,
@@ -628,4 +670,259 @@ fun ProfileScreen(
             }
         )
     }
+
+    if (showVerifyPhoneDialog) {
+        VerifyPhoneDialog(
+            initialPhone = phoneNumber.ifBlank { PhoneLoginHelper.getLastPhone(context) },
+            onVerified = { verifiedE164 ->
+                onVerifyPhoneSaved(verifiedE164)
+                showVerifyPhoneDialog = false
+            },
+            onDismiss = { showVerifyPhoneDialog = false }
+        )
+    }
 }
+
+@Composable
+private fun VerifyPhoneDialog(
+    initialPhone: String,
+    onVerified: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val savedCountry = remember {
+        CountryCurrencyHelper.findByIso(PhoneLoginHelper.getSavedCountryIso(context))
+            ?: CountryCurrencyHelper.detectDeviceCountry(context)
+    }
+    var phoneInput by remember(initialPhone) { mutableStateOf(initialPhone) }
+    var otpInput by remember { mutableStateOf("") }
+    var verificationId by remember { mutableStateOf<String?>(null) }
+    var resendToken by remember { mutableStateOf<PhoneAuthProvider.ForceResendingToken?>(null) }
+    var activeE164 by remember { mutableStateOf("") }
+    var isProcessing by remember { mutableStateOf(false) }
+    var statusText by remember { mutableStateOf<String?>(null) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    val defaultDialDigits = remember(savedCountry) {
+        savedCountry.dialCode.filter { it.isDigit() }.ifBlank { "256" }
+    }
+    val previewE164 = remember(phoneInput, defaultDialDigits) {
+        PhoneLoginHelper.toE164Phone(phoneInput, defaultDialDigits)
+    }
+    val phoneValid = remember(phoneInput) { PhoneLoginHelper.isValidLoginPhone(phoneInput) }
+
+    AlertDialog(
+        onDismissRequest = { if (!isProcessing) onDismiss() },
+        containerColor = ObsidianSurface,
+        titleContentColor = Color.White,
+        textContentColor = Color.White,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = SuccessMint)
+                Text("Verify Phone Number", fontWeight = FontWeight.Bold)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Verify instantaneously with your SIM card (Firebase PNV) or confirm with a 6-digit SMS code.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MistGray
+                )
+
+                Button(
+                    onClick = {
+                        if (isProcessing) return@Button
+                        isProcessing = true
+                        errorText = null
+                        statusText = null
+                        scope.launch {
+                            AuthManager.verifyWithFirebasePnv(context)
+                                .onSuccess { verified ->
+                                    PhoneLoginHelper.saveVerifiedPhone(context, verified)
+                                    isProcessing = false
+                                    onVerified(verified)
+                                }
+                                .onFailure { err ->
+                                    isProcessing = false
+                                    errorText = err.localizedMessage
+                                        ?: "Instant SIM verification unavailable. Use SMS verification below."
+                                }
+                        }
+                    },
+                    enabled = !isProcessing,
+                    colors = ButtonDefaults.buttonColors(containerColor = NeonCyan, contentColor = Color.Black),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("profile_pnv_verify_button")
+                ) {
+                    if (isProcessing && verificationId == null) {
+                        CircularProgressIndicator(color = Color.Black, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                    } else {
+                        Icon(Icons.Rounded.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text("Instant SIM Verify (Zero SMS Wait)", fontWeight = FontWeight.Bold)
+                }
+
+                HorizontalDivider(color = ObsidianOutline)
+
+                OutlinedTextField(
+                    value = phoneInput,
+                    onValueChange = {
+                        if (it.length <= 24) {
+                            phoneInput = it
+                            errorText = null
+                        }
+                    },
+                    label = { Text("Phone Number") },
+                    placeholder = { Text("0732884216 or +256…") },
+                    leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null, tint = SuccessMint) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("profile_verify_phone_input")
+                )
+
+                if (phoneValid) {
+                    Text(
+                        text = "SMS Destination: $previewE164",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SuccessMint
+                    )
+                }
+
+                if (verificationId != null) {
+                    OutlinedTextField(
+                        value = otpInput,
+                        onValueChange = { raw ->
+                            otpInput = raw.filter { it.isDigit() }.take(6)
+                            errorText = null
+                        },
+                        label = { Text("6-Digit SMS Code") },
+                        placeholder = { Text("123456") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("profile_verify_otp_input")
+                    )
+                }
+
+                if (!statusText.isNullOrBlank()) {
+                    Text(
+                        text = statusText.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NeonCyan
+                    )
+                }
+                if (!errorText.isNullOrBlank()) {
+                    Text(
+                        text = errorText.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PulseCoral
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (verificationId == null) {
+                Button(
+                    onClick = {
+                        if (isProcessing) return@Button
+                        val e164 = PhoneLoginHelper.toE164Phone(phoneInput, defaultDialDigits)
+                        if (!PhoneLoginHelper.isValidE164Phone(e164)) {
+                            errorText = "Enter a valid phone number with country code."
+                            return@Button
+                        }
+                        isProcessing = true
+                        errorText = null
+                        statusText = null
+                        activeE164 = e164
+                        AuthManager.sendPhoneVerificationCode(
+                            context = context,
+                            e164Phone = e164,
+                            resendToken = resendToken,
+                            onCodeSent = { vId, token ->
+                                verificationId = vId
+                                resendToken = token
+                                statusText = "SMS verification code sent to ${PhoneLoginHelper.maskPhoneForDisplay(e164)}."
+                                isProcessing = false
+                            },
+                            onAutoVerified = { credential ->
+                                scope.launch {
+                                    AuthManager.verifyPhoneCredential(context, credential, e164)
+                                        .onSuccess { user ->
+                                            val confirmed = user.phoneNumber?.takeIf { it.isNotBlank() } ?: e164
+                                            PhoneLoginHelper.saveVerifiedPhone(context, confirmed)
+                                            isProcessing = false
+                                            onVerified(confirmed)
+                                        }
+                                        .onFailure { err ->
+                                            errorText = err.localizedMessage ?: "Verification failed."
+                                            isProcessing = false
+                                        }
+                                }
+                            },
+                            onCodeAutoRetrievalTimeout = { vId ->
+                                if (verificationId == null && vId.isNotBlank()) verificationId = vId
+                                isProcessing = false
+                            },
+                            onFailed = { msg, _ ->
+                                errorText = msg
+                                isProcessing = false
+                            }
+                        )
+                    },
+                    enabled = !isProcessing && phoneValid,
+                    colors = ButtonDefaults.buttonColors(containerColor = SuccessMint, contentColor = Color.Black),
+                    modifier = Modifier.testTag("profile_send_sms_code_button")
+                ) {
+                    Icon(Icons.Rounded.Sms, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Send SMS Code", fontWeight = FontWeight.Bold)
+                }
+            } else {
+                Button(
+                    onClick = {
+                        val vId = verificationId ?: return@Button
+                        isProcessing = true
+                        errorText = null
+                        scope.launch {
+                            AuthManager.verifyPhoneCode(context, vId, otpInput, activeE164)
+                                .onSuccess { user ->
+                                    val confirmed = user.phoneNumber?.takeIf { it.isNotBlank() } ?: activeE164
+                                    PhoneLoginHelper.saveVerifiedPhone(context, confirmed)
+                                    isProcessing = false
+                                    onVerified(confirmed)
+                                }
+                                .onFailure { err ->
+                                    errorText = err.localizedMessage ?: "Invalid verification code."
+                                    isProcessing = false
+                                }
+                        }
+                    },
+                    enabled = !isProcessing && otpInput.length == 6,
+                    colors = ButtonDefaults.buttonColors(containerColor = SuccessMint, contentColor = Color.Black),
+                    modifier = Modifier.testTag("profile_confirm_otp_button")
+                ) {
+                    Text("Confirm Code", fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isProcessing) {
+                Text(stringResource(R.string.cancel), color = MistGray)
+            }
+        }
+    )
+}
+

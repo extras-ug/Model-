@@ -487,8 +487,8 @@ fun TopUpDepositDialog(
 ) {
     val isUgx = currency.equals("UGX", ignoreCase = true)
     var amountInput by remember { mutableStateOf(if (isUgx) "25000" else "100") }
-    var selectedSource by remember { mutableStateOf("Mobile Money") }
-    val sources = listOf("Mobile Money", "Card Top-Up", "Bank Deposit", "Creator Advance")
+    var selectedSource by remember { mutableStateOf("ELIJAH") }
+    val sources = listOf("ELIJAH", "Card Top-Up", "Bank Deposit", "Creator Advance")
     val presets = if (isUgx) {
         listOf(5000, 10000, 25000, 50000, 100000)
     } else {
@@ -546,7 +546,7 @@ fun TopUpDepositDialog(
                         )
                     }
                 }
-                if (selectedSource == "Mobile Money" && onOpenObPay != null) {
+                if (selectedSource == "ELIJAH" && onOpenObPay != null) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = SuccessMint.copy(alpha = 0.14f),
@@ -563,13 +563,13 @@ fun TopUpDepositDialog(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "MTN & Airtel Mobile Money",
+                                    text = "ELIJAH Mobile Money",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = Color.White,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Sends an instant PIN prompt to your phone",
+                                    text = "Sends an instant ELIJAH PIN prompt to your phone",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MistGray
                                 )
@@ -587,7 +587,7 @@ fun TopUpDepositDialog(
             }
         },
         confirmButton = {
-            if (selectedSource == "Mobile Money" && onOpenObPay != null) {
+            if (selectedSource == "ELIJAH" && onOpenObPay != null) {
                 Button(
                     onClick = {
                         val ugxAmount = CountryCurrencyHelper.convertAmount(parsed, currency, "UGX")
@@ -599,7 +599,7 @@ fun TopUpDepositDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = SuccessMint),
                     modifier = Modifier.testTag("topup_switch_obpay_button")
                 ) {
-                    Text("Pay with Mobile Money", color = Color.Black, fontWeight = FontWeight.Bold)
+                    Text("Pay with ELIJAH", color = Color.Black, fontWeight = FontWeight.Bold)
                 }
             } else {
                 Button(
@@ -1382,7 +1382,7 @@ fun ObPayCollectionsCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PhoneAndroid,
-                            contentDescription = "OBPay Mobile Money",
+                            contentDescription = "ELIJAH Mobile Money",
                             tint = SuccessMint,
                             modifier = Modifier.size(22.dp)
                         )
@@ -1393,7 +1393,7 @@ fun ObPayCollectionsCard(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "OBPay Mobile Money",
+                                text = "ELIJAH Mobile Money",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold
@@ -1403,7 +1403,7 @@ fun ObPayCollectionsCard(
                                 color = SuccessMint.copy(alpha = 0.18f)
                             ) {
                                 Text(
-                                    text = "MTN • Airtel",
+                                    text = "Instant",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = SuccessMint,
                                     fontWeight = FontWeight.Bold,
@@ -1554,6 +1554,7 @@ fun ObPayCollectDialog(
             ?: initialTargetLabel.ifBlank { "Elijah Credit" }
         ObPayPurpose.BILL_PAYMENT -> billTargetInput.trim().ifBlank { "Utility Bill" }
         ObPayPurpose.AD_BOOST -> billTargetInput.trim().ifBlank { initialTargetLabel.ifBlank { "Reel Boost" } }
+        ObPayPurpose.LAB_SERVICE -> initialTargetLabel.ifBlank { "Elijah Lab Pass" }
         ObPayPurpose.WALLET_TOPUP -> "Elijah Wallet"
     }
 
@@ -1582,8 +1583,8 @@ fun ObPayCollectDialog(
                     Icon(Icons.Rounded.PhoneAndroid, contentDescription = null, tint = SuccessMint, modifier = Modifier.size(20.dp))
                 }
                 Column {
-                    Text("Mobile Money Payment", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Text("Instant MTN & Airtel Money", style = MaterialTheme.typography.labelSmall, color = SuccessMint)
+                    Text("ELIJAH Payment", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text("Instant ELIJAH Mobile Money", style = MaterialTheme.typography.labelSmall, color = SuccessMint)
                 }
             }
         },
@@ -1668,11 +1669,11 @@ fun ObPayCollectDialog(
                     onValueChange = {
                         phoneInput = it.filter { ch -> ch.isDigit() || ch == '+' || ch == ' ' }.take(20)
                     },
-                    label = { Text("Mobile Money Number") },
+                    label = { Text("ELIJAH Phone Number") },
                     placeholder = { Text("0732884216 or +256732884216") },
                     supportingText = {
                         Text(
-                            text = "MTN or Airtel number that will approve the prompt",
+                            text = "Phone number that will approve the ELIJAH prompt",
                             color = MistGray
                         )
                     },

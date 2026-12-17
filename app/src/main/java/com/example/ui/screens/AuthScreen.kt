@@ -127,6 +127,7 @@ fun AuthScreen(
     var resendCountdown by rememberSaveable { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(false) }
     var infoMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    var verifiedSimPhone by rememberSaveable { mutableStateOf<String?>(null) }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var smsUnavailableNeedsGoogle by rememberSaveable { mutableStateOf(false) }
     var verificationInProgress by rememberSaveable {
@@ -190,6 +191,30 @@ fun AuthScreen(
                     errorMessage = err.localizedMessage ?: "Sign in failed. Please try again."
                 }
             }
+            isLoading = false
+        }
+    }
+
+    fun triggerPnvVerification() {
+        if (isLoading) return
+        errorMessage = null
+        infoMessage = null
+        smsUnavailableNeedsGoogle = false
+        isLoading = true
+        scope.launch {
+            AuthManager.verifyWithFirebasePnv(context)
+                .onSuccess { verifiedPhone ->
+                    phoneInput = verifiedPhone
+                    val country = CountryCurrencyHelper.resolveFromPhone(verifiedPhone, selectedCountry)
+                    selectedCountryIso = country.isoCode
+                    persistCountryAndPhone(verifiedPhone)
+                    verifiedSimPhone = verifiedPhone
+                    infoMessage = "SIM verified via Firebase PNV: ${PhoneLoginHelper.maskPhoneForDisplay(verifiedPhone)}. Finish sign-in below to unlock your account."
+                }
+                .onFailure { err ->
+                    errorMessage = err.localizedMessage
+                        ?: "Instant SIM verification is unavailable on this device. Try SMS verification below."
+                }
             isLoading = false
         }
     }
@@ -623,6 +648,53 @@ fun AuthScreen(
             }
 
             if (step == PhoneAuthStep.ENTER_PHONE) {
+                if (!verifiedSimPhone.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SuccessMint.copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, SuccessMint.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                            .testTag("pnv_verified_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "SIM Verified • ${verifiedSimPhone.orEmpty()}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = SuccessMint,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Continue with Google to link your cloud account.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MistGray
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(
+                                onClick = { triggerGoogleSignIn() },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = SuccessMint,
+                                    contentColor = Color.Black
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("pnv_continue_google_button")
+                            ) {
+                                Text("Continue", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
                 Button(
                     onClick = {
                         if (isLoading) return@Button
@@ -656,7 +728,7 @@ fun AuthScreen(
                             strokeWidth = 2.5.dp
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text("Sending SMS code…", fontWeight = FontWeight.Bold)
+                        Text("Verifying…", fontWeight = FontWeight.Bold)
                     } else {
                         Icon(
                             imageVector = Icons.Rounded.Sms,
@@ -671,6 +743,31 @@ fun AuthScreen(
                         )
                     }
                 }
+
+                OutlinedButton(
+                    onClick = { triggerPnvVerification() },
+                    enabled = !isLoading,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("pnv_instant_verify_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.VerifiedUser,
+                        contentDescription = null,
+                        tint = NeonCyan,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Instant SIM Verify (Zero SMS Wait)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = NeonCyan,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
                 Text(
                     text = "If you use phone sign-in, you may receive an SMS message for verification and standard rates apply.",
                     style = MaterialTheme.typography.labelSmall,

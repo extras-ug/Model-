@@ -329,7 +329,7 @@ fun MarketplaceScreen(
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "Checkout securely with Elijah Wallet or Mobile Money first, then track your courier to delivery.",
+                                        text = "Checkout securely with Elijah Wallet or ELIJAH Mobile Money first, then track your courier to delivery.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MistGray
                                     )
@@ -412,8 +412,8 @@ fun MarketplaceScreen(
                     if (buyerOrders.isEmpty()) {
                         item {
                             EmptyFinanceCard(
-                                title = "No orders placed yet",
-                                subtitle = "Tap any item in Shop, pay first with Wallet or Mobile Money, and track your delivery here."
+                                 title = "No orders placed yet",
+                                 subtitle = "Tap any item in Shop, pay first with Wallet or ELIJAH, and track your delivery here."
                             )
                         }
                     } else {
@@ -824,7 +824,7 @@ private fun BuyerOrderTrackingCard(
                     ) {
                         Icon(Icons.Rounded.Lock, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(18.dp))
                         Text(
-                            text = "Delivery locked until Mobile Money PIN payment clears, or pay instantly with your Wallet below.",
+                            text = "Delivery locked until ELIJAH PIN payment clears, or pay instantly with your Wallet below.",
                             style = MaterialTheme.typography.labelSmall,
                             color = WarningAmber
                         )

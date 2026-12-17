@@ -183,7 +183,7 @@ class MarketplaceViewModel(
                     }
                     onOrderCreated(order, message)
                 }.onFailure { err ->
-                    _statusMessage.value = err.localizedMessage ?: "Mobile Money payment could not be started"
+                    _statusMessage.value = err.localizedMessage ?: "ELIJAH payment could not be started"
                 }
             } finally {
                 _isProcessing.value = false

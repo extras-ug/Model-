@@ -13,6 +13,7 @@ import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.example.BuildConfig
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseException
 import com.google.firebase.FirebaseTooManyRequestsException
@@ -25,6 +26,8 @@ import com.google.firebase.auth.PhoneAuthCredential
 import com.google.firebase.auth.PhoneAuthOptions
 import com.google.firebase.auth.PhoneAuthProvider
 import com.google.firebase.auth.auth
+import com.google.firebase.pnv.FirebasePhoneNumberVerification
+import com.google.firebase.pnv.FirebasePhoneNumberVerificationException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.awaitClose
@@ -234,6 +237,84 @@ object PhoneLoginHelper {
 object AuthManager {
     private const val TAG = "ElijahAuth"
     private const val OTP_TIMEOUT_SECONDS = 60L
+
+    @Volatile
+    private var fpnvTestSessionInitialized = false
+
+    private fun getFpnvClient(): FirebasePhoneNumberVerification {
+        val client = FirebasePhoneNumberVerification.getInstance()
+        if (BuildConfig.DEBUG && BuildConfig.FPNV_TEST_TOKEN.isNotBlank() && !fpnvTestSessionInitialized) {
+            synchronized(this) {
+                if (!fpnvTestSessionInitialized) {
+                    runCatching {
+                        client.enableTestSession(BuildConfig.FPNV_TEST_TOKEN)
+                    }.onFailure { err ->
+                        Log.w(TAG, "FPNV test session init skipped", err)
+                    }
+                    fpnvTestSessionInitialized = true
+                }
+            }
+        }
+        return client
+    }
+
+    suspend fun checkPnvSupport(): Boolean {
+        return try {
+            val results = getFpnvClient().getVerificationSupportInfo().await()
+            results.any { it.isSupported() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "PNV support check unavailable", e)
+            false
+        }
+    }
+
+    suspend fun verifyWithFirebasePnv(context: Context): Result<String> {
+        val activity = context.findHostActivity()
+            ?: return Result.failure(
+                IllegalStateException("Unable to open carrier verification on this screen. Please reopen the app.")
+            )
+        return try {
+            val client = getFpnvClient()
+            val tokenResult = client.getVerifiedPhoneNumber(activity).await()
+            val verifiedPhone = tokenResult.getPhoneNumber().trim()
+            if (verifiedPhone.isBlank() || !PhoneLoginHelper.isValidLoginPhone(verifiedPhone)) {
+                return Result.failure(
+                    IllegalStateException("Carrier SIM verification did not return a valid phone number. Try SMS verification instead.")
+                )
+            }
+            PhoneLoginHelper.saveVerifiedPhone(context, verifiedPhone)
+            Result.success(verifiedPhone)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FirebasePhoneNumberVerificationException) {
+            Log.w(TAG, "Firebase PNV verification failed", e)
+            Result.failure(IllegalStateException(friendlyPnvError(e), e))
+        } catch (e: Exception) {
+            Log.w(TAG, "Unexpected PNV verification error", e)
+            Result.failure(
+                IllegalStateException(
+                    "Instant SIM verification could not complete on this connection. You can verify via 6-digit SMS code or Continue with Google.",
+                    e
+                )
+            )
+        }
+    }
+
+    private fun friendlyPnvError(e: FirebasePhoneNumberVerificationException): String {
+        val msg = e.localizedMessage.orEmpty()
+        return when {
+            msg.contains("cancel", ignoreCase = true) || msg.contains("denied", ignoreCase = true) ->
+                "Phone number consent was cancelled."
+            msg.contains("unsupported", ignoreCase = true) || msg.contains("sim", ignoreCase = true) ->
+                "Instant SIM verification is not supported by this SIM or carrier. Use 6-digit SMS verification instead."
+            msg.contains("network", ignoreCase = true) || msg.contains("cellular", ignoreCase = true) ->
+                "Turn on mobile data or retry on a cellular SIM connection for instant verification, or use SMS verification."
+            else ->
+                "Instant SIM verification is currently unavailable on this device. Use 6-digit SMS verification or Continue with Google."
+        }
+    }
 
     @Suppress("DiscouragedApi")
     private fun resolveDefaultWebClientId(context: Context): String {
