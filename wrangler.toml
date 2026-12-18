@@ -1,4 +1,6 @@
-name = "floral-smoke-e09a"
+# Dedicated NEW Cloudflare Worker for auth, phone verification & Firebase user check/save.
+# Leaves floral-smoke-e09a.elijahnabimanya80.workers.dev untouched for OBPay payments.
+name = "model"
 main = "src/index.js"
 compatibility_date = "2026-12-16"
 workers_dev = true

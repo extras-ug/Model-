@@ -30,10 +30,15 @@ const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
 const PBKDF2_ITERATIONS = 100_000;
 const FIREBASE_CUSTOM_TOKEN_AUD =
   "https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit";
+const GOOGLE_OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const FIRESTORE_SCOPE = "https://www.googleapis.com/auth/datastore";
+const CHECK_PHONE_MAX_PER_MIN = 20;
 
 const E164_REGEX = /^\+[1-9][0-9]{6,14}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const OTP_REGEX = /^[0-9]{6}$/;
+const FIREBASE_PROJECT_ID_REGEX = /^[a-z][a-z0-9-]{4,30}$/;
+const SAFE_DOC_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -42,7 +47,9 @@ const textDecoder = new TextDecoder();
 const memoryConsumedChallenges = new Map();
 const memoryChallengeAttempts = new Map();
 const memorySendHistory = new Map();
+const memoryCheckHistory = new Map();
 const memoryRevokedTokens = new Map();
+let cachedGoogleAccessToken = null;
 
 function pruneMemoryMaps(nowMs) {
   for (const [k, exp] of memoryConsumedChallenges) {
@@ -58,6 +65,11 @@ function pruneMemoryMaps(nowMs) {
     const filtered = list.filter((ts) => nowMs - ts < 3600_000);
     if (filtered.length === 0) memorySendHistory.delete(k);
     else memorySendHistory.set(k, filtered);
+  }
+  for (const [k, list] of memoryCheckHistory) {
+    const filtered = list.filter((ts) => nowMs - ts < 60_000);
+    if (filtered.length === 0) memoryCheckHistory.delete(k);
+    else memoryCheckHistory.set(k, filtered);
   }
 }
 
@@ -480,30 +492,50 @@ async function computeOtpHash(secret, jti, phone, code) {
   return bytesToBase64Url(bytes);
 }
 
-async function buildFirebaseCustomTokenIfConfigured(env, user) {
+function parseFirebaseServiceAccount(env) {
   const rawJson = String(env.FIREBASE_SERVICE_ACCOUNT_JSON || "").trim();
-  if (!rawJson) return null;
+  if (!rawJson || rawJson.startsWith("replace_with")) return null;
   try {
     const sa = JSON.parse(rawJson);
+    const projectId = String(env.FIREBASE_PROJECT_ID || sa.project_id || "").trim();
     if (!sa.client_email || !sa.private_key) return null;
-    const pemBody = sa.private_key
-      .replace(/-----BEGIN PRIVATE KEY-----/g, "")
-      .replace(/-----END PRIVATE KEY-----/g, "")
-      .replace(/\s+/g, "");
-    const keyDer = Uint8Array.from(atob(pemBody), (c) => c.charCodeAt(0));
-    const privateKey = await crypto.subtle.importKey(
-      "pkcs8",
-      keyDer.buffer,
-      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-      false,
-      ["sign"]
-    );
+    if (!FIREBASE_PROJECT_ID_REGEX.test(projectId)) return null;
+    return {
+      projectId,
+      clientEmail: String(sa.client_email).trim(),
+      privateKeyPem: String(sa.private_key)
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function importServiceAccountKey(privateKeyPem) {
+  const pemBody = privateKeyPem
+    .replace(/-----BEGIN PRIVATE KEY-----/g, "")
+    .replace(/-----END PRIVATE KEY-----/g, "")
+    .replace(/\s+/g, "");
+  const keyDer = Uint8Array.from(atob(pemBody), (c) => c.charCodeAt(0));
+  return crypto.subtle.importKey(
+    "pkcs8",
+    keyDer.buffer,
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+}
+
+async function buildFirebaseCustomTokenIfConfigured(env, user) {
+  const sa = parseFirebaseServiceAccount(env);
+  if (!sa) return null;
+  try {
+    const privateKey = await importServiceAccountKey(sa.privateKeyPem);
     const nowSec = Math.floor(Date.now() / 1000);
     const header = stringToBase64Url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
     const payload = stringToBase64Url(
       JSON.stringify({
-        iss: sa.client_email,
-        sub: sa.client_email,
+        iss: sa.clientEmail,
+        sub: sa.clientEmail,
         aud: FIREBASE_CUSTOM_TOKEN_AUD,
         iat: nowSec,
         exp: nowSec + 3600,
@@ -525,6 +557,329 @@ async function buildFirebaseCustomTokenIfConfigured(env, user) {
   } catch {
     return null;
   }
+}
+
+async function getFirebaseAccessToken(env) {
+  const sa = parseFirebaseServiceAccount(env);
+  if (!sa) return null;
+  const nowMs = Date.now();
+  if (
+    cachedGoogleAccessToken &&
+    cachedGoogleAccessToken.projectId === sa.projectId &&
+    cachedGoogleAccessToken.clientEmail === sa.clientEmail &&
+    cachedGoogleAccessToken.expiresAtMs - 60_000 > nowMs
+  ) {
+    return { token: cachedGoogleAccessToken.token, projectId: sa.projectId };
+  }
+
+  const privateKey = await importServiceAccountKey(sa.privateKeyPem);
+  const nowSec = Math.floor(nowMs / 1000);
+  const header = stringToBase64Url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const payload = stringToBase64Url(
+    JSON.stringify({
+      iss: sa.clientEmail,
+      sub: sa.clientEmail,
+      aud: GOOGLE_OAUTH_TOKEN_URL,
+      scope: FIRESTORE_SCOPE,
+      iat: nowSec,
+      exp: nowSec + 3600
+    })
+  );
+  const signingInput = `${header}.${payload}`;
+  const sigBuf = await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    privateKey,
+    textEncoder.encode(signingInput)
+  );
+  const assertion = `${signingInput}.${bytesToBase64Url(new Uint8Array(sigBuf))}`;
+
+  const form = new URLSearchParams({
+    grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+    assertion
+  });
+  const resp = await fetch(GOOGLE_OAUTH_TOKEN_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: form.toString()
+  });
+  if (!resp.ok) {
+    throw new Error("Could not authenticate with Firebase Firestore.");
+  }
+  const data = await resp.json();
+  if (!data || !data.access_token) {
+    throw new Error("Firebase OAuth token response was incomplete.");
+  }
+  const expiresInSec = Number(data.expires_in || 3600);
+  cachedGoogleAccessToken = {
+    token: data.access_token,
+    projectId: sa.projectId,
+    clientEmail: sa.clientEmail,
+    expiresAtMs: nowMs + Math.max(60, expiresInSec) * 1000
+  };
+  return { token: data.access_token, projectId: sa.projectId };
+}
+
+function normalizePhoneTail(raw) {
+  const digits = String(raw || "").replace(/\D/g, "");
+  return digits.length >= 6 ? digits.slice(-9) : "";
+}
+
+function phoneLookupKey(raw) {
+  const tail = normalizePhoneTail(raw);
+  return tail.length >= 6 ? `p_${tail}` : "";
+}
+
+function accountLookupKey(raw) {
+  const slug = String(raw || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 24);
+  return slug.length >= 4 ? `a_${slug}` : "";
+}
+
+function handleLookupKey(raw) {
+  const slug = String(raw || "").trim().replace(/^@/, "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 32);
+  return slug.length >= 2 ? `h_${slug}` : "";
+}
+
+function firestoreDocUrl(projectId, collection, docId, updateMaskFields = []) {
+  if (!FIREBASE_PROJECT_ID_REGEX.test(projectId)) {
+    throw new Error("Invalid Firebase project ID.");
+  }
+  if (!SAFE_DOC_ID_REGEX.test(collection) || !SAFE_DOC_ID_REGEX.test(docId)) {
+    throw new Error("Invalid Firestore document path.");
+  }
+  const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/${encodeURIComponent(collection)}/${encodeURIComponent(docId)}`;
+  if (!updateMaskFields || updateMaskFields.length === 0) return base;
+  const params = new URLSearchParams();
+  for (const field of updateMaskFields) {
+    params.append("updateMask.fieldPaths", field);
+  }
+  return `${base}?${params.toString()}`;
+}
+
+function fromFirestoreFields(doc) {
+  const fields = (doc && doc.fields) || {};
+  const out = {};
+  for (const [k, v] of Object.entries(fields)) {
+    if (!v || typeof v !== "object") continue;
+    if ("stringValue" in v) out[k] = v.stringValue;
+    else if ("booleanValue" in v) out[k] = v.booleanValue;
+    else if ("integerValue" in v) out[k] = Number(v.integerValue);
+    else if ("doubleValue" in v) out[k] = Number(v.doubleValue);
+    else if ("timestampValue" in v) out[k] = v.timestampValue;
+    else if ("nullValue" in v) out[k] = null;
+  }
+  return out;
+}
+
+function toFirestoreValue(val) {
+  if (val === null || val === undefined) return { nullValue: null };
+  if (typeof val === "boolean") return { booleanValue: val };
+  if (typeof val === "number") {
+    return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
+  }
+  return { stringValue: String(val) };
+}
+
+function toFirestoreFields(obj, timestampFields = []) {
+  const tsSet = new Set(timestampFields);
+  const fields = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v === undefined) continue;
+    if (tsSet.has(k)) {
+      fields[k] = { timestampValue: String(v) };
+    } else {
+      fields[k] = toFirestoreValue(v);
+    }
+  }
+  return fields;
+}
+
+async function firestoreGetDoc(auth, collection, docId) {
+  const url = firestoreDocUrl(auth.projectId, collection, docId);
+  const resp = await fetch(url, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${auth.token}` }
+  });
+  if (resp.status === 404) return null;
+  if (!resp.ok) {
+    throw new Error("Could not query Firebase Firestore.");
+  }
+  const doc = await resp.json();
+  return fromFirestoreFields(doc);
+}
+
+async function firestorePatchDoc(auth, collection, docId, data, { timestampFields = [], updateMaskFields = [] } = {}) {
+  const url = firestoreDocUrl(auth.projectId, collection, docId, updateMaskFields);
+  const resp = await fetch(url, {
+    method: "PATCH",
+    headers: {
+      Authorization: `Bearer ${auth.token}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ fields: toFirestoreFields(data, timestampFields) })
+  });
+  if (!resp.ok) {
+    throw new Error("Could not save user record to Firebase Firestore.");
+  }
+  const doc = await resp.json();
+  return fromFirestoreFields(doc);
+}
+
+async function findPhoneInFirestore(env, e164Phone) {
+  const auth = await getFirebaseAccessToken(env);
+  if (!auth) {
+    return { configured: false, exists: false, user: null, auth: null };
+  }
+  const key = phoneLookupKey(e164Phone);
+  if (!key) {
+    return { configured: true, exists: false, user: null, auth };
+  }
+  const lookup = await firestoreGetDoc(auth, "user_lookup", key);
+  if (!lookup || !lookup.ownerUid) {
+    return { configured: true, exists: false, user: null, auth };
+  }
+  const profile = await firestoreGetDoc(auth, "users", String(lookup.ownerUid));
+  const acctNum = String(lookup.accountNumber || normalizeAccountNumberFromPhone(e164Phone));
+  const inferred = inferCountryFromPhone(e164Phone, "UG");
+  return {
+    configured: true,
+    exists: true,
+    auth,
+    user: sanitizePublicUser({
+      uid: String(lookup.ownerUid),
+      phone: e164Phone,
+      email: "",
+      phoneVerified: true,
+      displayName: String((profile && profile.displayName) || lookup.displayName || "Member"),
+      handle: String((profile && profile.handle) || lookup.handle || `@elijah_${acctNum.slice(-6)}`),
+      accountNumber: acctNum,
+      countryIso: inferred.iso,
+      currencyCode: inferred.currency
+    })
+  };
+}
+
+async function saveUserToFirestore(env, user, { authOverride = null, isNewUser = false } = {}) {
+  const auth = authOverride || (await getFirebaseAccessToken(env));
+  if (!auth) return { synced: false };
+
+  const nowIso = new Date().toISOString();
+  const cleanName = String(user.displayName || "Member").trim().slice(0, 50) || "Member";
+  const rawHandle = String(user.handle || "").trim();
+  const cleanHandle = (
+    rawHandle
+      ? rawHandle.startsWith("@")
+        ? rawHandle
+        : `@${rawHandle}`
+      : `@elijah_${String(user.accountNumber || user.uid).slice(-6)}`
+  ).slice(0, 32);
+  const cleanAccount = String(user.accountNumber || "").trim().slice(0, 40);
+
+  // Check if profile doc already exists so we never clobber followers, lab tier, or bio
+  const existingProfile = isNewUser ? null : await firestoreGetDoc(auth, "users", user.uid);
+  if (!existingProfile) {
+    await firestorePatchDoc(
+      auth,
+      "users",
+      user.uid,
+      {
+        userId: user.uid,
+        handle: cleanHandle,
+        displayName: cleanName,
+        bio: "",
+        avatarUrl: "",
+        lookupPhone: user.phone || "",
+        followersCount: 0,
+        followingCount: 0,
+        totalLikesCount: 0,
+        labAccessTier: "NONE",
+        labAccessExpiresAt: 0,
+        createdAt: nowIso,
+        updatedAt: nowIso
+      },
+      { timestampFields: ["createdAt", "updatedAt"] }
+    );
+  } else {
+    const patch = { updatedAt: nowIso };
+    const mask = ["updatedAt"];
+    if (user.phone) {
+      patch.lookupPhone = user.phone;
+      mask.push("lookupPhone");
+    }
+    if (user.displayName && !existingProfile.displayName) {
+      patch.displayName = cleanName;
+      mask.push("displayName");
+    }
+    await firestorePatchDoc(auth, "users", user.uid, patch, {
+      timestampFields: ["updatedAt"],
+      updateMaskFields: mask
+    });
+  }
+
+  // Upsert normalized lookup documents matching UserLookupHelper.kt
+  const lookupWrites = [];
+  const pKey = phoneLookupKey(user.phone);
+  if (pKey) {
+    lookupWrites.push({ key: pKey, kind: "PHONE" });
+  }
+  const aKey = accountLookupKey(cleanAccount);
+  if (aKey) {
+    lookupWrites.push({ key: aKey, kind: "ACCOUNT_ID" });
+  }
+  const hKey = handleLookupKey(cleanHandle);
+  if (hKey) {
+    lookupWrites.push({ key: hKey, kind: "HANDLE" });
+  }
+
+  for (const entry of lookupWrites) {
+    await firestorePatchDoc(
+      auth,
+      "user_lookup",
+      entry.key,
+      {
+        lookupKey: entry.key,
+        kind: entry.kind,
+        ownerUid: user.uid,
+        displayName: cleanName.slice(0, 80),
+        handle: cleanHandle.slice(0, 40),
+        accountNumber: cleanAccount,
+        verified: true,
+        updatedAt: nowIso
+      },
+      { timestampFields: ["updatedAt"] }
+    );
+  }
+
+  return { synced: true };
+}
+
+async function checkPhoneRateLimit(env, request, e164Phone, nowMs) {
+  const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
+  const key = `rl:chk:${await sha256Hex(`${clientIp}:${e164Phone}`)}`;
+  let timestamps = [];
+  if (env.AUTH_KV) {
+    const raw = await env.AUTH_KV.get(key);
+    if (raw) {
+      try {
+        timestamps = JSON.parse(raw);
+      } catch {
+        timestamps = [];
+      }
+    }
+  } else {
+    pruneMemoryMaps(nowMs);
+    timestamps = memoryCheckHistory.get(key) || [];
+  }
+  const recent = timestamps.filter((ts) => nowMs - ts < 60_000);
+  if (recent.length >= CHECK_PHONE_MAX_PER_MIN) {
+    return false;
+  }
+  recent.push(nowMs);
+  if (env.AUTH_KV) {
+    await env.AUTH_KV.put(key, JSON.stringify(recent), { expirationTtl: 60 });
+  } else {
+    memoryCheckHistory.set(key, recent);
+  }
+  return true;
 }
 
 async function issueAuthSession(env, user) {
@@ -681,6 +1036,224 @@ async function authenticateBearer(request, env) {
       currencyCode: payload.currencyCode
     })
   };
+}
+
+async function handlePhoneRegister(request, env) {
+  if (!hasJwtSecret(env)) {
+    return jsonResponse(
+      { ok: false, error: "Cloudflare auth secret (AUTH_JWT_SECRET) is not configured yet." },
+      503,
+      request,
+      env,
+      true
+    );
+  }
+  const parsed = await readJsonBody(request);
+  if (parsed.error) {
+    return jsonResponse({ ok: false, error: parsed.error }, parsed.status, request, env, true);
+  }
+
+  const e164Phone = String(parsed.data.phone || "").trim();
+  const displayName = String(parsed.data.displayName || "").trim().slice(0, 60);
+  const countryIso = String(parsed.data.countryIso || "").trim().toUpperCase().slice(0, 2);
+
+  if (!E164_REGEX.test(e164Phone)) {
+    return jsonResponse(
+      { ok: false, error: "Enter a valid phone number in international format (e.g. +256732884216)." },
+      400,
+      request,
+      env,
+      true
+    );
+  }
+
+  const nowMs = Date.now();
+  const allowed = await checkPhoneRateLimit(env, request, e164Phone, nowMs);
+  if (!allowed) {
+    return jsonResponse(
+      { ok: false, error: "Too many attempts right now. Please wait a minute and try again." },
+      429,
+      request,
+      env,
+      true
+    );
+  }
+
+  let fbLookup = { configured: false, exists: false, user: null, auth: null };
+  try {
+    fbLookup = await findPhoneInFirestore(env, e164Phone);
+  } catch {
+    return jsonResponse(
+      { ok: false, error: "Could not check Firebase right now. Please try again." },
+      502,
+      request,
+      env,
+      true
+    );
+  }
+
+  if (!fbLookup.configured && !env.AUTH_KV) {
+    return jsonResponse(
+      {
+        ok: false,
+        error: "Configure FIREBASE_SERVICE_ACCOUNT_JSON on the Cloudflare Worker to check and save phone numbers."
+      },
+      503,
+      request,
+      env,
+      true
+    );
+  }
+
+  // Strictly block duplicates so no one can take over an existing account without verification
+  if (fbLookup.configured && fbLookup.exists) {
+    return jsonResponse(
+      {
+        ok: false,
+        code: "PHONE_ALREADY_EXISTS",
+        error: "This phone number is already registered. Please enter another phone number."
+      },
+      409,
+      request,
+      env,
+      true
+    );
+  }
+
+  if (env.AUTH_KV) {
+    const existingKvUid = await env.AUTH_KV.get(`user:phone:${e164Phone}`);
+    if (existingKvUid) {
+      return jsonResponse(
+        {
+          ok: false,
+          code: "PHONE_ALREADY_EXISTS",
+          error: "This phone number is already registered. Please enter another phone number."
+        },
+        409,
+        request,
+        env,
+        true
+      );
+    }
+  }
+
+  // Phone is new: create account and save directly to Firebase Firestore (and KV if bound)
+  const user = await getOrCreateUserForPhone(env, e164Phone, { displayName, countryIso });
+  let firebaseSynced = false;
+  if (fbLookup.configured) {
+    try {
+      const res = await saveUserToFirestore(env, user, { authOverride: fbLookup.auth, isNewUser: true });
+      firebaseSynced = res.synced;
+    } catch {
+      return jsonResponse(
+        { ok: false, error: "Could not save your phone number to Firebase right now. Please try again." },
+        502,
+        request,
+        env,
+        true
+      );
+    }
+  }
+
+  const session = await issueAuthSession(env, user);
+  return jsonResponse(
+    {
+      ok: true,
+      user,
+      firebaseSynced,
+      accountAction: firebaseSynced ? "NEW_SAVED" : "LOCAL_ONLY",
+      ...session
+    },
+    201,
+    request,
+    env,
+    true
+  );
+}
+
+async function handleCheckPhone(request, env) {
+  const parsed = await readJsonBody(request);
+  if (parsed.error) {
+    return jsonResponse({ ok: false, error: parsed.error }, parsed.status, request, env, true);
+  }
+  const e164Phone = String(parsed.data.phone || "").trim();
+  if (!E164_REGEX.test(e164Phone)) {
+    return jsonResponse(
+      { ok: false, error: "Enter a valid phone number in international format (e.g. +256732884216)." },
+      400,
+      request,
+      env,
+      true
+    );
+  }
+  const allowed = await checkPhoneRateLimit(env, request, e164Phone, Date.now());
+  if (!allowed) {
+    return jsonResponse(
+      { ok: false, error: "Too many checks right now. Please wait a minute." },
+      429,
+      request,
+      env,
+      true
+    );
+  }
+
+  try {
+    const fb = await findPhoneInFirestore(env, e164Phone);
+    if (fb.configured) {
+      return jsonResponse(
+        {
+          ok: true,
+          maskedPhone: maskPhone(e164Phone),
+          exists: fb.exists,
+          firebaseConfigured: true,
+          source: "firebase"
+        },
+        200,
+        request,
+        env,
+        true
+      );
+    }
+  } catch {
+    return jsonResponse(
+      { ok: false, error: "Unable to check Firebase right now. Please try again." },
+      502,
+      request,
+      env,
+      true
+    );
+  }
+
+  if (env.AUTH_KV) {
+    const kvUid = await env.AUTH_KV.get(`user:phone:${e164Phone}`);
+    return jsonResponse(
+      {
+        ok: true,
+        maskedPhone: maskPhone(e164Phone),
+        exists: Boolean(kvUid),
+        firebaseConfigured: false,
+        source: "cloudflare_kv"
+      },
+      200,
+      request,
+      env,
+      true
+    );
+  }
+
+  return jsonResponse(
+    {
+      ok: true,
+      maskedPhone: maskPhone(e164Phone),
+      exists: false,
+      firebaseConfigured: false,
+      source: "unconfigured"
+    },
+    200,
+    request,
+    env,
+    true
+  );
 }
 
 async function handleSendCode(request, env) {
@@ -902,9 +1475,25 @@ async function handleVerifyCode(request, env) {
     memoryChallengeAttempts.delete(challenge.jti);
   }
 
-  // If authenticated bearer is linking a phone, keep their existing UID
+  // Check Firebase Firestore first: reuse existing user if saved, else create and save to Firebase
   const existingAuth = await authenticateBearer(request, env);
   let user;
+  let accountAction = "LOCAL_ONLY";
+  let firebaseSynced = false;
+
+  let fbLookup = { configured: false, exists: false, user: null, auth: null };
+  try {
+    fbLookup = await findPhoneInFirestore(env, e164Phone);
+  } catch {
+    return jsonResponse(
+      { ok: false, error: "Could not verify phone record in Firebase right now. Please try again." },
+      502,
+      request,
+      env,
+      true
+    );
+  }
+
   if (existingAuth && challenge.purpose === "LINK_PHONE") {
     user = sanitizePublicUser({
       ...existingAuth.user,
@@ -912,16 +1501,74 @@ async function handleVerifyCode(request, env) {
       phoneVerified: true,
       countryIso: countryIso || existingAuth.user.countryIso
     });
+    accountAction = "LINKED";
     if (env.AUTH_KV) {
       await env.AUTH_KV.put(`user:uid:${user.uid}`, JSON.stringify({ ...user, updatedAt: nowMs }));
       await env.AUTH_KV.put(`user:phone:${e164Phone}`, user.uid);
     }
+    if (fbLookup.configured) {
+      try {
+        const res = await saveUserToFirestore(env, user, { authOverride: fbLookup.auth, isNewUser: false });
+        firebaseSynced = res.synced;
+      } catch {
+        return jsonResponse(
+          { ok: false, error: "Phone verified, but saving to Firebase failed. Please try again." },
+          502,
+          request,
+          env,
+          true
+        );
+      }
+    }
+  } else if (fbLookup.configured && fbLookup.exists && fbLookup.user) {
+    // Number is already saved in Firebase — reuse the existing account
+    user = sanitizePublicUser({
+      ...fbLookup.user,
+      displayName: displayName || fbLookup.user.displayName,
+      countryIso: countryIso || fbLookup.user.countryIso,
+      phoneVerified: true
+    });
+    accountAction = "EXISTING_FOUND";
+    if (env.AUTH_KV) {
+      await env.AUTH_KV.put(`user:uid:${user.uid}`, JSON.stringify({ ...user, updatedAt: nowMs }));
+      await env.AUTH_KV.put(`user:phone:${e164Phone}`, user.uid);
+    }
+    try {
+      const res = await saveUserToFirestore(env, user, { authOverride: fbLookup.auth, isNewUser: false });
+      firebaseSynced = res.synced;
+    } catch {
+      firebaseSynced = false;
+    }
   } else {
+    // Number is NOT saved yet — create in Cloudflare & save to Firebase Firestore
     user = await getOrCreateUserForPhone(env, e164Phone, { displayName, countryIso });
+    if (fbLookup.configured) {
+      try {
+        const res = await saveUserToFirestore(env, user, { authOverride: fbLookup.auth, isNewUser: true });
+        firebaseSynced = res.synced;
+        accountAction = "NEW_SAVED";
+      } catch {
+        return jsonResponse(
+          { ok: false, error: "Could not save your new account to Firebase right now. Please try again." },
+          502,
+          request,
+          env,
+          true
+        );
+      }
+    } else {
+      accountAction = "LOCAL_ONLY";
+    }
   }
 
   const session = await issueAuthSession(env, user);
-  return jsonResponse({ ok: true, user, ...session }, 200, request, env, true);
+  return jsonResponse(
+    { ok: true, user, firebaseSynced, accountAction, ...session },
+    200,
+    request,
+    env,
+    true
+  );
 }
 
 async function handleRegister(request, env) {
@@ -981,8 +1628,29 @@ async function handleRegister(request, env) {
   await env.AUTH_KV.put(emailKey, uid);
 
   const user = sanitizePublicUser(record);
+  let firebaseSynced = false;
+  if (parseFirebaseServiceAccount(env)) {
+    try {
+      const res = await saveUserToFirestore(env, user, { isNewUser: true });
+      firebaseSynced = res.synced;
+    } catch {
+      firebaseSynced = false;
+    }
+  }
   const session = await issueAuthSession(env, user);
-  return jsonResponse({ ok: true, user, ...session }, 201, request, env, true);
+  return jsonResponse(
+    {
+      ok: true,
+      user,
+      firebaseSynced,
+      accountAction: firebaseSynced ? "NEW_SAVED" : "LOCAL_ONLY",
+      ...session
+    },
+    201,
+    request,
+    env,
+    true
+  );
 }
 
 async function handleLogin(request, env) {
@@ -1182,14 +1850,16 @@ export default {
     }
 
     if (path === "/health" && request.method === "GET") {
+      const hasFirebase = Boolean(parseFirebaseServiceAccount(env));
       return jsonResponse(
         {
           ok: true,
-          service: "elijah-cloudflare-backend",
+          service: "elijah-auth-worker",
           authConfigured: hasJwtSecret(env),
           smsConfigured: hasSmsProvider(env),
           kvBound: Boolean(env.AUTH_KV),
-          firebaseBridgeEnabled: Boolean(env.FIREBASE_SERVICE_ACCOUNT_JSON)
+          firebaseFirestoreEnabled: hasFirebase,
+          firebaseBridgeEnabled: hasFirebase
         },
         200,
         request,
@@ -1198,6 +1868,12 @@ export default {
       );
     }
 
+    if (request.method === "POST" && path === "/api/auth/phone-register") {
+      return handlePhoneRegister(request, env);
+    }
+    if (request.method === "POST" && path === "/api/auth/check-phone") {
+      return handleCheckPhone(request, env);
+    }
     if (request.method === "POST" && path === "/api/auth/send-code") {
       return handleSendCode(request, env);
     }

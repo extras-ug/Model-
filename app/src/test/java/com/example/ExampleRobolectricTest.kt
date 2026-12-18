@@ -161,6 +161,8 @@ class ExampleRobolectricTest {
         "refreshToken": "refresh_abc_123",
         "expiresAt": 1999999999000,
         "firebaseCustomToken": "firebase.custom.token",
+        "firebaseSynced": true,
+        "accountAction": "NEW_SAVED",
         "user": {
           "uid": "cf_u_1",
           "phone": "+256732884216",
@@ -186,6 +188,8 @@ class ExampleRobolectricTest {
     assertEquals("jwt.access.token", session.accessToken)
     assertEquals("refresh_abc_123", session.refreshToken)
     assertEquals("firebase.custom.token", session.firebaseCustomToken)
+    assertTrue(session.firebaseSynced)
+    assertEquals("NEW_SAVED", session.accountAction)
     assertFalse(session.isExpired)
   }
 
@@ -215,6 +219,9 @@ class ExampleRobolectricTest {
     )
     assertTrue(timeout.contains("timed out", ignoreCase = true))
     assertFalse(timeout.contains("Exception"))
+
+    val duplicatePhone = com.example.auth.CloudflareAuthClient.sanitizeErrorMessage(409, "")
+    assertTrue(duplicatePhone.contains("another phone number", ignoreCase = true))
   }
 }
 

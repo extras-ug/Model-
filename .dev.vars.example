@@ -14,5 +14,8 @@ AFRICASTALKING_SENDER_ID=Elijah
 # Option C: Custom HTTPS SMS Webhook
 # SMS_WEBHOOK_URL=https://your-sms-gateway.example/send
 # SMS_WEBHOOK_SECRET=replace_with_webhook_hmac_secret
-# Optional: Firebase service account JSON to issue Firebase Custom Tokens for full Firestore cloud sync
-# FIREBASE_SERVICE_ACCOUNT_JSON=replace_with_service_account_json
+# Required for checking/saving phone numbers in Firebase Firestore AND issuing Firebase Custom Tokens:
+FIREBASE_SERVICE_ACCOUNT_JSON=replace_with_service_account_json
+# Optional override (defaults to project_id inside FIREBASE_SERVICE_ACCOUNT_JSON):
+# FIREBASE_PROJECT_ID=your-firebase-project-id
+

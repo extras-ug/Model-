@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.example.BuildConfig
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
@@ -42,12 +43,23 @@ data class CloudflareOtpChallenge(
     val deliveryChannel: String
 )
 
+data class CloudflarePhoneCheckResult(
+    val maskedPhone: String,
+    val exists: Boolean,
+    val firebaseConfigured: Boolean,
+    val source: String
+)
+
+class PhoneAlreadyRegisteredException(message: String) : IllegalStateException(message)
+
 data class CloudflareSession(
     val user: CloudflareUser,
     val accessToken: String,
     val refreshToken: String,
     val expiresAtMillis: Long,
-    val firebaseCustomToken: String = ""
+    val firebaseCustomToken: String = "",
+    val firebaseSynced: Boolean = false,
+    val accountAction: String = ""
 ) {
     val isExpired: Boolean
         get() = expiresAtMillis > 0L && System.currentTimeMillis() >= expiresAtMillis
@@ -164,13 +176,32 @@ object CloudflareSessionStore {
 }
 
 /**
- * Client for Elijah's Cloudflare Worker Auth & Phone Verification backend.
- * Uses the same deployed HTTPS Worker base as OBPay collections.
+ * Client for Elijah's NEW dedicated Cloudflare Auth Worker (separate from the OBPay Worker
+ * at floral-smoke-e09a.elijahnabimanya80.workers.dev).
+ * Set CLOUDFLARE_AUTH_WORKER_URL in AI Studio Secrets after deploying `elijah-auth-worker`.
  */
 object CloudflareAuthClient {
-    const val DEFAULT_BASE_URL = "https://floral-smoke-e09a.elijahnabimanya80.workers.dev"
     private const val CONNECT_TIMEOUT_MS = 20_000
     private const val READ_TIMEOUT_MS = 30_000
+
+    val DEFAULT_BASE_URL: String
+        get() = configuredBaseUrl()
+
+    fun configuredBaseUrl(): String = runCatching {
+        val raw = BuildConfig.CLOUDFLARE_AUTH_WORKER_URL.trim().trimEnd('/')
+        if (
+            raw.isBlank() ||
+            raw.startsWith("YOUR_", ignoreCase = true) ||
+            raw.startsWith("MY_", ignoreCase = true) ||
+            raw.startsWith("replace_with", ignoreCase = true)
+        ) {
+            ""
+        } else {
+            raw
+        }
+    }.getOrDefault("")
+
+    fun isConfigured(): Boolean = configuredBaseUrl().startsWith("https://", ignoreCase = true)
 
     private val _sessionFlow = MutableStateFlow<CloudflareSession?>(null)
     val sessionFlow: StateFlow<CloudflareSession?> = _sessionFlow.asStateFlow()
@@ -235,7 +266,9 @@ object CloudflareAuthClient {
             accessToken = token,
             refreshToken = refreshToken,
             expiresAtMillis = obj.optLong("expiresAt", System.currentTimeMillis() + 86_400_000L),
-            firebaseCustomToken = obj.optString("firebaseCustomToken", "")
+            firebaseCustomToken = obj.optString("firebaseCustomToken", ""),
+            firebaseSynced = obj.optBoolean("firebaseSynced", false),
+            accountAction = obj.optString("accountAction", "")
         )
     }
 
@@ -248,6 +281,8 @@ object CloudflareAuthClient {
             return serverMsg.take(220)
         }
         return when (statusCode) {
+            409 ->
+                "This phone number is already registered. Please enter another phone number."
             404, 405 ->
                 "Your Cloudflare auth backend endpoints aren't deployed yet. Deploy the updated Worker to enable verification & sign-in."
             429 ->
@@ -279,7 +314,11 @@ object CloudflareAuthClient {
         bearerToken: String? = null,
         baseUrl: String = DEFAULT_BASE_URL
     ): Pair<Int, String> = withContext(Dispatchers.IO) {
-        val fullUrl = "${baseUrl.trimEnd('/')}$path"
+        val cleanBase = baseUrl.trim().trimEnd('/')
+        require(cleanBase.isNotBlank()) {
+            "New Cloudflare auth Worker URL is not set yet. Deploy elijah-auth-worker and add CLOUDFLARE_AUTH_WORKER_URL in Secrets."
+        }
+        val fullUrl = "$cleanBase$path"
         val url = URL(fullUrl)
         require(url.protocol.equals("https", ignoreCase = true)) {
             "Secure HTTPS connection is required for authentication."
@@ -311,6 +350,95 @@ object CloudflareAuthClient {
             code to text
         } finally {
             connection?.disconnect()
+        }
+    }
+
+    suspend fun registerWithPhoneNoSms(
+        context: Context,
+        e164Phone: String,
+        displayName: String = "",
+        countryIso: String = "UG",
+        baseUrl: String = DEFAULT_BASE_URL
+    ): Result<CloudflareSession> {
+        val cleanPhone = e164Phone.trim()
+        if (!PhoneLoginHelper.isValidE164Phone(cleanPhone)) {
+            return Result.failure(
+                IllegalArgumentException("Enter a valid phone number with country code (e.g. +256732884216).")
+            )
+        }
+        return try {
+            val (code, body) = executeRequest(
+                method = "POST",
+                path = "/api/auth/phone-register",
+                bodyJson = JSONObject().apply {
+                    put("phone", cleanPhone)
+                    if (displayName.isNotBlank()) put("displayName", displayName.trim().take(60))
+                    if (countryIso.isNotBlank()) put("countryIso", countryIso.trim().uppercase().take(2))
+                },
+                baseUrl = baseUrl
+            )
+            if (code == 409) {
+                val msg = sanitizeErrorMessage(code, body)
+                return Result.failure(PhoneAlreadyRegisteredException(msg))
+            }
+            if (code !in 200..299) {
+                return Result.failure(IllegalStateException(sanitizeErrorMessage(code, body)))
+            }
+            val session = parseSessionResponse(JSONObject(body))
+            saveSession(context, session)
+            // Bridge into Firebase Auth when the Worker returns a signed custom token
+            if (session.firebaseCustomToken.isNotBlank()) {
+                runCatching {
+                    Firebase.auth.signInWithCustomToken(session.firebaseCustomToken).await()
+                }
+            }
+            Result.success(session)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IllegalArgumentException) {
+            Result.failure(e)
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(sanitizeErrorMessage(0, null, e.message), e))
+        }
+    }
+
+    suspend fun checkPhoneStatus(
+        e164Phone: String,
+        baseUrl: String = DEFAULT_BASE_URL
+    ): Result<CloudflarePhoneCheckResult> {
+        val cleanPhone = e164Phone.trim()
+        if (!PhoneLoginHelper.isValidE164Phone(cleanPhone)) {
+            return Result.failure(
+                IllegalArgumentException("Enter a valid phone number with country code (e.g. +256732884216).")
+            )
+        }
+        return try {
+            val (code, body) = executeRequest(
+                method = "POST",
+                path = "/api/auth/check-phone",
+                bodyJson = JSONObject().apply {
+                    put("phone", cleanPhone)
+                },
+                baseUrl = baseUrl
+            )
+            if (code !in 200..299) {
+                return Result.failure(IllegalStateException(sanitizeErrorMessage(code, body)))
+            }
+            val obj = JSONObject(body)
+            Result.success(
+                CloudflarePhoneCheckResult(
+                    maskedPhone = obj.optString("maskedPhone").ifBlank { PhoneLoginHelper.maskPhoneForDisplay(cleanPhone) },
+                    exists = obj.optBoolean("exists", false),
+                    firebaseConfigured = obj.optBoolean("firebaseConfigured", false),
+                    source = obj.optString("source", "firebase")
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IllegalArgumentException) {
+            Result.failure(e)
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(sanitizeErrorMessage(0, null, e.message), e))
         }
     }
 
@@ -353,6 +481,8 @@ object CloudflareAuthClient {
             )
         } catch (e: CancellationException) {
             throw e
+        } catch (e: IllegalArgumentException) {
+            Result.failure(e)
         } catch (e: Exception) {
             Result.failure(IllegalStateException(sanitizeErrorMessage(0, null, e.message), e))
         }
@@ -412,6 +542,8 @@ object CloudflareAuthClient {
             Result.success(session)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: IllegalArgumentException) {
+            Result.failure(e)
         } catch (e: Exception) {
             Result.failure(IllegalStateException(sanitizeErrorMessage(0, null, e.message), e))
         }
@@ -450,6 +582,8 @@ object CloudflareAuthClient {
             Result.success(session)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: IllegalArgumentException) {
+            Result.failure(e)
         } catch (e: Exception) {
             Result.failure(IllegalStateException(sanitizeErrorMessage(0, null, e.message), e))
         }
@@ -495,6 +629,8 @@ object CloudflareAuthClient {
             Result.success(session)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: IllegalArgumentException) {
+            Result.failure(e)
         } catch (e: Exception) {
             Result.failure(IllegalStateException(sanitizeErrorMessage(0, null, e.message), e))
         }
@@ -506,6 +642,7 @@ object CloudflareAuthClient {
     ): Result<CloudflareSession?> {
         val current = hydrateSession(context) ?: return Result.success(null)
         if (!current.isExpired) return Result.success(current)
+        if (baseUrl.isBlank()) return Result.success(current)
         if (current.refreshToken.isBlank()) {
             clearSession(context)
             return Result.success(null)
@@ -556,6 +693,8 @@ object CloudflareAuthClient {
             Result.success(user)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: IllegalArgumentException) {
+            Result.failure(e)
         } catch (e: Exception) {
             Result.failure(IllegalStateException(sanitizeErrorMessage(0, null, e.message), e))
         }

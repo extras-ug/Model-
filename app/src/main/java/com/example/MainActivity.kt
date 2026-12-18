@@ -116,6 +116,8 @@ import com.example.ui.components.GiftBurstOverlay
 import com.example.ui.components.IncomingCallBanner
 import com.example.ui.components.IncomingMessageReplyBanner
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.ElijahSplashScreen
+import com.example.ui.screens.OptionalGoogleAccountScreen
 import com.example.ui.screens.ChatThreadScreen
 import com.example.ui.screens.CoinTopUpBottomSheet
 import com.example.ui.screens.CommentsBottomSheet
@@ -245,6 +247,8 @@ fun AppContent(
     val initialCfSession = remember { CloudflareAuthClient.hydrateSession(context) }
     val cfSession by CloudflareAuthClient.sessionFlow.collectAsStateWithLifecycle(initialValue = initialCfSession)
     var useGuestMode by rememberSaveable { mutableStateOf(false) }
+    var showSplash by rememberSaveable { mutableStateOf(true) }
+    var pendingOptionalGoogleStep by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         CloudflareAuthClient.refreshSessionIfNeeded(context)
@@ -260,7 +264,16 @@ fun AppContent(
             }
         )
     }
-    if (user != null) {
+    if (showSplash) {
+        ElijahSplashScreen(
+            onFinished = { showSplash = false }
+        )
+    } else if (pendingOptionalGoogleStep) {
+        OptionalGoogleAccountScreen(
+            registeredPhone = activeCfSession?.user?.phone?.ifBlank { pendingLoginPhone } ?: pendingLoginPhone,
+            onCompleted = { pendingOptionalGoogleStep = false }
+        )
+    } else if (user != null) {
         val resolvedPhone = remember(user.uid, user.phoneNumber, activeCfSession?.user?.phone, pendingLoginPhone) {
             user.phoneNumber?.takeIf { it.isNotBlank() }
                 ?: activeCfSession?.user?.phone?.takeIf { it.isNotBlank() }
@@ -288,6 +301,7 @@ fun AppContent(
                 onConsumeOpenConversation = onConsumeOpenConversation,
                 onSignOut = {
                     useGuestMode = false
+                    pendingOptionalGoogleStep = false
                     pendingLoginPhone = ""
                     scope.launch {
                         AuthManager.signOut(context)
@@ -316,6 +330,7 @@ fun AppContent(
                 onConsumeOpenConversation = onConsumeOpenConversation,
                 onSignOut = {
                     useGuestMode = false
+                    pendingOptionalGoogleStep = false
                     pendingLoginPhone = ""
                     scope.launch {
                         AuthManager.signOut(context)
@@ -343,6 +358,7 @@ fun AppContent(
                 initialCurrencyCode = resolvedCurrency,
                 onSignOut = {
                     useGuestMode = false
+                    pendingOptionalGoogleStep = false
                     pendingLoginPhone = ""
                 },
                 onSignedInFromGuest = { useGuestMode = false }
@@ -359,6 +375,7 @@ fun AppContent(
                 useGuestMode = false
                 if (session.user.phone.isNotBlank()) pendingLoginPhone = session.user.phone
                 if (session.user.currencyCode.isNotBlank()) pendingLoginCurrency = session.user.currencyCode
+                pendingOptionalGoogleStep = true
             },
             onContinueAsGuest = { phone ->
                 onVerificationInProgressChanged(false, "")

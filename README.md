@@ -1,63 +1,52 @@
-# Elijah Cloudflare Worker (Auth, Verification & OBPay)
+# Elijah Cloudflare Workers (Auth & OBPay)
 
-This Worker provides:
-- `GET /health` — health check.
-- `POST /api/auth/send-code` — sends a 6-digit phone verification OTP via SMS (rate-limited, hashed challenge token).
-- `POST /api/auth/verify-code` — verifies a 6-digit OTP and issues signed access/refresh tokens (with replay protection).
-- `POST /api/auth/register` — registers an email/password account (PBKDF2-SHA256 salted password hash).
-- `POST /api/auth/login` — signs in an email/password account and issues signed access/refresh tokens.
-- `POST /api/auth/refresh` — rotates a refresh token and issues a fresh access token.
-- `GET /api/auth/me` — returns the authenticated user profile for a valid bearer token.
-- `POST /api/auth/logout` — revokes the active refresh token.
-- `POST /api/collect` — securely proxies a collection request to OBPay.
-- `POST /webhook` — receives an OBPay callback and forwards it to GitHub using `repository_dispatch`.
+This project uses **two separate Cloudflare Workers**:
+- **Payments Worker (existing, untouched):** `https://floral-smoke-e09a.elijahnabimanya80.workers.dev` (handles OBPay `/api/collect` & `/webhook`).
+- **Auth & Verification Worker (new, `wrangler.toml` -> `model`, `https://model.elijahnabimanya80.workers.dev`):**
+  - `GET /health` — health check (reports auth, SMS, KV, and Firebase Firestore status).
+  - `POST /api/auth/phone-register` — **no-SMS phone registration:** checks Firebase Firestore (`user_lookup/p_*`); returns `409` asking for another number if already registered, otherwise saves the new user & lookup records to Firebase and signs in.
+  - `POST /api/auth/check-phone` — checks Firebase Firestore (`user_lookup/p_*`) to see whether a phone number is already saved (rate-limited).
+  - `POST /api/auth/send-code` — *(optional SMS)* sends a 6-digit phone verification OTP via SMS (rate-limited, hashed challenge token).
+  - `POST /api/auth/verify-code` — verifies the OTP, **checks Firebase Firestore** for the number (reuses existing user if saved, else saves `/users/{uid}` and `/user_lookup/*` in Firebase), and issues signed JWTs + a Firebase Custom Token.
+  - `POST /api/auth/register` — registers an email/password account (PBKDF2-SHA256 hash) and syncs to Firebase Firestore.
+  - `POST /api/auth/login` — signs in an email/password account.
+  - `POST /api/auth/refresh` — rotates a refresh token and issues a fresh access token.
+  - `GET /api/auth/me` — returns the authenticated user profile for a valid bearer token.
+  - `POST /api/auth/logout` — revokes the active refresh token.
 
-The Worker is designed for the flows:
+## 1. Deploy the new Auth Worker (`elijah-auth-worker`)
 
-`Your app -> Cloudflare Worker (/api/auth/*) -> SMS provider`
+This does **not** overwrite `floral-smoke-e09a.elijahnabimanya80.workers.dev`.
 
-`Your app -> Cloudflare Worker -> OBPay`
-
-`OBPay -> Cloudflare Worker webhook -> GitHub repository_dispatch -> GitHub Actions`
-
-## 1. Deploy from the Cloudflare dashboard or CLI
-
-1. Create a Worker in Cloudflare Workers & Pages (or update your existing Worker).
-2. Optional but recommended for persistent auth & OTP replay protection: create a KV namespace (`npx wrangler kv namespace create AUTH_KV`) and uncomment the `[[kv_namespaces]]` binding in `wrangler.toml`.
-3. For command-line deployment, install Node.js, then run:
+1. Optional for persistent KV rate limits & email/password accounts: create a KV namespace (`npx wrangler kv namespace create AUTH_KV`) and uncomment `[[kv_namespaces]]` in `wrangler.toml`.
+2. Deploy from the project root:
 
    ```bash
    npm install
    npx wrangler login
    npx wrangler secret put AUTH_JWT_SECRET
-   # Configure at least one SMS provider:
+   # Required for checking/saving phone numbers in Firebase Firestore + Custom Tokens:
+   npx wrangler secret put FIREBASE_SERVICE_ACCOUNT_JSON
+   # Configure ONE SMS provider:
    npx wrangler secret put AFRICASTALKING_API_KEY
    npx wrangler secret put AFRICASTALKING_USERNAME
    # (Or TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN / TWILIO_FROM_NUMBER, or SMS_WEBHOOK_URL)
-   # Existing OBPay secrets:
-   npx wrangler secret put OBPAY_SECRET_KEY
-   npx wrangler secret put GITHUB_TOKEN
-   # Optional: enable Firestore cloud sync via Firebase Custom Tokens
-   npx wrangler secret put FIREBASE_SERVICE_ACCOUNT_JSON
    npx wrangler deploy
    ```
 
-4. In `wrangler.toml`, check `GITHUB_OWNER`, `GITHUB_REPO`, and `ALLOWED_ORIGIN` (set an exact origin for web clients; leave empty for native-only Android calls).
-5. Use your deployed Worker URL, for example:
-   `https://floral-smoke-e09a.elijahnabimanya80.workers.dev`
+3. Copy the new deployed Worker URL (e.g. `https://elijah-auth-worker.<your-subdomain>.workers.dev`) and add it to the **AI Studio Secrets panel** as:
+   `CLOUDFLARE_AUTH_WORKER_URL`
 
-## 2. Required secrets
+## 2. Required secrets on `elijah-auth-worker`
 
 Set these as Worker secrets (not plain text variables):
 
 - `AUTH_JWT_SECRET`: a strong random secret (32+ bytes) used to sign JWT access tokens and OTP challenges.
+- `FIREBASE_SERVICE_ACCOUNT_JSON`: Firebase service account JSON (used by the Worker to check whether a phone number is already saved in Firestore, save new verified users, and mint Firebase Custom Tokens for app sync).
 - **One SMS delivery provider** (for phone OTP codes):
-  - Africa's Talking: `AFRICASTALKING_API_KEY`, `AFRICASTALKING_USERNAME` (and optional `AFRICASTALKING_FROM`).
+  - Africa's Talking: `AFRICASTALKING_API_KEY`, `AFRICASTALKING_USERNAME` (and optional `AFRICASTALKING_SENDER_ID`).
   - Twilio: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`.
-  - Custom HTTPS webhook: `SMS_WEBHOOK_URL` (and optional `SMS_WEBHOOK_TOKEN`).
-- `OBPAY_SECRET_KEY`: your OBPay API secret key.
-- `GITHUB_TOKEN`: a GitHub fine-grained personal access token restricted to `extras-ug/model`, with **Contents: Read and write** permission so it can call the repository dispatch API.
-- `FIREBASE_SERVICE_ACCOUNT_JSON` *(optional)*: Firebase service account JSON so verified Cloudflare users automatically receive a Firebase Custom Token for Firestore cloud sync.
+  - Custom HTTPS webhook: `SMS_WEBHOOK_URL` (and optional `SMS_WEBHOOK_SECRET`).
 
 Never commit real keys to GitHub or put them in the Android app or browser JavaScript.
 
