@@ -580,7 +580,7 @@ fun ServicesScreen(
     activeObPayRequest?.let { req ->
         ObPayCollectDialog(
             obPayState = obPayState,
-            defaultPhone = defaultObPayPhone.ifBlank { bankAccount?.accountNumber.orEmpty() },
+            defaultPhone = defaultObPayPhone,
             defaultCustomerName = defaultObPayName.ifBlank { bankAccount?.accountHolder.orEmpty() },
             defaultCustomerEmail = defaultObPayEmail,
             initialPurpose = req.purpose,

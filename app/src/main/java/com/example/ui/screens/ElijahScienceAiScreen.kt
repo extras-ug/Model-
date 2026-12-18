@@ -1552,7 +1552,11 @@ private fun UnlockLabServiceDialog(
     }
     val selectedWallet = ownerWallets.firstOrNull { it.id == selectedWalletId } ?: ownerWallets.firstOrNull()
 
-    var phoneInput by remember(defaultPhone) { mutableStateOf(defaultPhone) }
+    val registeredPhone = defaultPhone.trim()
+    val phoneInput = registeredPhone
+    val displayRegisteredPhone = remember(registeredPhone) {
+        if (registeredPhone.isNotBlank()) ObPayClient.formatPhoneForDisplay(registeredPhone) else ""
+    }
     var customerName by remember(defaultCustomerName) { mutableStateOf(defaultCustomerName.ifBlank { "Elijah Researcher" }) }
     var customerEmail by remember(defaultCustomerEmail) { mutableStateOf(defaultCustomerEmail.ifBlank { "lab@elijah.app" }) }
     var isWalletSubmitting by remember { mutableStateOf(false) }
@@ -1731,12 +1735,29 @@ private fun UnlockLabServiceDialog(
                     }
                 } else {
                     OutlinedTextField(
-                        value = phoneInput,
-                        onValueChange = { if (it.length <= 20) phoneInput = it },
-                        label = { Text("ELIJAH Mobile Money Phone") },
-                        placeholder = { Text("0732884216 or +256…") },
+                        value = displayRegisteredPhone,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Registered Phone Number") },
+                        placeholder = { Text("No registered phone number") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = "Locked to registered phone",
+                                tint = if (phoneValid) SuccessMint else WarningAmber
+                            )
+                        },
+                        supportingText = {
+                            Text(
+                                text = if (phoneValid) {
+                                    "Funds move only on the phone number you registered."
+                                } else {
+                                    "Open Profile and verify your phone number first."
+                                },
+                                color = if (phoneValid) MistGray else WarningAmber
+                            )
+                        },
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         modifier = Modifier.fillMaxWidth().testTag("lab_elijah_phone_input")
                     )
                     OutlinedTextField(

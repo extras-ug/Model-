@@ -1027,7 +1027,59 @@ class ExampleUnitTest {
         )
         assertTrue(nonOwnerEdit.isFailure)
     }
+
+    @Test
+    fun registeredPhoneMatchesCanonicalFormatsAndBlocksMismatchedMarketPayments() = runBlocking {
+        // Equivalent local/E.164/spaced formats match
+        assertTrue(com.example.auth.PhoneLoginHelper.matchesRegisteredPhone("+256732884216", "0732884216"))
+        assertTrue(com.example.auth.PhoneLoginHelper.matchesRegisteredPhone("0732884216", "+256 732 884 216"))
+        assertTrue(com.example.auth.PhoneLoginHelper.matchesRegisteredPhone("+254712345678", "0712345678"))
+
+        // Different or missing numbers are rejected
+        assertFalse(com.example.auth.PhoneLoginHelper.matchesRegisteredPhone("+256732884216", "+256700112233"))
+        assertFalse(com.example.auth.PhoneLoginHelper.matchesRegisteredPhone("", "0732884216"))
+        assertFalse(com.example.auth.PhoneLoginHelper.matchesRegisteredPhone("+256732884216", ""))
+
+        val store = GuestLocalStore()
+        store.applyLoginPhone("+256732884216")
+        val repo = com.example.data.repository.MarketplaceRepository(
+            db = null,
+            userId = GuestLocalStore.GUEST_USER_ID,
+            isGuestMode = true,
+            guestStore = store
+        )
+        val item = repo.observeMarketItems().first().first()
+
+        // Blank registered phone fails before any network call
+        val missingReg = repo.placePayFirstOrderWithMobileMoney(
+            item = item,
+            quantity = 1,
+            buyerName = "Elijah",
+            buyerEmail = "elijah@example.com",
+            paymentPhone = "+256732884216",
+            deliveryAddress = "Plot 10 Acacia Ave",
+            deliveryNote = "",
+            registeredPhone = ""
+        )
+        assertTrue(missingReg.isFailure)
+        assertTrue(missingReg.exceptionOrNull()?.message.orEmpty().contains("Profile", ignoreCase = true))
+
+        // Different payment phone fails before any network call
+        val mismatch = repo.placePayFirstOrderWithMobileMoney(
+            item = item,
+            quantity = 1,
+            buyerName = "Elijah",
+            buyerEmail = "elijah@example.com",
+            paymentPhone = "+256700999888",
+            deliveryAddress = "Plot 10 Acacia Ave",
+            deliveryNote = "",
+            registeredPhone = "+256732884216"
+        )
+        assertTrue(mismatch.isFailure)
+        assertTrue(mismatch.exceptionOrNull()?.message.orEmpty().contains("registered phone", ignoreCase = true))
+    }
 }
+
 
 
 

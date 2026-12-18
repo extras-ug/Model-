@@ -185,6 +185,34 @@ object PhoneLoginHelper {
         return toE164Phone(saved) == toE164Phone(candidatePhone)
     }
 
+    /**
+     * Returns the single registered phone number tied to the active signed-in session
+     * (Cloudflare phone auth, Firebase Auth phone, or verified phone saved on this device).
+     */
+    fun getRegisteredPhone(context: Context): String {
+        val cfPhone = CloudflareAuthClient.currentSession(context)?.user?.phone?.trim().orEmpty()
+        if (cfPhone.isNotBlank()) return cfPhone
+        val authPhone = Firebase.auth.currentUser?.phoneNumber?.trim().orEmpty()
+        if (authPhone.isNotBlank()) return authPhone
+        return getVerifiedPhone(context).trim()
+    }
+
+    /**
+     * Checks whether [candidatePhone] refers to the same phone number as [registeredPhone]
+     * using canonical E.164 normalization (falling back to last 9 digits for local formats).
+     */
+    fun matchesRegisteredPhone(registeredPhone: String, candidatePhone: String): Boolean {
+        val regClean = registeredPhone.trim()
+        val candClean = candidatePhone.trim()
+        if (regClean.isBlank() || candClean.isBlank()) return false
+        val regDigits = normalizePhoneDigits(regClean)
+        val candDigits = normalizePhoneDigits(candClean)
+        if (regDigits.length < 6 || candDigits.length < 6) return false
+        if (toE164Phone(regClean) == toE164Phone(candClean)) return true
+        return regDigits.length >= 9 && candDigits.length >= 9 &&
+            regDigits.takeLast(9) == candDigits.takeLast(9)
+    }
+
     fun setVerificationInProgress(context: Context, inProgress: Boolean, e164Phone: String = "") {
         val editor = context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

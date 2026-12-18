@@ -220,6 +220,7 @@ class MarketplaceViewModel(
         deliveryAddress: String,
         deliveryNote: String,
         viewerCountryIso: String = "UG",
+        registeredPhone: String = "",
         onOrderCreated: (MarketOrder, String) -> Unit = { _, _ -> }
     ) {
         if (_isProcessing.value) return
@@ -234,7 +235,8 @@ class MarketplaceViewModel(
                     paymentPhone = paymentPhone,
                     deliveryAddress = deliveryAddress,
                     deliveryNote = deliveryNote,
-                    viewerCountryIso = viewerCountryIso
+                    viewerCountryIso = viewerCountryIso,
+                    registeredPhone = registeredPhone
                 ).onSuccess { (order, message) ->
                     _statusMessage.value = if (order.isPaid) {
                         "Payment confirmed! Delivery ${order.trackingCode} scheduled."

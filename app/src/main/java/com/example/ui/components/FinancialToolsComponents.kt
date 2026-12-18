@@ -1522,7 +1522,12 @@ fun ObPayCollectDialog(
         )
     }
 
-    var phoneInput by remember(defaultPhone) { mutableStateOf(defaultPhone.ifBlank { "0732884216" }) }
+    val registeredPhone = defaultPhone.trim()
+    val hasRegisteredPhone = registeredPhone.count { it.isDigit() } in 9..15
+    val phoneInput = registeredPhone
+    val displayRegisteredPhone = remember(registeredPhone) {
+        if (registeredPhone.isNotBlank()) ObPayClient.formatPhoneForDisplay(registeredPhone) else ""
+    }
     var amountInput by remember(initialUgxAmount) {
         val defaultAmt = initialUgxAmount?.takeIf { it > 0.0 }?.toLong()?.toString() ?: "10000"
         mutableStateOf(defaultAmt)
@@ -1533,13 +1538,17 @@ fun ObPayCollectDialog(
 
     val internalReference = remember { ObPayClient.generateReference() }
     val parsedAmount = amountInput.toDoubleOrNull() ?: 0.0
-    val validationError = ObPayClient.validateInputs(
-        phone = phoneInput,
-        amount = parsedAmount,
-        customerName = nameInput,
-        customerEmail = emailInput,
-        reference = internalReference
-    )
+    val validationError = if (!hasRegisteredPhone) {
+        "Register and verify your phone number in Profile before moving funds."
+    } else {
+        ObPayClient.validateInputs(
+            phone = registeredPhone,
+            amount = parsedAmount,
+            customerName = nameInput,
+            customerEmail = emailInput,
+            reference = internalReference
+        )
+    }
     val ugxPresets = listOf(1000, 5000, 10000, 25000, 50000, 100000)
 
     val resolvedTargetId = when (selectedPurpose) {
@@ -1665,19 +1674,28 @@ fun ObPayCollectDialog(
                 }
 
                 OutlinedTextField(
-                    value = phoneInput,
-                    onValueChange = {
-                        phoneInput = it.filter { ch -> ch.isDigit() || ch == '+' || ch == ' ' }.take(20)
-                    },
-                    label = { Text("ELIJAH Phone Number") },
-                    placeholder = { Text("0732884216 or +256732884216") },
-                    supportingText = {
-                        Text(
-                            text = "Phone number that will approve the ELIJAH prompt",
-                            color = MistGray
+                    value = displayRegisteredPhone,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Registered Phone Number") },
+                    placeholder = { Text("No registered phone number") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = "Locked to registered phone",
+                            tint = if (hasRegisteredPhone) SuccessMint else WarningAmber
                         )
                     },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    supportingText = {
+                        Text(
+                            text = if (hasRegisteredPhone) {
+                                "Funds move only on the phone number you registered."
+                            } else {
+                                "Open Profile and verify your phone number first."
+                            },
+                            color = if (hasRegisteredPhone) MistGray else WarningAmber
+                        )
+                    },
                     singleLine = true,
                     enabled = !obPayState.isProcessing,
                     modifier = Modifier

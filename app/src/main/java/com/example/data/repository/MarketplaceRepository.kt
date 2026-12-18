@@ -845,7 +845,8 @@ class MarketplaceRepository(
         paymentPhone: String,
         deliveryAddress: String,
         deliveryNote: String,
-        viewerCountryIso: String = "UG"
+        viewerCountryIso: String = "UG",
+        registeredPhone: String = ""
     ): Result<Pair<MarketOrder, String>> = try {
         val buyerUid = if (isGuestMode) GuestLocalStore.GUEST_USER_ID else requireUid()
         require(item.sellerUid != buyerUid) { "You cannot buy your own listing." }
@@ -853,7 +854,16 @@ class MarketplaceRepository(
         require(item.stock >= qty) { "Only ${item.stock} left in stock." }
         val cleanAddress = deliveryAddress.trim().take(200)
         require(cleanAddress.length >= 4) { "Enter a delivery address before paying." }
-        val cleanPhone = paymentPhone.trim().take(25)
+        val enforcedRegPhone = registeredPhone.trim()
+        require(enforcedRegPhone.isNotBlank()) {
+            "Register and verify your phone number in Profile before paying with ELIJAH."
+        }
+        if (paymentPhone.isNotBlank()) {
+            require(com.example.auth.PhoneLoginHelper.matchesRegisteredPhone(enforcedRegPhone, paymentPhone)) {
+                "Funds can only be moved on your registered phone number (${ObPayClient.formatPhoneForDisplay(enforcedRegPhone)})."
+            }
+        }
+        val cleanPhone = enforcedRegPhone.take(25)
         require(cleanPhone.count { it.isDigit() } in 9..15) { "Enter a valid ELIJAH phone number." }
         val cleanNote = deliveryNote.trim().take(160)
 

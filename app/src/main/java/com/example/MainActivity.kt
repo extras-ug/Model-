@@ -556,6 +556,10 @@ fun ElijahMainShell(
     val contacts by viewModel.contacts.collectAsStateWithLifecycle()
     val userLookupEntries by viewModel.userLookupEntries.collectAsStateWithLifecycle()
     val myLookupPhone by viewModel.myLookupPhone.collectAsStateWithLifecycle()
+    val registeredPhone = myLookupPhone
+        .ifBlank { initialPhoneNumber.orEmpty() }
+        .ifBlank { PhoneLoginHelper.getRegisteredPhone(context) }
+        .trim()
     val isAutoSyncingContacts by viewModel.isAutoSyncingContacts.collectAsStateWithLifecycle()
     val lastAutoSyncSummary by viewModel.lastAutoSyncSummary.collectAsStateWithLifecycle()
     val unreadMessagesCount by viewModel.unreadMessagesCount.collectAsStateWithLifecycle()
@@ -1313,7 +1317,7 @@ fun ElijahMainShell(
                                 people = people,
                                 defaultUserName = userProfile?.displayName.orEmpty().ifBlank { initialDisplayName ?: "Elijah User" },
                                 defaultUserHandle = userProfile?.handle.orEmpty().ifBlank { "@elijah_user" },
-                                defaultUserPhone = myLookupPhone.ifBlank { initialPhoneNumber.orEmpty() },
+                                defaultUserPhone = registeredPhone,
                                 isProcessing = isMarketProcessing,
                                 onRequireSignIn = onSignOut,
                                 onCreateListing = { title, desc, cat, cond, loc, priceUgx, feeUgx, days, stock, emoji, sellerName, sellerHandle, sellerPhone, sellerWalletId, ctx, imageUri, imageUrl, originCountryIso, onDone ->
@@ -1397,6 +1401,7 @@ fun ElijahMainShell(
                                         deliveryAddress = address,
                                         deliveryNote = note,
                                         viewerCountryIso = viewerCountryIso,
+                                        registeredPhone = registeredPhone,
                                         onOrderCreated = { _, _ -> onDone() }
                                     )
                                 },
@@ -1444,7 +1449,7 @@ fun ElijahMainShell(
                                 userProfile = userProfile,
                                 bankAccount = bankAccount,
                                 people = people,
-                                defaultPhone = myLookupPhone.ifBlank { bankAccount?.accountNumber.orEmpty() },
+                                defaultPhone = registeredPhone,
                                 defaultCustomerName = userProfile?.displayName.orEmpty().ifBlank { bankAccount?.accountHolder.orEmpty() },
                                 defaultCustomerEmail = initialEmail.orEmpty(),
                                 obPayState = obPayState,
@@ -1506,7 +1511,7 @@ fun ElijahMainShell(
                                 },
                                 onOpenStudio = { tool -> activeStudioTool = tool },
                                 obPayState = obPayState,
-                                defaultObPayPhone = myLookupPhone.ifBlank { bankAccount?.accountNumber.orEmpty() },
+                                defaultObPayPhone = registeredPhone,
                                 defaultObPayName = userProfile?.displayName.orEmpty().ifBlank { bankAccount?.accountHolder.orEmpty() },
                                 defaultObPayEmail = initialEmail.orEmpty(),
                                 onCollectObPayPayment = viewModel::collectObPayPayment,

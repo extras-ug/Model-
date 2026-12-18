@@ -252,12 +252,15 @@ fun PayFirstCheckoutDialog(
     val hasEnoughWalletBalance = selectedWallet != null && !selectedWallet.cardFrozen && selectedWallet.balance >= walletNeeded
     val isSelfListing = item.sellerUid == currentUserId
 
+    val registeredPhone = defaultPhone.trim()
+    val hasRegisteredPhone = registeredPhone.count { it.isDigit() } in 9..15
     val cleanAddress = deliveryAddress.trim()
     val cleanPhone = ObPayClient.sanitizePhoneInput(buyerPhone)
+    val effectivePaymentPhone = if (paymentMethod == "MOBILE_MONEY") registeredPhone else cleanPhone
     val canProceedBase = !isSelfListing &&
         item.stock >= quantity &&
         cleanAddress.length >= 4 &&
-        cleanPhone.count { it.isDigit() } in 9..15 &&
+        effectivePaymentPhone.count { it.isDigit() } in 9..15 &&
         !isProcessing
 
     AlertDialog(
@@ -416,16 +419,47 @@ fun PayFirstCheckoutDialog(
                 )
 
                 OutlinedTextField(
-                    value = buyerPhone,
-                    onValueChange = { buyerPhone = ObPayClient.sanitizePhoneInput(it) },
+                    value = if (paymentMethod == "MOBILE_MONEY") {
+                        if (registeredPhone.isNotBlank()) ObPayClient.formatPhoneForDisplay(registeredPhone) else ""
+                    } else {
+                        buyerPhone
+                    },
+                    onValueChange = {
+                        if (paymentMethod != "MOBILE_MONEY") {
+                            buyerPhone = ObPayClient.sanitizePhoneInput(it)
+                        }
+                    },
+                    readOnly = paymentMethod == "MOBILE_MONEY",
                     label = {
                         Text(
-                            if (paymentMethod == "MOBILE_MONEY") "ELIJAH & Courier Phone"
+                            if (paymentMethod == "MOBILE_MONEY") "Registered Payment Phone"
                             else "Delivery Contact Phone"
                         )
                     },
-                    placeholder = { Text("0732884216") },
-                    leadingIcon = { Icon(Icons.Rounded.PhoneAndroid, contentDescription = null, tint = SuccessMint) },
+                    placeholder = {
+                        Text(if (paymentMethod == "MOBILE_MONEY") "No registered phone number" else "0732884216")
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (paymentMethod == "MOBILE_MONEY") Icons.Rounded.Lock else Icons.Rounded.PhoneAndroid,
+                            contentDescription = if (paymentMethod == "MOBILE_MONEY") "Locked to registered phone" else null,
+                            tint = if (paymentMethod == "MOBILE_MONEY" && !hasRegisteredPhone) WarningAmber else SuccessMint
+                        )
+                    },
+                    supportingText = if (paymentMethod == "MOBILE_MONEY") {
+                        {
+                            Text(
+                                text = if (hasRegisteredPhone) {
+                                    "Funds move only on the phone number you registered."
+                                } else {
+                                    "Open Profile and verify your phone number first."
+                                },
+                                color = if (hasRegisteredPhone) MistGray else WarningAmber
+                            )
+                        }
+                    } else {
+                        null
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     singleLine = true,
                     modifier = Modifier
@@ -587,7 +621,7 @@ fun PayFirstCheckoutDialog(
                         onPayWithMobileMoney(
                             quantity,
                             defaultBuyerName,
-                            cleanPhone,
+                            effectivePaymentPhone,
                             cleanAddress,
                             deliveryNote
                         )

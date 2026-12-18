@@ -42,7 +42,9 @@ import com.example.data.repository.ContactsHelper
 import com.example.data.repository.PickedChatMedia
 import com.example.data.repository.UserLookupHelper
 import com.example.data.repository.VibeReelRepository
+import com.example.auth.PhoneLoginHelper
 import com.example.payments.ObPayClient
+import com.example.payments.ObPayCollectResult
 import com.example.payments.ObPayCollectionRecord
 import com.example.payments.ObPayPurpose
 import com.example.payments.ObPayUiState
@@ -93,7 +95,7 @@ class VibeReelViewModel(
     initialDisplayName: String? = null,
     initialPhotoUrl: String? = null,
     initialEmail: String? = null,
-    initialPhoneNumber: String? = null,
+    private val initialPhoneNumber: String? = null,
     initialCurrencyCode: String? = null
 ) : ViewModel() {
 
@@ -760,9 +762,58 @@ class VibeReelViewModel(
         targetLabel: String = ""
     ) {
         if (_obPayState.value.isProcessing) return
-        val cleanPhone = ObPayClient.sanitizePhoneInput(phone)
-        val intlPhone = ObPayClient.toInternationalPhone(cleanPhone)
+        val registeredPhone = myLookupPhone.value.ifBlank { initialPhoneNumber.orEmpty() }.trim()
         val cleanRef = reference.trim().ifBlank { ObPayClient.generateReference() }.take(80)
+        if (registeredPhone.isBlank()) {
+            val msg = "Please register and verify your phone number in Profile before moving funds."
+            _obPayState.update {
+                it.copy(
+                    lastResult = ObPayCollectResult(
+                        isHttpSuccess = false,
+                        isConfirmedSettled = false,
+                        httpStatus = 0,
+                        reference = cleanRef,
+                        phone = "",
+                        amount = amount,
+                        gatewayStatus = "PHONE_REQUIRED",
+                        gatewayMessage = msg,
+                        userTitle = "Registered Phone Required",
+                        userMessage = msg,
+                        purpose = purpose,
+                        targetLabel = targetLabel,
+                        errorMessage = msg
+                    )
+                )
+            }
+            _statusMessage.value = msg
+            return
+        }
+        if (phone.isNotBlank() && !PhoneLoginHelper.matchesRegisteredPhone(registeredPhone, phone)) {
+            val msg = "Funds can only be moved on your registered phone number (${ObPayClient.formatPhoneForDisplay(registeredPhone)})."
+            _obPayState.update {
+                it.copy(
+                    lastResult = ObPayCollectResult(
+                        isHttpSuccess = false,
+                        isConfirmedSettled = false,
+                        httpStatus = 0,
+                        reference = cleanRef,
+                        phone = ObPayClient.toInternationalPhone(registeredPhone),
+                        amount = amount,
+                        gatewayStatus = "PHONE_MISMATCH",
+                        gatewayMessage = msg,
+                        userTitle = "Phone Number Mismatch",
+                        userMessage = msg,
+                        purpose = purpose,
+                        targetLabel = targetLabel,
+                        errorMessage = msg
+                    )
+                )
+            }
+            _statusMessage.value = msg
+            return
+        }
+        val cleanPhone = ObPayClient.sanitizePhoneInput(registeredPhone)
+        val intlPhone = ObPayClient.toInternationalPhone(cleanPhone)
         val cleanName = customerName.trim().ifBlank { "Elijah Customer" }.take(100)
         val cleanEmail = customerEmail.trim().ifBlank { "payments@elijah.app" }.take(120)
 
