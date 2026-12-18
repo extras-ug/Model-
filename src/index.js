@@ -37,7 +37,10 @@ const CHECK_PHONE_MAX_PER_MIN = 20;
 const E164_REGEX = /^\+[1-9][0-9]{6,14}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const OTP_REGEX = /^[0-9]{6}$/;
+const DEFAULT_FIRESTORE_DATABASE_ID =
+  "ai-studio-android-vibereel-352b9abf-ee0b-4b2c-85fe-93297031a0dd";
 const FIREBASE_PROJECT_ID_REGEX = /^[a-z][a-z0-9-]{4,30}$/;
+const FIRESTORE_DB_ID_REGEX = /^(\(default\)|[a-z][a-z0-9-]{3,62})$/;
 const SAFE_DOC_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
 
 const textEncoder = new TextEncoder();
@@ -492,6 +495,11 @@ async function computeOtpHash(secret, jti, phone, code) {
   return bytesToBase64Url(bytes);
 }
 
+function resolveFirestoreDatabaseId(env) {
+  const candidate = String(env.FIREBASE_DATABASE_ID || DEFAULT_FIRESTORE_DATABASE_ID).trim();
+  return FIRESTORE_DB_ID_REGEX.test(candidate) ? candidate : DEFAULT_FIRESTORE_DATABASE_ID;
+}
+
 function parseFirebaseServiceAccount(env) {
   const rawJson = String(env.FIREBASE_SERVICE_ACCOUNT_JSON || "").trim();
   if (!rawJson || rawJson.startsWith("replace_with")) return null;
@@ -502,6 +510,7 @@ function parseFirebaseServiceAccount(env) {
     if (!FIREBASE_PROJECT_ID_REGEX.test(projectId)) return null;
     return {
       projectId,
+      databaseId: resolveFirestoreDatabaseId(env),
       clientEmail: String(sa.client_email).trim(),
       privateKeyPem: String(sa.private_key)
     };
@@ -569,7 +578,11 @@ async function getFirebaseAccessToken(env) {
     cachedGoogleAccessToken.clientEmail === sa.clientEmail &&
     cachedGoogleAccessToken.expiresAtMs - 60_000 > nowMs
   ) {
-    return { token: cachedGoogleAccessToken.token, projectId: sa.projectId };
+    return {
+      token: cachedGoogleAccessToken.token,
+      projectId: sa.projectId,
+      databaseId: sa.databaseId
+    };
   }
 
   const privateKey = await importServiceAccountKey(sa.privateKeyPem);
@@ -616,7 +629,7 @@ async function getFirebaseAccessToken(env) {
     clientEmail: sa.clientEmail,
     expiresAtMs: nowMs + Math.max(60, expiresInSec) * 1000
   };
-  return { token: data.access_token, projectId: sa.projectId };
+  return { token: data.access_token, projectId: sa.projectId, databaseId: sa.databaseId };
 }
 
 function normalizePhoneTail(raw) {
@@ -639,14 +652,15 @@ function handleLookupKey(raw) {
   return slug.length >= 2 ? `h_${slug}` : "";
 }
 
-function firestoreDocUrl(projectId, collection, docId, updateMaskFields = []) {
+function firestoreDocUrl(projectId, collection, docId, updateMaskFields = [], databaseId = DEFAULT_FIRESTORE_DATABASE_ID) {
   if (!FIREBASE_PROJECT_ID_REGEX.test(projectId)) {
     throw new Error("Invalid Firebase project ID.");
   }
+  const safeDbId = FIRESTORE_DB_ID_REGEX.test(databaseId) ? databaseId : DEFAULT_FIRESTORE_DATABASE_ID;
   if (!SAFE_DOC_ID_REGEX.test(collection) || !SAFE_DOC_ID_REGEX.test(docId)) {
     throw new Error("Invalid Firestore document path.");
   }
-  const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/${encodeURIComponent(collection)}/${encodeURIComponent(docId)}`;
+  const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(safeDbId)}/documents/${encodeURIComponent(collection)}/${encodeURIComponent(docId)}`;
   if (!updateMaskFields || updateMaskFields.length === 0) return base;
   const params = new URLSearchParams();
   for (const field of updateMaskFields) {
@@ -694,21 +708,27 @@ function toFirestoreFields(obj, timestampFields = []) {
 }
 
 async function firestoreGetDoc(auth, collection, docId) {
-  const url = firestoreDocUrl(auth.projectId, collection, docId);
+  const url = firestoreDocUrl(auth.projectId, collection, docId, [], auth.databaseId);
   const resp = await fetch(url, {
     method: "GET",
     headers: { Authorization: `Bearer ${auth.token}` }
   });
-  if (resp.status === 404) return null;
+  if (resp.status === 404) {
+    const errText = await resp.text().catch(() => "");
+    if (/database.*does not exist/i.test(errText)) {
+      throw new Error(`Firestore database not found (${auth.databaseId}).`);
+    }
+    return null;
+  }
   if (!resp.ok) {
-    throw new Error("Could not query Firebase Firestore.");
+    throw new Error(`Could not query Firebase Firestore (HTTP ${resp.status}).`);
   }
   const doc = await resp.json();
   return fromFirestoreFields(doc);
 }
 
 async function firestorePatchDoc(auth, collection, docId, data, { timestampFields = [], updateMaskFields = [] } = {}) {
-  const url = firestoreDocUrl(auth.projectId, collection, docId, updateMaskFields);
+  const url = firestoreDocUrl(auth.projectId, collection, docId, updateMaskFields, auth.databaseId);
   const resp = await fetch(url, {
     method: "PATCH",
     headers: {
@@ -718,7 +738,11 @@ async function firestorePatchDoc(auth, collection, docId, data, { timestampField
     body: JSON.stringify({ fields: toFirestoreFields(data, timestampFields) })
   });
   if (!resp.ok) {
-    throw new Error("Could not save user record to Firebase Firestore.");
+    const errText = await resp.text().catch(() => "");
+    const err = new Error(`Could not save user record to Firebase Firestore (HTTP ${resp.status}).`);
+    err.status = resp.status;
+    err.detail = errText.slice(0, 200);
+    throw err;
   }
   const doc = await resp.json();
   return fromFirestoreFields(doc);
@@ -1144,9 +1168,13 @@ async function handlePhoneRegister(request, env) {
     try {
       const res = await saveUserToFirestore(env, user, { authOverride: fbLookup.auth, isNewUser: true });
       firebaseSynced = res.synced;
-    } catch {
+    } catch (err) {
+      const statusSuffix = err && err.status ? ` (HTTP ${err.status})` : "";
       return jsonResponse(
-        { ok: false, error: "Could not save your phone number to Firebase right now. Please try again." },
+        {
+          ok: false,
+          error: `Could not save your phone number to Firebase right now${statusSuffix}. Please try again.`
+        },
         502,
         request,
         env,
@@ -1850,7 +1878,8 @@ export default {
     }
 
     if (path === "/health" && request.method === "GET") {
-      const hasFirebase = Boolean(parseFirebaseServiceAccount(env));
+      const fbConfig = parseFirebaseServiceAccount(env);
+      const hasFirebase = Boolean(fbConfig);
       return jsonResponse(
         {
           ok: true,
@@ -1859,7 +1888,8 @@ export default {
           smsConfigured: hasSmsProvider(env),
           kvBound: Boolean(env.AUTH_KV),
           firebaseFirestoreEnabled: hasFirebase,
-          firebaseBridgeEnabled: hasFirebase
+          firebaseBridgeEnabled: hasFirebase,
+          firebaseDatabaseId: resolveFirestoreDatabaseId(env)
         },
         200,
         request,

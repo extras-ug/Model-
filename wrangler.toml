@@ -9,6 +9,7 @@ workers_dev = true
 GITHUB_OWNER = "extras-ug"
 GITHUB_REPO = "model"
 GITHUB_EVENT_TYPE = "obpay_payment"
+FIREBASE_DATABASE_ID = "ai-studio-android-vibereel-352b9abf-ee0b-4b2c-85fe-93297031a0dd"
 # Set ALLOWED_ORIGIN to comma-separated exact web origins before production (never * for auth routes)
 ALLOWED_ORIGIN = ""
 

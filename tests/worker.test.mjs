@@ -255,7 +255,7 @@ test("new worker checks Firebase Firestore for phone and saves if missing, else 
         { status: 200 }
       );
     }
-    if (u.startsWith("https://firestore.googleapis.com/v1/projects/elijah-test-proj/databases/(default)/documents/")) {
+    if (u.startsWith("https://firestore.googleapis.com/v1/projects/elijah-test-proj/databases/ai-studio-android-vibereel-352b9abf-ee0b-4b2c-85fe-93297031a0dd/documents/")) {
       const parsedUrl = new URL(u);
       const docPath = parsedUrl.pathname.split("/documents/")[1];
       const method = (init.method || "GET").toUpperCase();
@@ -404,7 +404,7 @@ test("no-SMS phone-register rejects existing Firebase number with 409 and regist
         { status: 200 }
       );
     }
-    if (u.startsWith("https://firestore.googleapis.com/v1/projects/elijah-nosms-proj/databases/(default)/documents/")) {
+    if (u.startsWith("https://firestore.googleapis.com/v1/projects/elijah-nosms-proj/databases/ai-studio-android-vibereel-352b9abf-ee0b-4b2c-85fe-93297031a0dd/documents/")) {
       const parsedUrl = new URL(u);
       const docPath = parsedUrl.pathname.split("/documents/")[1];
       const method = (init.method || "GET").toUpperCase();
