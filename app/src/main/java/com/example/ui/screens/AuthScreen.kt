@@ -1,7 +1,5 @@
 package com.example.ui.screens
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,11 +65,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.auth.AuthManager
+import com.example.auth.CloudflareAuthClient
+import com.example.auth.CloudflareSession
 import com.example.auth.PhoneLoginHelper
 import com.example.data.model.CountryCurrency
 import com.example.data.model.CountryCurrencyHelper
@@ -85,13 +86,17 @@ import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.PulseCoral
 import com.example.ui.theme.SuccessMint
 import com.example.ui.theme.WarningAmber
-import com.google.firebase.auth.PhoneAuthProvider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class PhoneAuthStep {
     ENTER_PHONE,
     VERIFY_CODE
+}
+
+private enum class AuthMethodTab {
+    PHONE,
+    EMAIL
 }
 
 @Composable
@@ -101,15 +106,24 @@ fun AuthScreen(
     onVerificationInProgressChanged: (inProgress: Boolean, e164Phone: String) -> Unit = { _, _ -> },
     onPhoneSubmitted: (String) -> Unit = {},
     onCountryCurrencySelected: (CountryCurrency) -> Unit = {},
+    onCloudflareAuthenticated: (CloudflareSession) -> Unit = {},
     onContinueAsGuest: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var authMethodName by rememberSaveable { mutableStateOf(AuthMethodTab.PHONE.name) }
+    val authMethod = remember(authMethodName) {
+        runCatching { AuthMethodTab.valueOf(authMethodName) }.getOrDefault(AuthMethodTab.PHONE)
+    }
     var stepName by rememberSaveable { mutableStateOf(PhoneAuthStep.ENTER_PHONE.name) }
     val step = remember(stepName) {
         runCatching { PhoneAuthStep.valueOf(stepName) }.getOrDefault(PhoneAuthStep.ENTER_PHONE)
     }
     var phoneInput by rememberSaveable { mutableStateOf(PhoneLoginHelper.getLastPhone(context)) }
+    var emailInput by rememberSaveable { mutableStateOf("") }
+    var passwordInput by rememberSaveable { mutableStateOf("") }
+    var displayNameInput by rememberSaveable { mutableStateOf("") }
+    var isRegisterMode by rememberSaveable { mutableStateOf(false) }
     var selectedCountryIso by rememberSaveable {
         val savedIso = PhoneLoginHelper.getSavedCountryIso(context)
         val initial = CountryCurrencyHelper.findByIso(savedIso)
@@ -122,8 +136,7 @@ fun AuthScreen(
     var showCountryPicker by remember { mutableStateOf(false) }
     var otpInput by rememberSaveable { mutableStateOf("") }
     var activeE164 by rememberSaveable { mutableStateOf("") }
-    var verificationId by rememberSaveable { mutableStateOf<String?>(null) }
-    var resendToken by remember { mutableStateOf<PhoneAuthProvider.ForceResendingToken?>(null) }
+    var challengeToken by rememberSaveable { mutableStateOf<String?>(null) }
     var resendCountdown by rememberSaveable { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(false) }
     var infoMessage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -225,7 +238,8 @@ fun AuthScreen(
         onVerificationInProgressChanged(inProgress, e164Phone)
     }
 
-    fun requestSmsCode(targetE164: String, token: PhoneAuthProvider.ForceResendingToken? = null) {
+    fun requestSmsCode(targetE164: String) {
+        if (isLoading) return
         isLoading = true
         errorMessage = null
         infoMessage = null
@@ -233,64 +247,68 @@ fun AuthScreen(
         activeE164 = targetE164
         setVerificationState(true, targetE164)
         persistCountryAndPhone(phoneInput.trim().ifBlank { targetE164 })
-        AuthManager.sendPhoneVerificationCode(
-            context = context,
-            e164Phone = targetE164,
-            resendToken = token,
-            onCodeSent = { newVerificationId, newToken ->
-                verificationId = newVerificationId
-                resendToken = newToken
+        scope.launch {
+            CloudflareAuthClient.sendVerificationCode(
+                e164Phone = targetE164,
+                purpose = "LOGIN"
+            ).onSuccess { challenge ->
+                challengeToken = challenge.challengeToken
                 activeE164 = targetE164
                 otpInput = ""
                 resendCountdown = 60
                 stepName = PhoneAuthStep.VERIFY_CODE.name
                 setVerificationState(false)
-                infoMessage = "Verification code sent by SMS to ${PhoneLoginHelper.maskPhoneForDisplay(targetE164)}."
-                isLoading = false
-            },
-            onAutoVerified = { credential ->
+                infoMessage = "Verification code sent via Cloudflare to ${challenge.maskedPhone}."
+            }.onFailure { err ->
                 setVerificationState(false)
-                infoMessage = "Phone number verified automatically. Signing you in…"
-                scope.launch {
-                    val res = AuthManager.verifyPhoneCredential(context, credential, targetE164)
-                    res.onSuccess {
-                        persistCountryAndPhone(targetE164)
-                    }.onFailure { err ->
-                        errorMessage = err.localizedMessage ?: "Phone verification failed."
-                        infoMessage = null
-                    }
-                    isLoading = false
-                }
-            },
-            onCodeAutoRetrievalTimeout = { timedOutVerificationId ->
-                setVerificationState(false)
-                if (verificationId.isNullOrBlank() && timedOutVerificationId.isNotBlank()) {
-                    verificationId = timedOutVerificationId
-                }
-                if (step == PhoneAuthStep.VERIFY_CODE) {
-                    infoMessage = "Auto-retrieval timed out. Enter the 6-digit SMS code manually or tap Resend code."
-                }
-                isLoading = false
-            },
-            onFailed = { message, canFallbackToGoogle ->
-                setVerificationState(false)
-                errorMessage = message
-                smsUnavailableNeedsGoogle = canFallbackToGoogle
-                isLoading = false
+                errorMessage = err.localizedMessage ?: "Could not send verification code right now."
+                smsUnavailableNeedsGoogle = true
             }
-        )
+            isLoading = false
+        }
+    }
+
+    fun submitEmailAuth() {
+        if (isLoading) return
+        errorMessage = null
+        infoMessage = null
+        smsUnavailableNeedsGoogle = false
+        isLoading = true
+        scope.launch {
+            val result = if (isRegisterMode) {
+                CloudflareAuthClient.registerWithEmail(
+                    context = context,
+                    email = emailInput,
+                    password = passwordInput,
+                    displayName = displayNameInput,
+                    countryIso = selectedCountry.isoCode
+                )
+            } else {
+                CloudflareAuthClient.loginWithEmail(
+                    context = context,
+                    email = emailInput,
+                    password = passwordInput
+                )
+            }
+            result.onSuccess { session ->
+                onCloudflareAuthenticated(session)
+            }.onFailure { err ->
+                errorMessage = err.localizedMessage ?: "Sign in failed. Please check your credentials."
+            }
+            isLoading = false
+        }
     }
 
     LaunchedEffect(resumeVerificationTrigger) {
         if (resumeVerificationTrigger > 0 &&
-            verificationId.isNullOrBlank() &&
+            challengeToken.isNullOrBlank() &&
             !isLoading
         ) {
             val target = restoredPendingE164
                 .ifBlank { activeE164 }
                 .ifBlank { PhoneLoginHelper.getPendingVerifyE164(context) }
             if (target.isNotBlank() && PhoneLoginHelper.isValidE164Phone(target)) {
-                requestSmsCode(target)
+                setVerificationState(false)
             }
         }
     }
@@ -340,8 +358,10 @@ fun AuthScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = if (step == PhoneAuthStep.ENTER_PHONE) {
-                        "Sign in with your phone number—your wallet currency automatically matches your country"
+                    text = if (authMethod == AuthMethodTab.EMAIL) {
+                        "Sign in securely with your Cloudflare-backed Elijah account"
+                    } else if (step == PhoneAuthStep.ENTER_PHONE) {
+                        "Verified by our Cloudflare backend — wallet currency matches your country"
                     } else {
                         "Enter the 6-digit code sent to ${activeE164.ifBlank { previewE164 }}"
                     },
@@ -351,7 +371,170 @@ fun AuthScreen(
                 )
             }
 
-            if (step == PhoneAuthStep.ENTER_PHONE) {
+            // Auth method selector (Phone OTP vs Email/Password)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ObsidianElevated)
+                    .border(1.dp, ObsidianOutline, RoundedCornerShape(14.dp))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (authMethod == AuthMethodTab.PHONE) NeonCyan.copy(alpha = 0.2f) else Color.Transparent,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            authMethodName = AuthMethodTab.PHONE.name
+                            errorMessage = null
+                            infoMessage = null
+                        }
+                        .testTag("auth_method_phone_tab")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "Phone Code",
+                            color = if (authMethod == AuthMethodTab.PHONE) NeonCyan else MistGray,
+                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (authMethod == AuthMethodTab.EMAIL) NeonCyan.copy(alpha = 0.2f) else Color.Transparent,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            authMethodName = AuthMethodTab.EMAIL.name
+                            errorMessage = null
+                            infoMessage = null
+                        }
+                        .testTag("auth_method_email_tab")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "Email & Password",
+                            color = if (authMethod == AuthMethodTab.EMAIL) NeonCyan else MistGray,
+                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+            }
+
+            if (authMethod == AuthMethodTab.EMAIL) {
+                if (isRegisterMode) {
+                    OutlinedTextField(
+                        value = displayNameInput,
+                        onValueChange = { if (it.length <= 60) displayNameInput = it },
+                        label = { Text("Display Name") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = ObsidianElevated,
+                            unfocusedContainerColor = ObsidianElevated,
+                            focusedBorderColor = NeonCyan,
+                            unfocusedBorderColor = ObsidianOutline,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("auth_display_name_input")
+                    )
+                }
+                OutlinedTextField(
+                    value = emailInput,
+                    onValueChange = {
+                        emailInput = it
+                        errorMessage = null
+                    },
+                    label = { Text("Email address") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = ObsidianElevated,
+                        unfocusedContainerColor = ObsidianElevated,
+                        focusedBorderColor = NeonCyan,
+                        unfocusedBorderColor = ObsidianOutline,
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("auth_email_input")
+                )
+                OutlinedTextField(
+                    value = passwordInput,
+                    onValueChange = {
+                        passwordInput = it
+                        errorMessage = null
+                    },
+                    label = { Text("Password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = ObsidianElevated,
+                        unfocusedContainerColor = ObsidianElevated,
+                        focusedBorderColor = NeonCyan,
+                        unfocusedBorderColor = ObsidianOutline,
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("auth_password_input")
+                )
+                Button(
+                    onClick = { submitEmailAuth() },
+                    enabled = !isLoading && emailInput.contains("@") && passwordInput.length >= 8,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NeonCyan,
+                        contentColor = Color.Black
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .testTag("auth_email_submit_button")
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            color = Color.Black,
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.5.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                    }
+                    Text(
+                        text = if (isRegisterMode) "Create Account" else "Sign In",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                TextButton(
+                    onClick = {
+                        isRegisterMode = !isRegisterMode
+                        errorMessage = null
+                    },
+                    modifier = Modifier.testTag("auth_toggle_register_button")
+                ) {
+                    Text(
+                        text = if (isRegisterMode) "Already have an account? Sign In" else "New here? Create an account",
+                        color = NeonCyan
+                    )
+                }
+            } else if (step == PhoneAuthStep.ENTER_PHONE) {
                 // Country & Currency Selector
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -538,7 +721,7 @@ fun AuthScreen(
                             if (!isLoading) {
                                 stepName = PhoneAuthStep.ENTER_PHONE.name
                                 otpInput = ""
-                                verificationId = null
+                                challengeToken = null
                                 setVerificationState(false)
                                 errorMessage = null
                                 infoMessage = null
@@ -560,7 +743,7 @@ fun AuthScreen(
                     TextButton(
                         onClick = {
                             if (!isLoading && resendCountdown == 0 && activeE164.isNotBlank()) {
-                                requestSmsCode(activeE164, resendToken)
+                                requestSmsCode(activeE164)
                             }
                         },
                         enabled = !isLoading && resendCountdown == 0,
@@ -612,42 +795,27 @@ fun AuthScreen(
                             color = cardColor
                         )
                         if (smsUnavailableNeedsGoogle) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = { triggerGoogleSignIn() },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = NeonCyan,
-                                        contentColor = Color.Black
-                                    ),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("sms_fallback_google_button")
-                                ) {
-                                    Text("Verify with Google", fontWeight = FontWeight.Bold, maxLines = 1)
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        runCatching {
-                                            context.startActivity(
-                                                Intent(
-                                                    Intent.ACTION_VIEW,
-                                                    Uri.parse("https://console.firebase.google.com/project/gen-lang-client-0263915713/authentication/providers")
-                                                )
-                                            )
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Text("Enable SMS", color = Color.White, maxLines = 1)
-                                }
+                            Button(
+                                onClick = { triggerGoogleSignIn() },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = NeonCyan,
+                                    contentColor = Color.Black
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("sms_fallback_google_button")
+                            ) {
+                                Text("Continue with Google instead", fontWeight = FontWeight.Bold, maxLines = 1)
                             }
                         }
                     }
                 }
             }
 
-            if (step == PhoneAuthStep.ENTER_PHONE) {
+            if (authMethod == AuthMethodTab.EMAIL) {
+                // Email auth actions are rendered inline above
+            } else if (step == PhoneAuthStep.ENTER_PHONE) {
                 if (!verifiedSimPhone.isNullOrBlank()) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -782,8 +950,8 @@ fun AuthScreen(
                 Button(
                     onClick = {
                         if (isLoading) return@Button
-                        val vId = verificationId
-                        if (vId.isNullOrBlank()) {
+                        val token = challengeToken
+                        if (token.isNullOrBlank()) {
                             errorMessage = "No active verification session. Tap Resend code."
                             return@Button
                         }
@@ -794,15 +962,19 @@ fun AuthScreen(
                         isLoading = true
                         errorMessage = null
                         scope.launch {
-                            val res = AuthManager.verifyPhoneCode(
+                            val targetPhone = activeE164.ifBlank { previewE164 }
+                            val res = CloudflareAuthClient.verifyCode(
                                 context = context,
-                                verificationId = vId,
-                                smsCode = otpInput,
-                                expectedE164Phone = activeE164.ifBlank { previewE164 }
+                                e164Phone = targetPhone,
+                                otpCode = otpInput,
+                                challengeToken = token,
+                                countryIso = selectedCountry.isoCode,
+                                persistSession = true
                             )
-                            res.onSuccess { user ->
-                                val confirmed = user.phoneNumber?.takeIf { it.isNotBlank() } ?: activeE164
+                            res.onSuccess { session ->
+                                val confirmed = session.user.phone.ifBlank { targetPhone }
                                 persistCountryAndPhone(confirmed)
+                                onCloudflareAuthenticated(session)
                             }.onFailure { err ->
                                 errorMessage = err.localizedMessage ?: "Invalid verification code. Please try again."
                             }

@@ -84,6 +84,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.auth.AuthManager
+import com.example.auth.CloudflareAuthClient
 import com.example.auth.PhoneLoginHelper
 import com.example.data.model.CountryCurrencyHelper
 import com.example.data.model.Reel
@@ -98,7 +99,6 @@ import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.PulseCoral
 import com.example.ui.theme.SuccessMint
 import com.example.ui.theme.WarningAmber
-import com.google.firebase.auth.PhoneAuthProvider
 import kotlinx.coroutines.launch
 
 @Composable
@@ -697,8 +697,7 @@ private fun VerifyPhoneDialog(
     }
     var phoneInput by remember(initialPhone) { mutableStateOf(initialPhone) }
     var otpInput by remember { mutableStateOf("") }
-    var verificationId by remember { mutableStateOf<String?>(null) }
-    var resendToken by remember { mutableStateOf<PhoneAuthProvider.ForceResendingToken?>(null) }
+    var challengeToken by remember { mutableStateOf<String?>(null) }
     var activeE164 by remember { mutableStateOf("") }
     var isProcessing by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf<String?>(null) }
@@ -729,7 +728,7 @@ private fun VerifyPhoneDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Verify instantaneously with your SIM card (Firebase PNV) or confirm with a 6-digit SMS code.",
+                    text = "Verify your number with a 6-digit SMS code sent by our Cloudflare backend, or use Instant SIM verification.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MistGray
                 )
@@ -762,7 +761,7 @@ private fun VerifyPhoneDialog(
                         .height(48.dp)
                         .testTag("profile_pnv_verify_button")
                 ) {
-                    if (isProcessing && verificationId == null) {
+                    if (isProcessing && challengeToken == null) {
                         CircularProgressIndicator(color = Color.Black, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(8.dp))
                     } else {
@@ -800,7 +799,7 @@ private fun VerifyPhoneDialog(
                     )
                 }
 
-                if (verificationId != null) {
+                if (challengeToken != null) {
                     OutlinedTextField(
                         value = otpInput,
                         onValueChange = { raw ->
@@ -834,7 +833,7 @@ private fun VerifyPhoneDialog(
             }
         },
         confirmButton = {
-            if (verificationId == null) {
+            if (challengeToken == null) {
                 Button(
                     onClick = {
                         if (isProcessing) return@Button
@@ -847,40 +846,18 @@ private fun VerifyPhoneDialog(
                         errorText = null
                         statusText = null
                         activeE164 = e164
-                        AuthManager.sendPhoneVerificationCode(
-                            context = context,
-                            e164Phone = e164,
-                            resendToken = resendToken,
-                            onCodeSent = { vId, token ->
-                                verificationId = vId
-                                resendToken = token
-                                statusText = "SMS verification code sent to ${PhoneLoginHelper.maskPhoneForDisplay(e164)}."
-                                isProcessing = false
-                            },
-                            onAutoVerified = { credential ->
-                                scope.launch {
-                                    AuthManager.verifyPhoneCredential(context, credential, e164)
-                                        .onSuccess { user ->
-                                            val confirmed = user.phoneNumber?.takeIf { it.isNotBlank() } ?: e164
-                                            PhoneLoginHelper.saveVerifiedPhone(context, confirmed)
-                                            isProcessing = false
-                                            onVerified(confirmed)
-                                        }
-                                        .onFailure { err ->
-                                            errorText = err.localizedMessage ?: "Verification failed."
-                                            isProcessing = false
-                                        }
-                                }
-                            },
-                            onCodeAutoRetrievalTimeout = { vId ->
-                                if (verificationId == null && vId.isNotBlank()) verificationId = vId
-                                isProcessing = false
-                            },
-                            onFailed = { msg, _ ->
-                                errorText = msg
-                                isProcessing = false
+                        scope.launch {
+                            CloudflareAuthClient.sendVerificationCode(
+                                e164Phone = e164,
+                                purpose = "LINK_PHONE"
+                            ).onSuccess { challenge ->
+                                challengeToken = challenge.challengeToken
+                                statusText = "Code sent via Cloudflare to ${challenge.maskedPhone}."
+                            }.onFailure { err ->
+                                errorText = err.localizedMessage ?: "Could not send SMS code right now."
                             }
-                        )
+                            isProcessing = false
+                        }
                     },
                     enabled = !isProcessing && phoneValid,
                     colors = ButtonDefaults.buttonColors(containerColor = SuccessMint, contentColor = Color.Black),
@@ -893,21 +870,27 @@ private fun VerifyPhoneDialog(
             } else {
                 Button(
                     onClick = {
-                        val vId = verificationId ?: return@Button
+                        val token = challengeToken ?: return@Button
                         isProcessing = true
                         errorText = null
                         scope.launch {
-                            AuthManager.verifyPhoneCode(context, vId, otpInput, activeE164)
-                                .onSuccess { user ->
-                                    val confirmed = user.phoneNumber?.takeIf { it.isNotBlank() } ?: activeE164
-                                    PhoneLoginHelper.saveVerifiedPhone(context, confirmed)
-                                    isProcessing = false
-                                    onVerified(confirmed)
-                                }
-                                .onFailure { err ->
-                                    errorText = err.localizedMessage ?: "Invalid verification code."
-                                    isProcessing = false
-                                }
+                            val hasCfSession = CloudflareAuthClient.currentSession(context) != null
+                            CloudflareAuthClient.verifyCode(
+                                context = context,
+                                e164Phone = activeE164,
+                                otpCode = otpInput,
+                                challengeToken = token,
+                                countryIso = savedCountry.isoCode,
+                                persistSession = hasCfSession
+                            ).onSuccess { session ->
+                                val confirmed = session.user.phone.ifBlank { activeE164 }
+                                PhoneLoginHelper.saveVerifiedPhone(context, confirmed)
+                                isProcessing = false
+                                onVerified(confirmed)
+                            }.onFailure { err ->
+                                errorText = err.localizedMessage ?: "Invalid verification code."
+                                isProcessing = false
+                            }
                         }
                     },
                     enabled = !isProcessing && otpInput.length == 6,

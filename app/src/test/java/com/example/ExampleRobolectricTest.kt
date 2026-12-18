@@ -151,4 +151,70 @@ class ExampleRobolectricTest {
     assertFalse(networkError.userMessage.contains("UnknownHostException"))
     assertFalse(networkError.userMessage.contains("workers.dev"))
   }
+
+  @Test
+  fun `cloudflare auth session parser reads user tokens and optional firebase bridge`() {
+    val json = org.json.JSONObject(
+      """
+      {
+        "token": "jwt.access.token",
+        "refreshToken": "refresh_abc_123",
+        "expiresAt": 1999999999000,
+        "firebaseCustomToken": "firebase.custom.token",
+        "user": {
+          "uid": "cf_u_1",
+          "phone": "+256732884216",
+          "email": "elijah@example.com",
+          "phoneVerified": true,
+          "displayName": "Elijah",
+          "handle": "@elijah",
+          "accountNumber": "0732884216",
+          "countryIso": "UG",
+          "currencyCode": "UGX"
+        }
+      }
+      """.trimIndent()
+    )
+    val session = com.example.auth.CloudflareAuthClient.parseSessionResponse(json)
+    assertEquals("cf_u_1", session.user.uid)
+    assertEquals("+256732884216", session.user.phone)
+    assertTrue(session.user.phoneVerified)
+    assertEquals("Elijah", session.user.displayName)
+    assertEquals("0732884216", session.user.accountNumber)
+    assertEquals("UG", session.user.countryIso)
+    assertEquals("UGX", session.user.currencyCode)
+    assertEquals("jwt.access.token", session.accessToken)
+    assertEquals("refresh_abc_123", session.refreshToken)
+    assertEquals("firebase.custom.token", session.firebaseCustomToken)
+    assertFalse(session.isExpired)
+  }
+
+  @Test
+  fun `cloudflare auth error sanitizer hides raw json and explains setup statuses`() {
+    assertEquals(
+      "Wait 45 seconds before requesting another code.",
+      com.example.auth.CloudflareAuthClient.sanitizeErrorMessage(
+        429,
+        """{"error":"Wait 45 seconds before requesting another code."}"""
+      )
+    )
+    val notDeployed = com.example.auth.CloudflareAuthClient.sanitizeErrorMessage(404, "Not found")
+    assertTrue(notDeployed.contains("deploy", ignoreCase = true))
+    assertFalse(notDeployed.contains("{"))
+
+    val rateLimited = com.example.auth.CloudflareAuthClient.sanitizeErrorMessage(429, "")
+    assertTrue(rateLimited.contains("wait", ignoreCase = true))
+
+    val notConfigured = com.example.auth.CloudflareAuthClient.sanitizeErrorMessage(503, "")
+    assertTrue(notConfigured.contains("secret", ignoreCase = true))
+
+    val timeout = com.example.auth.CloudflareAuthClient.sanitizeErrorMessage(
+      0,
+      null,
+      "java.net.SocketTimeoutException: timeout"
+    )
+    assertTrue(timeout.contains("timed out", ignoreCase = true))
+    assertFalse(timeout.contains("Exception"))
+  }
 }
+

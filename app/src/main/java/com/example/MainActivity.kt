@@ -90,6 +90,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.AuthManager
+import com.example.auth.CloudflareAuthClient
 import com.example.auth.PhoneLoginHelper
 import com.example.auth.authStateFlow
 import com.example.data.model.CountryCurrencyHelper
@@ -241,9 +242,16 @@ fun AppContent(
     val scope = rememberCoroutineScope()
     val auth = remember { Firebase.auth }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    val initialCfSession = remember { CloudflareAuthClient.hydrateSession(context) }
+    val cfSession by CloudflareAuthClient.sessionFlow.collectAsStateWithLifecycle(initialValue = initialCfSession)
     var useGuestMode by rememberSaveable { mutableStateOf(false) }
 
+    LaunchedEffect(Unit) {
+        CloudflareAuthClient.refreshSessionIfNeeded(context)
+    }
+
     val user = currentUser
+    val activeCfSession = cfSession
     var pendingLoginPhone by rememberSaveable { mutableStateOf("") }
     var pendingLoginCurrency by rememberSaveable {
         mutableStateOf(
@@ -253,8 +261,9 @@ fun AppContent(
         )
     }
     if (user != null) {
-        val resolvedPhone = remember(user.uid, user.phoneNumber, pendingLoginPhone) {
+        val resolvedPhone = remember(user.uid, user.phoneNumber, activeCfSession?.user?.phone, pendingLoginPhone) {
             user.phoneNumber?.takeIf { it.isNotBlank() }
+                ?: activeCfSession?.user?.phone?.takeIf { it.isNotBlank() }
                 ?: pendingLoginPhone.ifBlank { PhoneLoginHelper.consumePendingPhone(context).orEmpty() }
         }
         val resolvedCurrency = remember(user.uid, resolvedPhone, pendingLoginCurrency) {
@@ -270,9 +279,9 @@ fun AppContent(
             ElijahMainShell(
                 currentUserId = user.uid,
                 isGuestMode = false,
-                initialDisplayName = user.displayName,
+                initialDisplayName = user.displayName?.takeIf { it.isNotBlank() } ?: activeCfSession?.user?.displayName,
                 initialPhotoUrl = user.photoUrl?.toString(),
-                initialEmail = user.email,
+                initialEmail = user.email?.takeIf { it.isNotBlank() } ?: activeCfSession?.user?.email,
                 initialPhoneNumber = resolvedPhone.takeIf { it.isNotBlank() },
                 initialCurrencyCode = resolvedCurrency,
                 openConversationIdFromNotification = openConversationIdFromNotification,
@@ -285,6 +294,34 @@ fun AppContent(
                     }
                 },
                 onSignedInFromGuest = {}
+            )
+        }
+    } else if (activeCfSession != null) {
+        val cfUser = activeCfSession.user
+        val resolvedPhone = cfUser.phone.ifBlank { pendingLoginPhone }
+        val resolvedCurrency = cfUser.currencyCode.ifBlank {
+            if (resolvedPhone.startsWith("+")) CountryCurrencyHelper.resolveFromPhone(resolvedPhone).currencyCode
+            else pendingLoginCurrency
+        }
+        key("cf_${cfUser.uid}") {
+            ElijahMainShell(
+                currentUserId = cfUser.uid,
+                isGuestMode = true,
+                initialDisplayName = cfUser.displayName.ifBlank { "Elijah User" },
+                initialPhotoUrl = null,
+                initialEmail = cfUser.email.takeIf { it.isNotBlank() },
+                initialPhoneNumber = resolvedPhone.takeIf { it.isNotBlank() },
+                initialCurrencyCode = resolvedCurrency,
+                openConversationIdFromNotification = openConversationIdFromNotification,
+                onConsumeOpenConversation = onConsumeOpenConversation,
+                onSignOut = {
+                    useGuestMode = false
+                    pendingLoginPhone = ""
+                    scope.launch {
+                        AuthManager.signOut(context)
+                    }
+                },
+                onSignedInFromGuest = { useGuestMode = false }
             )
         }
     } else if (useGuestMode) {
@@ -318,6 +355,11 @@ fun AppContent(
             onVerificationInProgressChanged = onVerificationInProgressChanged,
             onPhoneSubmitted = { phone -> pendingLoginPhone = phone },
             onCountryCurrencySelected = { country -> pendingLoginCurrency = country.currencyCode },
+            onCloudflareAuthenticated = { session ->
+                useGuestMode = false
+                if (session.user.phone.isNotBlank()) pendingLoginPhone = session.user.phone
+                if (session.user.currencyCode.isNotBlank()) pendingLoginCurrency = session.user.currencyCode
+            },
             onContinueAsGuest = { phone ->
                 onVerificationInProgressChanged(false, "")
                 PhoneLoginHelper.setVerificationInProgress(context, false)

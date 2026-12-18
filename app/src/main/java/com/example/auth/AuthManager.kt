@@ -169,6 +169,11 @@ object PhoneLoginHelper {
     }
 
     fun isPhoneVerified(context: Context, candidatePhone: String? = null): Boolean {
+        val cfUser = CloudflareAuthClient.currentSession(context)?.user
+        if (cfUser != null && cfUser.phoneVerified && cfUser.phone.isNotBlank()) {
+            if (candidatePhone.isNullOrBlank()) return true
+            return toE164Phone(cfUser.phone) == toE164Phone(candidatePhone)
+        }
         val authPhone = Firebase.auth.currentUser?.phoneNumber.orEmpty()
         if (authPhone.isNotBlank()) {
             if (candidatePhone.isNullOrBlank()) return true
@@ -564,6 +569,7 @@ object AuthManager {
     suspend fun signOut(context: Context) {
         withContext(NonCancellable) {
             try {
+                CloudflareAuthClient.logout(context)
                 PhoneLoginHelper.clearVerifiedPhone(context)
                 CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {

@@ -1,10 +1,17 @@
-name = "elijah-obpay-worker"
+name = "floral-smoke-e09a"
 main = "src/index.js"
 compatibility_date = "2026-12-16"
+workers_dev = true
 
 [vars]
 GITHUB_OWNER = "extras-ug"
 GITHUB_REPO = "model"
 GITHUB_EVENT_TYPE = "obpay_payment"
-# Set ALLOWED_ORIGIN to your exact website origin before production, e.g. https://example.com
-ALLOWED_ORIGIN = "*"
+# Set ALLOWED_ORIGIN to comma-separated exact web origins before production (never * for auth routes)
+ALLOWED_ORIGIN = ""
+
+# Optional Cloudflare KV namespace for persistent accounts, OTP consumption, rate limits & token revocation:
+# Run: npx wrangler kv namespace create AUTH_KV
+# [[kv_namespaces]]
+# binding = "AUTH_KV"
+# id = "replace_with_your_kv_namespace_id"

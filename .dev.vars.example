@@ -1,2 +1,18 @@
 OBPAY_SECRET_KEY=replace_with_your_obpay_secret
 GITHUB_TOKEN=replace_with_a_github_token
+# Generate a strong random string (min 32 chars): openssl rand -base64 48
+AUTH_JWT_SECRET=replace_with_a_long_random_jwt_signing_secret
+# Configure ONE SMS provider below for real phone OTP delivery:
+# Option A: Africa's Talking (Uganda / East Africa)
+AFRICASTALKING_API_KEY=replace_with_africastalking_api_key
+AFRICASTALKING_USERNAME=replace_with_africastalking_username
+AFRICASTALKING_SENDER_ID=Elijah
+# Option B: Twilio
+# TWILIO_ACCOUNT_SID=replace_with_twilio_sid
+# TWILIO_AUTH_TOKEN=replace_with_twilio_auth_token
+# TWILIO_FROM_NUMBER=+15550000000
+# Option C: Custom HTTPS SMS Webhook
+# SMS_WEBHOOK_URL=https://your-sms-gateway.example/send
+# SMS_WEBHOOK_SECRET=replace_with_webhook_hmac_secret
+# Optional: Firebase service account JSON to issue Firebase Custom Tokens for full Firestore cloud sync
+# FIREBASE_SERVICE_ACCOUNT_JSON=replace_with_service_account_json
