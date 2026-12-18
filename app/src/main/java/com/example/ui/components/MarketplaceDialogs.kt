@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddAPhoto
@@ -221,6 +222,7 @@ fun PayFirstCheckoutDialog(
         deliveryAddress: String,
         deliveryNote: String
     ) -> Unit,
+    onMessageSeller: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val displayCurrency = viewerCountry.currencyCode
@@ -331,6 +333,32 @@ fun PayFirstCheckoutDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MistGray
                     )
+                }
+
+                if (!isSelfListing &&
+                    item.sellerUid != ElijahMarketCatalog.EXPRESS_SELLER_UID &&
+                    onMessageSeller != null
+                ) {
+                    OutlinedButton(
+                        onClick = onMessageSeller,
+                        enabled = !isProcessing,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("market_message_seller_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Chat,
+                            contentDescription = "Message seller",
+                            tint = NeonCyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Message ${item.sellerName}",
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
 
                 Surface(
@@ -590,6 +618,7 @@ fun PayFirstCheckoutDialog(
 @Composable
 fun SellMarketItemDialog(
     activeCountry: CountryCurrency,
+    editingItem: MarketItem? = null,
     defaultLocation: String = "${activeCountry.countryName} • City Hub",
     isProcessing: Boolean,
     onPublish: (
@@ -605,24 +634,56 @@ fun SellMarketItemDialog(
         emoji: String,
         context: Context,
         imageUri: Uri?,
+        keepExistingBase64: Boolean,
         imageUrl: String
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val isEditing = editingItem != null
     val displayCurrency = activeCountry.currencyCode
-    var title by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf("Electronics") }
-    var condition by remember { mutableStateOf("Brand New") }
-    var location by remember(activeCountry.isoCode) { mutableStateOf(defaultLocation) }
-    var priceInput by remember { mutableStateOf("") }
-    var deliveryFeeInput by remember { mutableStateOf("0") }
-    var estimatedDays by remember { mutableStateOf("1-2 days") }
-    var stockInput by remember { mutableStateOf("5") }
-    var selectedEmoji by remember { mutableStateOf("📦") }
-    var pickedImageUri by remember { mutableStateOf<Uri?>(null) }
-    var imageUrlInput by remember { mutableStateOf("") }
+    fun formatLocalNumber(value: Double): String {
+        if (value <= 0.0) return ""
+        return if (activeCountry.decimals == 0) {
+            kotlin.math.round(value).toLong().toString()
+        } else {
+            "%.2f".format(java.util.Locale.US, value)
+        }
+    }
+
+    var title by remember(editingItem?.id) { mutableStateOf(editingItem?.title.orEmpty()) }
+    var description by remember(editingItem?.id) { mutableStateOf(editingItem?.description.orEmpty()) }
+    var category by remember(editingItem?.id) {
+        mutableStateOf(editingItem?.category?.takeIf { it in ElijahMarketCatalog.categories && it != "All" } ?: "Electronics")
+    }
+    var condition by remember(editingItem?.id) {
+        mutableStateOf(editingItem?.condition?.takeIf { it in ElijahMarketCatalog.conditions } ?: "Brand New")
+    }
+    var location by remember(editingItem?.id, activeCountry.isoCode) {
+        mutableStateOf(editingItem?.location?.ifBlank { defaultLocation } ?: defaultLocation)
+    }
+    var priceInput by remember(editingItem?.id, activeCountry.isoCode) {
+        val initialLocal = editingItem?.let { MarketPricingHelper.displayUnitPrice(it, activeCountry) } ?: 0.0
+        mutableStateOf(formatLocalNumber(initialLocal))
+    }
+    var deliveryFeeInput by remember(editingItem?.id, activeCountry.isoCode) {
+        val initialFee = editingItem?.let { MarketPricingHelper.displayDeliveryFee(it, activeCountry) } ?: 0.0
+        mutableStateOf(if (initialFee <= 0.0) "0" else formatLocalNumber(initialFee))
+    }
+    var estimatedDays by remember(editingItem?.id) {
+        mutableStateOf(editingItem?.estimatedDays?.ifBlank { "1-2 days" } ?: "1-2 days")
+    }
+    var stockInput by remember(editingItem?.id) {
+        mutableStateOf((editingItem?.stock ?: 5).toString())
+    }
+    var selectedEmoji by remember(editingItem?.id) {
+        mutableStateOf(editingItem?.emoji?.ifBlank { "📦" } ?: "📦")
+    }
+    var pickedImageUri by remember(editingItem?.id) { mutableStateOf<Uri?>(null) }
+    var keepExistingBase64 by remember(editingItem?.id) {
+        mutableStateOf(editingItem?.imageBase64?.isNotBlank() == true)
+    }
+    var imageUrlInput by remember(editingItem?.id) { mutableStateOf(editingItem?.imageUrl.orEmpty()) }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -630,7 +691,7 @@ fun SellMarketItemDialog(
         if (uri != null) pickedImageUri = uri
     }
 
-    val emojiChoices = listOf("📦", "📱", "💻", "🎧", "👟", "⌚", "🎙️", "🪑", "🚗", "👗")
+    val emojiChoices = listOf("📦", "📱", "💻", "🎧", "👟", "⌚", "🎙️", "🪑", "🚗", "👗", "✨")
     val enteredPrice = priceInput.toDoubleOrNull() ?: 0.0
     val enteredFee = deliveryFeeInput.toDoubleOrNull() ?: 0.0
     val priceUgx = CountryCurrencyHelper.convertAmount(enteredPrice, displayCurrency, "UGX")
@@ -646,10 +707,11 @@ fun SellMarketItemDialog(
             country = activeCountry
         )
     }
+    val hasExistingPhoto = keepExistingBase64 && editingItem?.imageBase64?.isNotBlank() == true
     val hasResolvedImageUrl = remember(imageUrlInput) {
         CloudflareR2Client.resolveProductImageUrl(imageUrlInput).isNotBlank()
     }
-    val hasUploadedPhoto = pickedImageUri != null || hasResolvedImageUrl
+    val hasUploadedPhoto = pickedImageUri != null || hasExistingPhoto || hasResolvedImageUrl
 
     val verdictColor = when (fairAssessment.verdict) {
         FairPriceVerdict.GREAT_DEAL, FairPriceVerdict.FAIR_PRICE -> SuccessMint
@@ -665,7 +727,10 @@ fun SellMarketItemDialog(
         textContentColor = Color.White,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Post Product on Elijah Market", fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (isEditing) "Edit Product Listing" else "Post Product on Elijah Market",
+                    fontWeight = FontWeight.Bold
+                )
                 Text(
                     text = "${activeCountry.flagEmoji} ${activeCountry.countryName} (${activeCountry.currencyCode}) • Fair Pricing Active",
                     style = MaterialTheme.typography.labelSmall,
@@ -738,6 +803,47 @@ fun SellMarketItemDialog(
                                         Icon(
                                             imageVector = Icons.Rounded.Close,
                                             contentDescription = "Remove uploaded photo",
+                                            tint = Color.White,
+                                            modifier = Modifier.padding(6.dp).size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            hasExistingPhoto -> {
+                                MarketImageVisual(
+                                    imageBase64 = editingItem?.imageBase64.orEmpty(),
+                                    imageUrl = "",
+                                    emoji = selectedEmoji,
+                                    accentHex = "#10B981",
+                                    contentDescription = "Existing product photo preview",
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color.Black.copy(alpha = 0.65f),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Current Photo • Tap to Replace",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = SuccessMint,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { keepExistingBase64 = false },
+                                    modifier = Modifier.align(Alignment.TopEnd)
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color.Black.copy(alpha = 0.7f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Remove saved photo",
                                             tint = Color.White,
                                             modifier = Modifier.padding(6.dp).size(18.dp)
                                         )
@@ -1037,6 +1143,7 @@ fun SellMarketItemDialog(
                         selectedEmoji,
                         context,
                         pickedImageUri,
+                        keepExistingBase64,
                         imageUrlInput
                     )
                 },
@@ -1044,7 +1151,7 @@ fun SellMarketItemDialog(
                     hasUploadedPhoto &&
                     priceUgx >= 1000.0 &&
                     fairAssessment.isAllowedToPublish &&
-                    parsedStock >= 1 &&
+                    (if (isEditing) parsedStock >= 0 else parsedStock >= 1) &&
                     !isProcessing,
                 colors = ButtonDefaults.buttonColors(containerColor = SuccessMint),
                 modifier = Modifier.testTag("publish_market_item_button")
@@ -1053,7 +1160,11 @@ fun SellMarketItemDialog(
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.Black)
                     Spacer(modifier = Modifier.width(6.dp))
                 }
-                Text("Publish Product", color = Color.Black, fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (isEditing) "Save Changes" else "Publish Product",
+                    color = Color.Black,
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {

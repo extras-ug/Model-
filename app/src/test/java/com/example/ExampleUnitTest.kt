@@ -933,6 +933,100 @@ class ExampleUnitTest {
         ).getOrThrow()
         assertEquals(expectedKeOrderUgx, keOrder.unitPriceUgx, 0.01)
     }
+
+    @Test
+    fun allCategoriesHaveStarterItemsAndEditListingEnforcesOwnershipAndFairPrice() = runBlocking {
+        val store = GuestLocalStore()
+        store.applyLoginPhone("0732884216")
+        val repo = com.example.data.repository.MarketplaceRepository(
+            db = null,
+            userId = GuestLocalStore.GUEST_USER_ID,
+            isGuestMode = true,
+            guestStore = store
+        )
+
+        val starterItems = repo.observeMarketItems().first()
+        val expectedCategories = com.example.data.model.ElijahMarketCatalog.categories.filter { it != "All" }
+        expectedCategories.forEach { cat ->
+            assertTrue(
+                "Expected starter item in category $cat",
+                starterItems.any { it.category.equals(cat, ignoreCase = true) && it.isAvailable }
+            )
+        }
+
+        val created = repo.createMarketListing(
+            title = "Shea & Vitamin C Bundle",
+            description = "Fresh batch",
+            category = "Beauty",
+            condition = "Brand New",
+            location = "Kampala • Ntinda",
+            priceUgx = 58_000.0,
+            deliveryFeeUgx = 0.0,
+            estimatedDays = "Same-day",
+            stock = 4,
+            emoji = "✨",
+            sellerName = "Elijah",
+            sellerHandle = "@elijah",
+            sellerPhone = "+256732884216",
+            sellerWalletId = GuestLocalStore.GUEST_USER_ID,
+            imageUrl = "IPHONE13.jpg",
+            originCountryIso = "UG"
+        ).getOrThrow()
+
+        // Valid owner edit updates title, price, and stock cleanly
+        val edited = repo.editMarketListing(
+            item = created,
+            title = "Shea & Vitamin C Glow Pack",
+            description = "Updated fresh batch",
+            category = "Beauty",
+            condition = "Brand New",
+            location = "Kampala • Kololo",
+            priceUgx = 64_000.0,
+            deliveryFeeUgx = 0.0,
+            estimatedDays = "1-2 days",
+            stock = 9,
+            emoji = "✨",
+            keepExistingBase64 = false,
+            imageUrl = "iphone12.webp",
+            originCountryIso = "UG"
+        ).getOrThrow()
+        assertEquals("Shea & Vitamin C Glow Pack", edited.title)
+        assertEquals(64_000.0, edited.priceUgx, 0.01)
+        assertEquals(9, edited.stock)
+        assertEquals(com.example.storage.CloudflareR2Client.IPHONE_12_S3_URL, edited.imageUrl)
+
+        // Overpriced Beauty edit (> hardCeiling) is rejected
+        val overpricedEdit = repo.editMarketListing(
+            item = edited,
+            title = edited.title,
+            description = edited.description,
+            category = "Beauty",
+            condition = "Brand New",
+            location = edited.location,
+            priceUgx = 4_500_000.0,
+            deliveryFeeUgx = 0.0,
+            estimatedDays = "1-2 days",
+            stock = 5,
+            emoji = "✨"
+        )
+        assertTrue(overpricedEdit.isFailure)
+
+        // Non-owner edit is strictly rejected
+        val nonOwnerEdit = repo.editMarketListing(
+            item = edited.copy(sellerUid = "someone_else"),
+            title = "Hijacked",
+            description = "No",
+            category = "Beauty",
+            condition = "Brand New",
+            location = "Kampala",
+            priceUgx = 60_000.0,
+            deliveryFeeUgx = 0.0,
+            estimatedDays = "1-2 days",
+            stock = 3,
+            emoji = "✨"
+        )
+        assertTrue(nonOwnerEdit.isFailure)
+    }
 }
 
 

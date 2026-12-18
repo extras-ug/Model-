@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LocalShipping
@@ -98,6 +99,14 @@ import com.example.ui.theme.PulseCoral
 import com.example.ui.theme.SuccessMint
 import com.example.ui.theme.WarningAmber
 
+enum class MarketShopFilter(val label: String) {
+    ALL("Featured"),
+    FREE_DELIVERY("Free Delivery"),
+    DEALS("Flash Deals"),
+    PRICE_LOW("Price: Low → High"),
+    PRICE_HIGH("Price: High → Low")
+}
+
 @Composable
 fun MarketplaceScreen(
     items: List<MarketItem>,
@@ -132,8 +141,28 @@ fun MarketplaceScreen(
         originCountryIso: String,
         onDone: () -> Unit
     ) -> Unit,
+    onEditListing: (
+        item: MarketItem,
+        title: String,
+        description: String,
+        category: String,
+        condition: String,
+        location: String,
+        priceUgx: Double,
+        deliveryFeeUgx: Double,
+        estimatedDays: String,
+        stock: Int,
+        emoji: String,
+        context: Context,
+        newImageUri: Uri?,
+        keepExistingBase64: Boolean,
+        imageUrl: String,
+        originCountryIso: String,
+        onDone: () -> Unit
+    ) -> Unit,
     onUpdateListingStockOrStatus: (MarketItem, Int, String) -> Unit,
     onDeleteListing: (MarketItem) -> Unit,
+    onMessageSeller: (MarketItem) -> Unit = {},
     onPayFirstWithWallet: (
         item: MarketItem,
         quantity: Int,
@@ -162,8 +191,10 @@ fun MarketplaceScreen(
     var selectedSubTab by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("All") }
+    var selectedShopFilter by remember { mutableStateOf(MarketShopFilter.ALL) }
     var checkoutItem by remember { mutableStateOf<MarketItem?>(null) }
     var showSellDialog by remember { mutableStateOf(false) }
+    var editingItem by remember { mutableStateOf<MarketItem?>(null) }
     var showSignInPrompt by remember { mutableStateOf(false) }
     var showCountryPicker by remember { mutableStateOf(false) }
 
@@ -199,9 +230,9 @@ fun MarketplaceScreen(
         }
     }
 
-    val filteredItems = remember(items, searchQuery, selectedCategory) {
+    val filteredItems = remember(items, searchQuery, selectedCategory, selectedShopFilter, activeCountry.isoCode) {
         val q = searchQuery.trim().lowercase()
-        items.filter { item ->
+        val matched = items.filter { item ->
             val catOk = selectedCategory == "All" || item.category.equals(selectedCategory, ignoreCase = true)
             val queryOk = q.isEmpty() ||
                 item.title.lowercase().contains(q) ||
@@ -209,7 +240,17 @@ fun MarketplaceScreen(
                 item.location.lowercase().contains(q) ||
                 item.category.lowercase().contains(q) ||
                 item.sellerName.lowercase().contains(q)
-            catOk && queryOk && item.status != "PAUSED"
+            val filterOk = when (selectedShopFilter) {
+                MarketShopFilter.FREE_DELIVERY -> item.deliveryFeeUgx <= 0.0
+                MarketShopFilter.DEALS -> item.discountPercent > 0
+                else -> true
+            }
+            catOk && queryOk && filterOk && item.status != "PAUSED"
+        }
+        when (selectedShopFilter) {
+            MarketShopFilter.PRICE_LOW -> matched.sortedBy { MarketPricingHelper.displayUnitPrice(it, activeCountry) }
+            MarketShopFilter.PRICE_HIGH -> matched.sortedByDescending { MarketPricingHelper.displayUnitPrice(it, activeCountry) }
+            else -> matched
         }
     }
 
@@ -469,6 +510,19 @@ fun MarketplaceScreen(
                         }
                     }
 
+                    item {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(MarketShopFilter.entries) { filter ->
+                                FilterChip(
+                                    selected = selectedShopFilter == filter,
+                                    onClick = { selectedShopFilter = filter },
+                                    label = { Text(filter.label) },
+                                    modifier = Modifier.testTag("market_filter_${filter.name.lowercase()}")
+                                )
+                            }
+                        }
+                    }
+
                     if (rows.isEmpty()) {
                         item {
                             EmptyFinanceCard(
@@ -593,6 +647,7 @@ fun MarketplaceScreen(
                             SellerListingCard(
                                 item = item,
                                 activeCountry = activeCountry,
+                                onEdit = { editingItem = item },
                                 onRestock = { onUpdateListingStockOrStatus(item, item.stock + 5, "ACTIVE") },
                                 onTogglePause = {
                                     val nextStatus = if (item.status == "PAUSED") "ACTIVE" else "PAUSED"
@@ -628,6 +683,10 @@ fun MarketplaceScreen(
                     selectedSubTab = 1
                 }
             },
+            onMessageSeller = {
+                checkoutItem = null
+                onMessageSeller(item)
+            },
             onDismiss = { checkoutItem = null }
         )
     }
@@ -636,7 +695,7 @@ fun MarketplaceScreen(
         SellMarketItemDialog(
             activeCountry = activeCountry,
             isProcessing = isProcessing,
-            onPublish = { title, desc, cat, cond, loc, priceUgx, feeUgx, days, stock, emoji, ctx, uri, imgUrl ->
+            onPublish = { title, desc, cat, cond, loc, priceUgx, feeUgx, days, stock, emoji, ctx, uri, _, imgUrl ->
                 onCreateListing(
                     title,
                     desc,
@@ -663,6 +722,39 @@ fun MarketplaceScreen(
             },
             onDismiss = { showSellDialog = false }
         )
+    }
+
+    editingItem?.let { targetItem ->
+        if (!isGuestMode) {
+            SellMarketItemDialog(
+                activeCountry = activeCountry,
+                editingItem = targetItem,
+                isProcessing = isProcessing,
+                onPublish = { title, desc, cat, cond, loc, priceUgx, feeUgx, days, stock, emoji, ctx, uri, keepBase64, imgUrl ->
+                    onEditListing(
+                        targetItem,
+                        title,
+                        desc,
+                        cat,
+                        cond,
+                        loc,
+                        priceUgx,
+                        feeUgx,
+                        days,
+                        stock,
+                        emoji,
+                        ctx,
+                        uri,
+                        keepBase64,
+                        imgUrl,
+                        activeCountry.isoCode
+                    ) {
+                        editingItem = null
+                    }
+                },
+                onDismiss = { editingItem = null }
+            )
+        }
     }
 
     if (showSignInPrompt) {
@@ -735,6 +827,20 @@ private fun MarketGridItemCard(
                         )
                     }
                 }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color.Black.copy(alpha = 0.65f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                ) {
+                    Text(
+                        text = item.condition,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
                 if (item.deliveryFeeUgx <= 0.0) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
@@ -784,10 +890,12 @@ private fun MarketGridItemCard(
                     )
                 }
                 Text(
-                    text = "${activeCountry.flagEmoji} Fair Price ✓",
+                    text = if (item.soldCount > 0) "${activeCountry.flagEmoji} Fair Price • ${item.soldCount} sold"
+                    else "${activeCountry.flagEmoji} Fair Price ✓",
                     style = MaterialTheme.typography.labelSmall,
                     color = SuccessMint,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -1090,6 +1198,7 @@ private fun SellerOrderDispatchCard(
 private fun SellerListingCard(
     item: MarketItem,
     activeCountry: CountryCurrency,
+    onEdit: () -> Unit,
     onRestock: () -> Unit,
     onTogglePause: () -> Unit,
     onDelete: () -> Unit
@@ -1128,15 +1237,34 @@ private fun SellerListingCard(
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                OutlinedButton(onClick = onRestock, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Rounded.Inventory2, contentDescription = null, tint = SuccessMint, modifier = Modifier.size(16.dp))
+                OutlinedButton(
+                    onClick = onEdit,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("edit_listing_${item.id}")
+                ) {
+                    Icon(Icons.Rounded.Edit, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("+5 Stock", color = Color.White)
+                    Text("Edit", color = Color.White, maxLines = 1)
                 }
-                OutlinedButton(onClick = onTogglePause, modifier = Modifier.weight(1f)) {
-                    Text(if (item.status == "PAUSED") "Resume" else "Pause", color = WarningAmber)
+                OutlinedButton(
+                    onClick = onRestock,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.Inventory2, contentDescription = null, tint = SuccessMint, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("+5", color = Color.White, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onTogglePause,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(if (item.status == "PAUSED") "Resume" else "Pause", color = WarningAmber, maxLines = 1)
                 }
             }
         }

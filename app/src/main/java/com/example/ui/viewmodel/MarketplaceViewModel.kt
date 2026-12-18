@@ -115,6 +115,58 @@ class MarketplaceViewModel(
         }
     }
 
+    fun editListing(
+        item: MarketItem,
+        title: String,
+        description: String,
+        category: String,
+        condition: String,
+        location: String,
+        priceUgx: Double,
+        deliveryFeeUgx: Double,
+        estimatedDays: String,
+        stock: Int,
+        emoji: String,
+        context: Context? = null,
+        newImageUri: Uri? = null,
+        keepExistingBase64: Boolean = true,
+        imageUrl: String = item.imageUrl,
+        originCountryIso: String = item.originCountryIso,
+        onSuccess: (MarketItem) -> Unit = {}
+    ) {
+        if (_isProcessing.value) return
+        viewModelScope.launch {
+            _isProcessing.value = true
+            try {
+                repository.editMarketListing(
+                    item = item,
+                    title = title,
+                    description = description,
+                    category = category,
+                    condition = condition,
+                    location = location,
+                    priceUgx = priceUgx,
+                    deliveryFeeUgx = deliveryFeeUgx,
+                    estimatedDays = estimatedDays,
+                    stock = stock,
+                    emoji = emoji,
+                    context = context,
+                    newImageUri = newImageUri,
+                    keepExistingBase64 = keepExistingBase64,
+                    imageUrl = imageUrl,
+                    originCountryIso = originCountryIso
+                ).onSuccess { updated ->
+                    _statusMessage.value = "Saved updates to \"${updated.title}\""
+                    onSuccess(updated)
+                }.onFailure { err ->
+                    _statusMessage.value = err.localizedMessage ?: "Could not save listing"
+                }
+            } finally {
+                _isProcessing.value = false
+            }
+        }
+    }
+
     fun deleteListing(item: MarketItem) {
         viewModelScope.launch {
             repository.deleteMarketListing(item.id)

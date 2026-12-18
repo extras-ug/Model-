@@ -422,6 +422,114 @@ class MarketplaceRepository(
         Result.failure(e)
     }
 
+    suspend fun editMarketListing(
+        item: MarketItem,
+        title: String,
+        description: String,
+        category: String,
+        condition: String,
+        location: String,
+        priceUgx: Double,
+        deliveryFeeUgx: Double,
+        estimatedDays: String,
+        stock: Int,
+        emoji: String,
+        context: Context? = null,
+        newImageUri: Uri? = null,
+        keepExistingBase64: Boolean = true,
+        imageUrl: String = item.imageUrl,
+        originCountryIso: String = item.originCountryIso
+    ): Result<MarketItem> = try {
+        val uid = if (isGuestMode) GuestLocalStore.GUEST_USER_ID else requireUid()
+        require(item.sellerUid == uid) { "Only the seller can edit this listing." }
+        val cleanTitle = title.trim().take(100)
+        require(cleanTitle.length >= 2) { "Enter a product title (at least 2 characters)." }
+        val cleanDesc = description.trim().take(500)
+        val cleanLocation = location.trim().ifBlank { "Kampala" }.take(80)
+        val cleanCategory = category.trim().ifBlank { "Electronics" }.take(40)
+        val cleanCondition = if (condition in ElijahMarketCatalog.conditions) condition else "Brand New"
+        val cleanPrice = roundUgx(priceUgx)
+        require(cleanPrice in 1_000.0..500_000_000.0) { "Enter a price between UGX 1,000 and UGX 500,000,000." }
+        val cleanDeliveryFee = roundUgx(deliveryFeeUgx).coerceIn(0.0, 5_000_000.0)
+        val originCountry = CountryCurrencyHelper.findByIso(originCountryIso)
+            ?: CountryCurrencyHelper.defaultUganda
+        val fairError = com.example.data.model.MarketPricingHelper.validateFairListingUgx(
+            category = cleanCategory,
+            condition = cleanCondition,
+            priceUgx = cleanPrice,
+            deliveryFeeUgx = cleanDeliveryFee,
+            originCountryIso = originCountry.isoCode
+        )
+        require(fairError == null) { fairError ?: "Please enter a fair market price." }
+        val cleanStock = stock.coerceIn(0, 9999)
+        val cleanDays = estimatedDays.trim().ifBlank { "1-2 days" }.take(32)
+        val cleanEmoji = emoji.trim().ifBlank { "🛍️" }.take(8)
+        val nextStatus = when {
+            cleanStock == 0 -> "SOLD_OUT"
+            item.status == "PAUSED" -> "PAUSED"
+            else -> "ACTIVE"
+        }
+        val nextBase64 = when {
+            newImageUri != null && context != null -> encodeCompressedMarketImage(context, newImageUri)
+            keepExistingBase64 -> item.imageBase64
+            else -> ""
+        }
+        val cleanImageUrl = CloudflareR2Client.normalizeListingImageUrl(imageUrl)
+        val now = System.currentTimeMillis()
+
+        val updatedItem = item.copy(
+            title = cleanTitle,
+            description = cleanDesc,
+            category = cleanCategory,
+            condition = cleanCondition,
+            location = cleanLocation,
+            priceUgx = cleanPrice,
+            deliveryFeeUgx = cleanDeliveryFee,
+            estimatedDays = cleanDays,
+            stock = cleanStock,
+            emoji = cleanEmoji,
+            imageBase64 = nextBase64,
+            imageUrl = cleanImageUrl,
+            originCountryIso = originCountry.isoCode,
+            originCurrency = originCountry.currencyCode,
+            status = nextStatus,
+            updatedAt = now
+        )
+
+        if (isGuestMode) {
+            guestItems.update { list ->
+                list.map { if (it.id == item.id) updatedItem else it }
+            }
+        } else {
+            itemsCol().document(item.id).update(
+                mapOf(
+                    "title" to updatedItem.title,
+                    "description" to updatedItem.description,
+                    "category" to updatedItem.category,
+                    "condition" to updatedItem.condition,
+                    "location" to updatedItem.location,
+                    "priceUgx" to updatedItem.priceUgx,
+                    "deliveryFeeUgx" to updatedItem.deliveryFeeUgx,
+                    "estimatedDays" to updatedItem.estimatedDays,
+                    "stock" to updatedItem.stock,
+                    "emoji" to updatedItem.emoji,
+                    "imageBase64" to updatedItem.imageBase64,
+                    "imageUrl" to updatedItem.imageUrl,
+                    "originCountryIso" to updatedItem.originCountryIso,
+                    "originCurrency" to updatedItem.originCurrency,
+                    "status" to updatedItem.status,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }
+        Result.success(updatedItem)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        logFirestoreFailure(e, OperationType.UPDATE, "market_items/${item.id}")
+        Result.failure(e)
+    }
+
     suspend fun deleteMarketListing(itemId: String): Result<Unit> = try {
         val uid = if (isGuestMode) GuestLocalStore.GUEST_USER_ID else requireUid()
         require(isValidDocId(itemId)) { "Invalid item ID." }

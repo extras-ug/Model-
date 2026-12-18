@@ -1282,8 +1282,41 @@ fun ElijahMainShell(
                                         onSuccess = { onDone() }
                                     )
                                 },
+                                onEditListing = { item, title, desc, cat, cond, loc, priceUgx, feeUgx, days, stock, emoji, ctx, newUri, keepBase64, imageUrl, originCountryIso, onDone ->
+                                    marketplaceViewModel.editListing(
+                                        item = item,
+                                        title = title,
+                                        description = desc,
+                                        category = cat,
+                                        condition = cond,
+                                        location = loc,
+                                        priceUgx = priceUgx,
+                                        deliveryFeeUgx = feeUgx,
+                                        estimatedDays = days,
+                                        stock = stock,
+                                        emoji = emoji,
+                                        context = ctx,
+                                        newImageUri = newUri,
+                                        keepExistingBase64 = keepBase64,
+                                        imageUrl = imageUrl,
+                                        originCountryIso = originCountryIso,
+                                        onSuccess = { onDone() }
+                                    )
+                                },
                                 onUpdateListingStockOrStatus = marketplaceViewModel::updateListingStockOrStatus,
                                 onDeleteListing = marketplaceViewModel::deleteListing,
+                                onMessageSeller = { item ->
+                                    if (item.sellerUid.isNotBlank() && item.sellerUid != currentUserId) {
+                                        val target = people.firstOrNull { it.ownerUid == item.sellerUid }
+                                            ?: PersonAccount(
+                                                id = item.sellerUid,
+                                                ownerUid = item.sellerUid,
+                                                name = item.sellerName.ifBlank { "Seller" },
+                                                handle = item.sellerHandle.ifBlank { "@seller" }
+                                            )
+                                        viewModel.startChatWithUser(target)
+                                    }
+                                },
                                 onPayFirstWithWallet = { item, qty, buyerName, buyerPhone, address, note, walletDocId, viewerCountryIso, onDone ->
                                     marketplaceViewModel.payFirstWithWallet(
                                         item = item,
