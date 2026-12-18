@@ -248,7 +248,9 @@ fun AppContent(
     val cfSession by CloudflareAuthClient.sessionFlow.collectAsStateWithLifecycle(initialValue = initialCfSession)
     var useGuestMode by rememberSaveable { mutableStateOf(false) }
     var showSplash by rememberSaveable { mutableStateOf(true) }
-    var pendingOptionalGoogleStep by rememberSaveable { mutableStateOf(false) }
+    val pendingOptionalGoogleStep by CloudflareAuthClient.pendingOptionalGoogleStepFlow.collectAsStateWithLifecycle(
+        initialValue = remember { CloudflareAuthClient.isOptionalGoogleStepPending(context) }
+    )
 
     LaunchedEffect(Unit) {
         CloudflareAuthClient.refreshSessionIfNeeded(context)
@@ -266,12 +268,13 @@ fun AppContent(
     }
     if (showSplash) {
         ElijahSplashScreen(
+            displayDurationMs = 5_000L,
             onFinished = { showSplash = false }
         )
     } else if (pendingOptionalGoogleStep) {
         OptionalGoogleAccountScreen(
             registeredPhone = activeCfSession?.user?.phone?.ifBlank { pendingLoginPhone } ?: pendingLoginPhone,
-            onCompleted = { pendingOptionalGoogleStep = false }
+            onCompleted = { CloudflareAuthClient.setPendingOptionalGoogleStep(context, false) }
         )
     } else if (user != null) {
         val resolvedPhone = remember(user.uid, user.phoneNumber, activeCfSession?.user?.phone, pendingLoginPhone) {
@@ -301,7 +304,7 @@ fun AppContent(
                 onConsumeOpenConversation = onConsumeOpenConversation,
                 onSignOut = {
                     useGuestMode = false
-                    pendingOptionalGoogleStep = false
+                    CloudflareAuthClient.setPendingOptionalGoogleStep(context, false)
                     pendingLoginPhone = ""
                     scope.launch {
                         AuthManager.signOut(context)
@@ -330,7 +333,7 @@ fun AppContent(
                 onConsumeOpenConversation = onConsumeOpenConversation,
                 onSignOut = {
                     useGuestMode = false
-                    pendingOptionalGoogleStep = false
+                    CloudflareAuthClient.setPendingOptionalGoogleStep(context, false)
                     pendingLoginPhone = ""
                     scope.launch {
                         AuthManager.signOut(context)
@@ -358,7 +361,7 @@ fun AppContent(
                 initialCurrencyCode = resolvedCurrency,
                 onSignOut = {
                     useGuestMode = false
-                    pendingOptionalGoogleStep = false
+                    CloudflareAuthClient.setPendingOptionalGoogleStep(context, false)
                     pendingLoginPhone = ""
                 },
                 onSignedInFromGuest = { useGuestMode = false }
@@ -375,7 +378,7 @@ fun AppContent(
                 useGuestMode = false
                 if (session.user.phone.isNotBlank()) pendingLoginPhone = session.user.phone
                 if (session.user.currencyCode.isNotBlank()) pendingLoginCurrency = session.user.currencyCode
-                pendingOptionalGoogleStep = true
+                CloudflareAuthClient.setPendingOptionalGoogleStep(context, true)
             },
             onContinueAsGuest = { phone ->
                 onVerificationInProgressChanged(false, "")

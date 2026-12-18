@@ -69,22 +69,22 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Step 1: Displays the Elijah app icon briefly before routing into Phone Auth or the signed-in app.
+ * Step 1: Displays the Elijah logo alone for 5 seconds before routing into Phone Auth or the signed-in app.
  */
 @Composable
 fun ElijahSplashScreen(
     onFinished: () -> Unit,
-    displayDurationMs: Long = 1_250L
+    displayDurationMs: Long = 5_000L
 ) {
     var visible by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (visible) 1f else 0.78f,
-        animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
+        targetValue = if (visible) 1f else 0.8f,
+        animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
         label = "splash_icon_scale"
     )
     val alpha by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
         label = "splash_icon_alpha"
     )
 
@@ -105,16 +105,25 @@ fun ElijahSplashScreen(
             .testTag("elijah_splash_screen"),
         contentAlignment = Alignment.Center
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+        Box(
             modifier = Modifier
                 .scale(scale)
                 .alpha(alpha)
+                .size(196.dp)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            NeonCyan.copy(alpha = 0.22f),
+                            ElectricViolet.copy(alpha = 0.10f),
+                            Color.Transparent
+                        )
+                    )
+                ),
+            contentAlignment = Alignment.Center
         ) {
             Box(
                 modifier = Modifier
-                    .size(124.dp)
+                    .size(136.dp)
                     .clip(CircleShape)
                     .background(Brush.linearGradient(listOf(NeonCyan, PulseCoral, ElectricViolet)))
                     .padding(3.dp),
@@ -122,7 +131,7 @@ fun ElijahSplashScreen(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.elijah_launcher_fg),
-                    contentDescription = "Elijah app icon",
+                    contentDescription = "Elijah app logo",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
@@ -130,17 +139,6 @@ fun ElijahSplashScreen(
                         .testTag("splash_app_icon")
                 )
             }
-            Text(
-                text = "Elijah",
-                style = MaterialTheme.typography.headlineMedium,
-                color = Color.White,
-                fontWeight = FontWeight.Bold
-            )
-            CircularProgressIndicator(
-                color = NeonCyan,
-                strokeWidth = 2.5.dp,
-                modifier = Modifier.size(24.dp)
-            )
         }
     }
 }

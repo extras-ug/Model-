@@ -72,6 +72,7 @@ object CloudflareSessionStore {
     private const val PREFS_NAME = "elijah_cf_auth_prefs"
     private const val KEY_ALIAS = "elijah_cf_auth_aes_key"
     private const val KEY_ENCRYPTED_SESSION = "encrypted_session_v1"
+    private const val KEY_PENDING_OPTIONAL_GOOGLE = "pending_optional_google_v1"
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
     private const val GCM_TAG_BITS = 128
 
@@ -171,8 +172,22 @@ object CloudflareSessionStore {
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .remove(KEY_ENCRYPTED_SESSION)
+            .remove(KEY_PENDING_OPTIONAL_GOOGLE)
             .apply()
     }
+
+    fun setPendingOptionalGoogle(context: Context, pending: Boolean) {
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_PENDING_OPTIONAL_GOOGLE, pending)
+            .apply()
+    }
+
+    fun isPendingOptionalGoogle(context: Context): Boolean =
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_PENDING_OPTIONAL_GOOGLE, false)
 }
 
 /**
@@ -206,6 +221,9 @@ object CloudflareAuthClient {
     private val _sessionFlow = MutableStateFlow<CloudflareSession?>(null)
     val sessionFlow: StateFlow<CloudflareSession?> = _sessionFlow.asStateFlow()
 
+    private val _pendingOptionalGoogleStepFlow = MutableStateFlow(false)
+    val pendingOptionalGoogleStepFlow: StateFlow<Boolean> = _pendingOptionalGoogleStepFlow.asStateFlow()
+
     @Volatile
     private var hydrated = false
 
@@ -213,12 +231,25 @@ object CloudflareAuthClient {
         if (!hydrated) {
             synchronized(this) {
                 if (!hydrated) {
+                    _pendingOptionalGoogleStepFlow.value = CloudflareSessionStore.isPendingOptionalGoogle(context)
                     _sessionFlow.value = CloudflareSessionStore.load(context)
                     hydrated = true
                 }
             }
         }
         return _sessionFlow.value
+    }
+
+    fun isOptionalGoogleStepPending(context: Context): Boolean {
+        if (!hydrated) {
+            hydrateSession(context)
+        }
+        return _pendingOptionalGoogleStepFlow.value
+    }
+
+    fun setPendingOptionalGoogleStep(context: Context, pending: Boolean) {
+        CloudflareSessionStore.setPendingOptionalGoogle(context, pending)
+        _pendingOptionalGoogleStepFlow.value = pending
     }
 
     fun currentSession(context: Context? = null): CloudflareSession? {
@@ -239,6 +270,7 @@ object CloudflareAuthClient {
 
     fun clearSession(context: Context) {
         CloudflareSessionStore.clear(context)
+        _pendingOptionalGoogleStepFlow.value = false
         _sessionFlow.value = null
         hydrated = true
     }
@@ -385,6 +417,7 @@ object CloudflareAuthClient {
                 return Result.failure(IllegalStateException(sanitizeErrorMessage(code, body)))
             }
             val session = parseSessionResponse(JSONObject(body))
+            setPendingOptionalGoogleStep(context, true)
             saveSession(context, session)
             // Bridge into Firebase Auth when the Worker returns a signed custom token
             if (session.firebaseCustomToken.isNotBlank()) {
@@ -573,6 +606,7 @@ object CloudflareAuthClient {
                 return Result.failure(IllegalStateException(sanitizeErrorMessage(code, body)))
             }
             val session = parseSessionResponse(JSONObject(body))
+            setPendingOptionalGoogleStep(context, true)
             saveSession(context, session)
             if (session.firebaseCustomToken.isNotBlank()) {
                 runCatching {
@@ -620,6 +654,7 @@ object CloudflareAuthClient {
                 return Result.failure(IllegalStateException(sanitizeErrorMessage(code, body)))
             }
             val session = parseSessionResponse(JSONObject(body))
+            setPendingOptionalGoogleStep(context, true)
             saveSession(context, session)
             if (session.firebaseCustomToken.isNotBlank()) {
                 runCatching {
