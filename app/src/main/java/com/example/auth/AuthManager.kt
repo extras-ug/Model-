@@ -566,6 +566,65 @@ object AuthManager {
         }
     }
 
+    suspend fun deleteAccount(
+        context: Context,
+        accountNumber: String = "",
+        handle: String = "",
+        phone: String = ""
+    ): Result<Unit> = withContext(NonCancellable) {
+        try {
+            val firebaseUser = Firebase.auth.currentUser
+            val cfSession = CloudflareAuthClient.currentSession(context)
+            val uid = firebaseUser?.uid?.takeIf { it.isNotBlank() } ?: cfSession?.user?.uid.orEmpty()
+
+            // 1. Delete Firestore profile & lookup keys directly when signed into Firebase Auth
+            if (firebaseUser != null && uid.isNotBlank()) {
+                val db = com.google.firebase.firestore.FirebaseFirestore.getInstance(
+                    context.getString(com.example.R.string.firestore_database_id)
+                )
+                val lookupKeys = buildSet {
+                    val resolvedPhone = phone.ifBlank { firebaseUser.phoneNumber.orEmpty() }
+                    val digits = resolvedPhone.filter { it.isDigit() }
+                    if (digits.length >= 6) add("p_${digits.takeLast(9)}")
+                    val acctSlug = accountNumber.trim().lowercase().filter { it.isLetterOrDigit() }.take(24)
+                    if (acctSlug.length >= 4) add("a_$acctSlug")
+                    val handleSlug = handle.trim().removePrefix("@").lowercase().filter { it.isLetterOrDigit() }.take(32)
+                    if (handleSlug.length >= 2) add("h_$handleSlug")
+                }
+                for (key in lookupKeys) {
+                    runCatching {
+                        val snap = db.collection("user_lookup").document(key).get().await()
+                        if (snap.exists() && snap.getString("ownerUid") == uid) {
+                            db.collection("user_lookup").document(key).delete().await()
+                        }
+                    }
+                }
+                runCatching { db.collection("users").document(uid).delete().await() }
+            }
+
+            // 2. Ask Cloudflare Worker to delete KV + Firestore records (handles phone-only sessions too)
+            if (cfSession != null) {
+                runCatching { CloudflareAuthClient.deleteAccount(context) }
+                CloudflareAuthClient.clearSession(context)
+            }
+
+            // 3. Delete Firebase Auth account if signed in (may require recent login on old Google sessions)
+            if (firebaseUser != null) {
+                runCatching { firebaseUser.delete().await() }
+            }
+
+            PhoneLoginHelper.clearVerifiedPhone(context)
+            runCatching {
+                CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
+            }
+            Firebase.auth.signOut()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Log.e(TAG, "Account deletion failed", e)
+            Result.failure(e)
+        }
+    }
+
     suspend fun signOut(context: Context) {
         withContext(NonCancellable) {
             try {
@@ -580,3 +639,4 @@ object AuthManager {
         }
     }
 }
+

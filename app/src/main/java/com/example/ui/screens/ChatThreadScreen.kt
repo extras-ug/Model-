@@ -305,62 +305,68 @@ fun ChatThreadScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "$otherHandle • Calls, Tones & Media",
+                        text = when {
+                            conversation.isChannel -> "$otherHandle • Broadcast Channel"
+                            conversation.isGroup -> "$otherHandle • Group Chat"
+                            else -> "$otherHandle • Calls, Tones & Media"
+                        },
                         style = MaterialTheme.typography.labelSmall,
-                        color = SuccessMint,
+                        color = if (conversation.isChannel) NeonCyan else SuccessMint,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (!isContactSaved) {
+                if (!conversation.isGroup && !conversation.isChannel) {
+                    if (!isContactSaved) {
+                        IconButton(
+                            onClick = onSaveContact,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .testTag("chat_save_contact_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PersonAdd,
+                                contentDescription = "Save to contacts",
+                                tint = WarningAmber
+                            )
+                        }
+                    }
                     IconButton(
-                        onClick = onSaveContact,
+                        onClick = onOpenGift,
                         modifier = Modifier
                             .size(44.dp)
-                            .testTag("chat_save_contact_button")
+                            .testTag("chat_gift_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.PersonAdd,
-                            contentDescription = "Save to contacts",
+                            imageVector = Icons.Rounded.CardGiftcard,
+                            contentDescription = "Send gift",
                             tint = WarningAmber
                         )
                     }
-                }
-                IconButton(
-                    onClick = onOpenGift,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .testTag("chat_gift_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CardGiftcard,
-                        contentDescription = "Send gift",
-                        tint = WarningAmber
-                    )
-                }
-                IconButton(
-                    onClick = onStartAudioCall,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("chat_audio_call_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Call,
-                        contentDescription = "Start audio call",
-                        tint = SuccessMint
-                    )
-                }
-                IconButton(
-                    onClick = onStartVideoCall,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("chat_video_call_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Videocam,
-                        contentDescription = "Start video call",
-                        tint = NeonCyan
-                    )
+                    IconButton(
+                        onClick = onStartAudioCall,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("chat_audio_call_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Call,
+                            contentDescription = "Start audio call",
+                            tint = SuccessMint
+                        )
+                    }
+                    IconButton(
+                        onClick = onStartVideoCall,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("chat_video_call_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Videocam,
+                            contentDescription = "Start video call",
+                            tint = NeonCyan
+                        )
+                    }
                 }
             }
         }
@@ -583,8 +589,23 @@ fun ChatThreadScreen(
             }
         }
 
-        // Composer Bar (swaps to live Voice Recording Bar when recording)
-        if (isRecordingVoice) {
+        // Composer Bar (read-only banner for non-admin channel subscribers)
+        if (!conversation.canSendMessage(currentUserId)) {
+            Surface(
+                color = ObsidianSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(0.5.dp, ObsidianOutline)
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Text(
+                    text = "Only channel admins can post messages in this channel.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MistGray,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        } else if (isRecordingVoice) {
             ChatVoiceRecordingBar(
                 elapsedMs = recordingElapsedMs,
                 onCancel = {

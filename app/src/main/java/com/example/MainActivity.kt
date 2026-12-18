@@ -117,7 +117,6 @@ import com.example.ui.components.IncomingCallBanner
 import com.example.ui.components.IncomingMessageReplyBanner
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ElijahSplashScreen
-import com.example.ui.screens.OptionalGoogleAccountScreen
 import com.example.ui.screens.ChatThreadScreen
 import com.example.ui.screens.CoinTopUpBottomSheet
 import com.example.ui.screens.CommentsBottomSheet
@@ -248,9 +247,6 @@ fun AppContent(
     val cfSession by CloudflareAuthClient.sessionFlow.collectAsStateWithLifecycle(initialValue = initialCfSession)
     var useGuestMode by rememberSaveable { mutableStateOf(false) }
     var showSplash by rememberSaveable { mutableStateOf(true) }
-    val pendingOptionalGoogleStep by CloudflareAuthClient.pendingOptionalGoogleStepFlow.collectAsStateWithLifecycle(
-        initialValue = remember { CloudflareAuthClient.isOptionalGoogleStepPending(context) }
-    )
 
     LaunchedEffect(Unit) {
         CloudflareAuthClient.refreshSessionIfNeeded(context)
@@ -270,11 +266,6 @@ fun AppContent(
         ElijahSplashScreen(
             displayDurationMs = 5_000L,
             onFinished = { showSplash = false }
-        )
-    } else if (pendingOptionalGoogleStep) {
-        OptionalGoogleAccountScreen(
-            registeredPhone = activeCfSession?.user?.phone?.ifBlank { pendingLoginPhone } ?: pendingLoginPhone,
-            onCompleted = { CloudflareAuthClient.setPendingOptionalGoogleStep(context, false) }
         )
     } else if (user != null) {
         val resolvedPhone = remember(user.uid, user.phoneNumber, activeCfSession?.user?.phone, pendingLoginPhone) {
@@ -378,7 +369,6 @@ fun AppContent(
                 useGuestMode = false
                 if (session.user.phone.isNotBlank()) pendingLoginPhone = session.user.phone
                 if (session.user.currencyCode.isNotBlank()) pendingLoginCurrency = session.user.currencyCode
-                CloudflareAuthClient.setPendingOptionalGoogleStep(context, true)
             },
             onContinueAsGuest = { phone ->
                 onVerificationInProgressChanged(false, "")
@@ -562,6 +552,7 @@ fun ElijahMainShell(
     val notifications by viewModel.notifications.collectAsStateWithLifecycle()
     val unreadNotificationsCount by viewModel.unreadNotificationsCount.collectAsStateWithLifecycle()
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
+    val publicChannels by viewModel.publicChannels.collectAsStateWithLifecycle()
     val contacts by viewModel.contacts.collectAsStateWithLifecycle()
     val userLookupEntries by viewModel.userLookupEntries.collectAsStateWithLifecycle()
     val myLookupPhone by viewModel.myLookupPhone.collectAsStateWithLifecycle()
@@ -1101,9 +1092,13 @@ fun ElijahMainShell(
                                 contacts = contacts,
                                 userLookupEntries = userLookupEntries,
                                 conversations = conversations,
+                                publicChannels = publicChannels,
                                 notifications = notifications,
                                 onSelectReel = { reel -> overlayReelId = reel.id },
                                 onOpenConversation = viewModel::openConversation,
+                                onCreateGroup = viewModel::createGroup,
+                                onCreateChannel = viewModel::createChannel,
+                                onJoinChannel = viewModel::joinChannel,
                                 onStartChatWithUser = viewModel::startChatWithUser,
                                 onStartChatWithContact = viewModel::startChatWithContact,
                                 onStartCallWithContact = viewModel::startCallWithContact,
@@ -1545,6 +1540,17 @@ fun ElijahMainShell(
                                     localToastMessage = "Phone number $verifiedPhone verified!"
                                 },
                                 onSignOut = onSignOut,
+                                onDeleteAccount = {
+                                    shellScope.launch {
+                                        AuthManager.deleteAccount(
+                                            context = context,
+                                            accountNumber = bankAccount?.accountNumber.orEmpty(),
+                                            handle = userProfile?.handle.orEmpty(),
+                                            phone = myLookupPhone
+                                        )
+                                        onSignOut()
+                                    }
+                                },
                                 isGuestMode = isGuestMode,
                                 onSignInWithGoogle = {
                                     shellScope.launch {

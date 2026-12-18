@@ -505,8 +505,16 @@ internal object FirestoreMapper {
             val vl = (v as? Number)?.toLong() ?: return@mapNotNull null
             ks to vl
         }?.toMap() ?: emptyMap()
+        val convType = (doc.getString("conversationType") ?: "DIRECT").uppercase()
+            .let { if (it in listOf("DIRECT", "GROUP", "CHANNEL")) it else "DIRECT" }
+        val admins = (doc.get("adminUids") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
         return ChatConversation(
             id = doc.id,
+            conversationType = convType,
+            title = sanitizeBrand(doc.getString("title") ?: ""),
+            description = sanitizeBrand(doc.getString("description") ?: ""),
+            adminUids = admins,
+            isPublic = doc.getBoolean("isPublic") ?: false,
             participantUids = participants,
             participantNames = names,
             participantHandles = handles,

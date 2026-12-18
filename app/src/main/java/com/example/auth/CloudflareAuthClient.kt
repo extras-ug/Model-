@@ -419,7 +419,6 @@ object CloudflareAuthClient {
                 return Result.failure(IllegalStateException(sanitizeErrorMessage(code, body)))
             }
             val session = parseSessionResponse(JSONObject(body))
-            setPendingOptionalGoogleStep(context, true)
             saveSession(context, session)
             // Bridge into Firebase Auth when the Worker returns a signed custom token
             if (session.firebaseCustomToken.isNotBlank()) {
@@ -608,7 +607,6 @@ object CloudflareAuthClient {
                 return Result.failure(IllegalStateException(sanitizeErrorMessage(code, body)))
             }
             val session = parseSessionResponse(JSONObject(body))
-            setPendingOptionalGoogleStep(context, true)
             saveSession(context, session)
             if (session.firebaseCustomToken.isNotBlank()) {
                 runCatching {
@@ -656,7 +654,6 @@ object CloudflareAuthClient {
                 return Result.failure(IllegalStateException(sanitizeErrorMessage(code, body)))
             }
             val session = parseSessionResponse(JSONObject(body))
-            setPendingOptionalGoogleStep(context, true)
             saveSession(context, session)
             if (session.firebaseCustomToken.isNotBlank()) {
                 runCatching {
@@ -732,6 +729,34 @@ object CloudflareAuthClient {
             throw e
         } catch (e: IllegalArgumentException) {
             Result.failure(e)
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(sanitizeErrorMessage(0, null, e.message), e))
+        }
+    }
+
+    suspend fun deleteAccount(
+        context: Context,
+        baseUrl: String = DEFAULT_BASE_URL
+    ): Result<Unit> {
+        val current = currentSession(context)
+            ?: return Result.failure(IllegalStateException("No active Cloudflare session."))
+        return try {
+            val (code, body) = executeRequest(
+                method = "POST",
+                path = "/api/auth/delete-account",
+                bodyJson = JSONObject().apply {
+                    if (current.refreshToken.isNotBlank()) put("refreshToken", current.refreshToken)
+                },
+                bearerToken = current.accessToken,
+                baseUrl = baseUrl
+            )
+            if (code !in 200..299) {
+                return Result.failure(IllegalStateException(sanitizeErrorMessage(code, body)))
+            }
+            clearSession(context)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(IllegalStateException(sanitizeErrorMessage(0, null, e.message), e))
         }

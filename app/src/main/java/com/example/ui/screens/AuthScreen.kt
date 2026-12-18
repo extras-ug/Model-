@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.PersonOutline
@@ -64,7 +65,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.R
+import com.example.auth.AuthManager
 import com.example.auth.CloudflareAuthClient
 import com.example.auth.CloudflareSession
 import com.example.auth.PhoneAlreadyRegisteredException
@@ -85,6 +88,7 @@ import kotlinx.coroutines.launch
 
 private enum class AuthMethodTab {
     PHONE,
+    GOOGLE,
     EMAIL
 }
 
@@ -222,6 +226,23 @@ fun AuthScreen(
         }
     }
 
+    fun submitGoogleSignIn() {
+        if (isLoading) return
+        errorMessage = null
+        isDuplicatePhoneError = false
+        isLoading = true
+        scope.launch {
+            AuthManager.signInWithGoogle(context)
+                .onFailure { err ->
+                    if (err !is GetCredentialCancellationException) {
+                        errorMessage = err.localizedMessage
+                            ?: "Could not sign in with Google right now. Please try again."
+                    }
+                }
+            isLoading = false
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -262,17 +283,21 @@ fun AuthScreen(
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = if (authMethod == AuthMethodTab.PHONE) "Phone Sign In" else "Email Sign In",
+                    text = when (authMethod) {
+                        AuthMethodTab.PHONE -> "Sign In"
+                        AuthMethodTab.GOOGLE -> "Google Sign In"
+                        AuthMethodTab.EMAIL -> "Email Sign In"
+                    },
                     style = MaterialTheme.typography.headlineMedium,
                     color = Color.White,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = if (authMethod == AuthMethodTab.PHONE) {
-                        "No SMS needed — we check if your number is already saved in Firebase, then register and sign you in."
-                    } else {
-                        "Sign in securely with your Cloudflare-backed Elijah account"
+                    text = when (authMethod) {
+                        AuthMethodTab.PHONE -> "Continue with your phone number (no SMS needed) or choose Google right beside it."
+                        AuthMethodTab.GOOGLE -> "Sign in quickly with your Google account."
+                        AuthMethodTab.EMAIL -> "Sign in securely with your Elijah email account."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MistGray,
@@ -280,7 +305,7 @@ fun AuthScreen(
                 )
             }
 
-            // Auth method selector (Phone vs Email/Password)
+            // Auth method selector (Phone | Google | Email)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -306,8 +331,31 @@ fun AuthScreen(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
-                            text = "Phone Number",
+                            text = "Phone",
                             color = if (authMethod == AuthMethodTab.PHONE) NeonCyan else MistGray,
+                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (authMethod == AuthMethodTab.GOOGLE) NeonCyan.copy(alpha = 0.2f) else Color.Transparent,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            authMethodName = AuthMethodTab.GOOGLE.name
+                            errorMessage = null
+                            isDuplicatePhoneError = false
+                        }
+                        .testTag("auth_method_google_tab")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "Google",
+                            color = if (authMethod == AuthMethodTab.GOOGLE) NeonCyan else MistGray,
                             fontWeight = FontWeight.SemiBold,
                             style = MaterialTheme.typography.labelLarge
                         )
@@ -329,7 +377,7 @@ fun AuthScreen(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
-                            text = "Email & Password",
+                            text = "Email",
                             color = if (authMethod == AuthMethodTab.EMAIL) NeonCyan else MistGray,
                             fontWeight = FontWeight.SemiBold,
                             style = MaterialTheme.typography.labelLarge
@@ -338,7 +386,91 @@ fun AuthScreen(
                 }
             }
 
-            if (authMethod == AuthMethodTab.EMAIL) {
+            if (authMethod == AuthMethodTab.GOOGLE) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = ObsidianElevated,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, ObsidianOutline, RoundedCornerShape(16.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AccountCircle,
+                            contentDescription = "Google account",
+                            tint = NeonCyan,
+                            modifier = Modifier.size(44.dp)
+                        )
+                        Text(
+                            text = "Sign in with Google",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "One tap to sign in and sync your chats, groups, channels, and profile across devices.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MistGray,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+                if (!errorMessage.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = PulseCoral.copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, PulseCoral.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                    ) {
+                        Text(
+                            text = errorMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PulseCoral,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+                Button(
+                    onClick = { submitGoogleSignIn() },
+                    enabled = !isLoading,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NeonCyan,
+                        contentColor = Color.Black
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .testTag("google_sign_in_button")
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            color = Color.Black,
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.5.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text("Signing in…", fontWeight = FontWeight.Bold)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.AccountCircle,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Continue with Google",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            } else if (authMethod == AuthMethodTab.EMAIL) {
                 if (isRegisterMode) {
                     OutlinedTextField(
                         value = displayNameInput,
@@ -643,49 +775,76 @@ fun AuthScreen(
                     }
                 }
 
-                Button(
-                    onClick = { submitPhoneNoSms() },
-                    enabled = !isLoading,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SuccessMint,
-                        contentColor = Color.Black
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp)
-                        .testTag("continue_phone_button")
+                // Primary side-by-side choice: Phone OR Google directly on the same row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (isLoading) {
-                        CircularProgressIndicator(
-                            color = Color.Black,
-                            modifier = Modifier.size(22.dp),
-                            strokeWidth = 2.5.dp
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text("Checking Firebase…", fontWeight = FontWeight.Bold)
-                    } else {
+                    Button(
+                        onClick = { submitPhoneNoSms() },
+                        enabled = !isLoading,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SuccessMint,
+                            contentColor = Color.Black
+                        ),
+                        modifier = Modifier
+                            .weight(1.3f)
+                            .height(54.dp)
+                            .testTag("continue_phone_button")
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                color = Color.Black,
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.5.dp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Checking…", fontWeight = FontWeight.Bold, maxLines = 1)
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.VerifiedUser,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Use Phone",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = { submitGoogleSignIn() },
+                        enabled = !isLoading,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NeonCyan.copy(alpha = 0.16f),
+                            contentColor = NeonCyan
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp)
+                            .border(1.dp, NeonCyan.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                            .testTag("phone_next_to_google_button")
+                    ) {
                         Icon(
-                            imageVector = Icons.Rounded.VerifiedUser,
+                            imageVector = Icons.Rounded.AccountCircle,
                             contentDescription = null,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Register & Continue",
+                            text = "Google",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
                         )
                     }
                 }
-
-                Text(
-                    text = "Next you can optionally link a Google account before entering Elijah.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MistGray,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
 
             TextButton(

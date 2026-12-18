@@ -748,6 +748,21 @@ async function firestorePatchDoc(auth, collection, docId, data, { timestampField
   return fromFirestoreFields(doc);
 }
 
+async function firestoreDeleteDoc(auth, collection, docId) {
+  const url = firestoreDocUrl(auth.projectId, collection, docId, [], auth.databaseId);
+  const resp = await fetch(url, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${auth.token}` }
+  });
+  if (resp.status === 404) return false;
+  if (!resp.ok) {
+    const err = new Error(`Could not delete record from Firebase Firestore (HTTP ${resp.status}).`);
+    err.status = resp.status;
+    throw err;
+  }
+  return true;
+}
+
 async function findPhoneInFirestore(env, e164Phone) {
   const auth = await getFirebaseAccessToken(env);
   if (!auth) {
@@ -1788,6 +1803,64 @@ async function handleLogout(request, env) {
   return jsonResponse({ ok: true }, 200, request, env, true);
 }
 
+async function handleDeleteAccount(request, env) {
+  if (!hasJwtSecret(env)) {
+    return jsonResponse({ ok: false, error: "AUTH_JWT_SECRET is not configured." }, 503, request, env, true);
+  }
+  const auth = await authenticateBearer(request, env);
+  if (!auth) {
+    return jsonResponse({ ok: false, error: "Authentication required." }, 401, request, env, true);
+  }
+  const parsed = await readJsonBody(request);
+  const refreshToken = parsed.data ? String(parsed.data.refreshToken || "").trim() : "";
+  if (refreshToken) {
+    const rtHash = await sha256Hex(refreshToken);
+    if (env.AUTH_KV) {
+      await env.AUTH_KV.delete(`rt:${rtHash}`);
+    } else {
+      memoryRevokedTokens.set(rtHash, Date.now() + REFRESH_TOKEN_TTL_SECONDS * 1000);
+    }
+  }
+
+  const user = auth.user;
+  if (env.AUTH_KV) {
+    await env.AUTH_KV.delete(`user:uid:${user.uid}`);
+    if (user.phone) await env.AUTH_KV.delete(`user:phone:${user.phone}`);
+    if (user.email) await env.AUTH_KV.delete(`user:email:${String(user.email).toLowerCase()}`);
+  }
+
+  let firebaseDeleted = false;
+  const fbAuth = await getFirebaseAccessToken(env);
+  if (fbAuth) {
+    try {
+      const lookupKeys = [
+        phoneLookupKey(user.phone),
+        accountLookupKey(user.accountNumber),
+        handleLookupKey(user.handle)
+      ].filter(Boolean);
+      for (const key of lookupKeys) {
+        const existing = await firestoreGetDoc(fbAuth, "user_lookup", key);
+        if (existing && String(existing.ownerUid || "") === user.uid) {
+          await firestoreDeleteDoc(fbAuth, "user_lookup", key);
+        }
+      }
+      await firestoreDeleteDoc(fbAuth, "users", user.uid);
+      firebaseDeleted = true;
+    } catch (err) {
+      const statusSuffix = err && err.status ? ` (HTTP ${err.status})` : "";
+      return jsonResponse(
+        { ok: false, error: `Could not delete account from Firebase${statusSuffix}.` },
+        502,
+        request,
+        env,
+        true
+      );
+    }
+  }
+
+  return jsonResponse({ ok: true, deletedUid: user.uid, firebaseDeleted }, 200, request, env, true);
+}
+
 async function handleObPayCollect(request, env, url) {
   const secretKey = String(env.OBPAY_SECRET_KEY || "").trim();
   if (!secretKey) {
@@ -1924,6 +1997,9 @@ export default {
     }
     if (request.method === "POST" && path === "/api/auth/logout") {
       return handleLogout(request, env);
+    }
+    if (request.method === "POST" && path === "/api/auth/delete-account") {
+      return handleDeleteAccount(request, env);
     }
     if (request.method === "POST" && path === "/api/collect") {
       return handleObPayCollect(request, env, url);

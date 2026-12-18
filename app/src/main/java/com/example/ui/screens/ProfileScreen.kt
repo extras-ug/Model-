@@ -122,6 +122,7 @@ fun ProfileScreen(
     onOpenActivity: () -> Unit,
     onVerifyPhoneSaved: (String) -> Unit = {},
     onSignOut: () -> Unit = {},
+    onDeleteAccount: () -> Unit = {},
     isGuestMode: Boolean = false,
     onSignInWithGoogle: () -> Unit = {}
 ) {
@@ -130,6 +131,7 @@ fun ProfileScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     var showEditDialog by remember { mutableStateOf(false) }
     var showVerifyPhoneDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
 
     val allPublic = (publicReelsState as? UiState.Success)?.data ?: emptyList()
     val combinedById = remember(myReels, allPublic) {
@@ -215,6 +217,20 @@ fun ProfileScreen(
                         contentDescription = stringResource(R.string.profile_edit),
                         tint = MistGray
                     )
+                }
+                if (!isGuestMode || CloudflareAuthClient.currentSession(context) != null) {
+                    IconButton(
+                        onClick = { showDeleteAccountDialog = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("profile_delete_account_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = "Delete Account",
+                            tint = PulseCoral.copy(alpha = 0.85f)
+                        )
+                    }
                 }
                 IconButton(
                     onClick = if (isGuestMode) onSignInWithGoogle else onSignOut,
@@ -613,6 +629,42 @@ fun ProfileScreen(
                 }
             }
         }
+    }
+
+    if (showDeleteAccountDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteAccountDialog = false },
+            containerColor = ObsidianSurface,
+            titleContentColor = Color.White,
+            title = { Text("Delete Account?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "This permanently deletes your Elijah profile and phone/handle lookup records from Firestore and signs you out. (Android does not allow apps to run code automatically during uninstall, so use this before uninstalling if you want your account removed.)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MistGray
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteAccountDialog = false
+                        onDeleteAccount()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = PulseCoral,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("confirm_delete_account_button")
+                ) {
+                    Text("Delete Permanently", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteAccountDialog = false }) {
+                    Text(stringResource(R.string.cancel), color = MistGray)
+                }
+            }
+        )
     }
 
     if (showEditDialog) {

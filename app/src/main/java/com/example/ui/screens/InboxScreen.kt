@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.MarkChatRead
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PersonAdd
@@ -103,6 +105,8 @@ import com.example.data.repository.ContactsHelper
 import com.example.data.repository.UserLookupHelper
 import com.example.ui.components.AddEditContactSheet
 import com.example.ui.components.ContactsDirectoryMemberRow
+import com.example.ui.components.CreateChannelDialog
+import com.example.ui.components.CreateGroupDialog
 import com.example.ui.components.LookupResultCard
 import com.example.ui.components.MyDiscoverabilitySheet
 import com.example.ui.components.QuickContactActionRow
@@ -149,9 +153,13 @@ fun InboxScreen(
     contacts: List<SavedContact> = emptyList(),
     userLookupEntries: List<UserLookupEntry> = emptyList(),
     conversations: List<ChatConversation> = emptyList(),
+    publicChannels: List<ChatConversation> = emptyList(),
     notifications: List<AppNotification> = emptyList(),
     onSelectReel: (Reel) -> Unit,
     onOpenConversation: (ChatConversation) -> Unit = {},
+    onCreateGroup: (title: String, description: String, members: List<PersonAccount>) -> Unit = { _, _, _ -> },
+    onCreateChannel: (title: String, description: String, isPublic: Boolean) -> Unit = { _, _, _ -> },
+    onJoinChannel: (ChatConversation) -> Unit = {},
     onStartChatWithUser: (PersonAccount) -> Unit = {},
     onStartChatWithContact: (SavedContact) -> Unit = {},
     onStartCallWithContact: (SavedContact, String) -> Unit = { _, _ -> },
@@ -187,6 +195,9 @@ fun InboxScreen(
     var searchQuery by remember { mutableStateOf("") }
     var addUserQuery by remember { mutableStateOf("") }
     var contactFilterMode by remember { mutableIntStateOf(0) } // 0=All, 1=Registered, 2=Not registered, 3=Favorites
+    var chatCategory by remember { mutableIntStateOf(0) } // 0=All, 1=Chats, 2=Groups, 3=Channels
+    var showCreateGroupDialog by remember { mutableStateOf(false) }
+    var showCreateChannelDialog by remember { mutableStateOf(false) }
     var showNewChatPicker by remember { mutableStateOf(false) }
     var showAddContactSheet by remember { mutableStateOf(false) }
     var showMyLookupSheet by remember { mutableStateOf(false) }
@@ -230,14 +241,35 @@ fun InboxScreen(
         conversations.sumOf { it.unreadCountFor(currentUserId).toInt() }
     }
 
-    val filteredConversations = remember(conversations, searchQuery, currentUserId) {
+    val filteredConversations = remember(conversations, searchQuery, currentUserId, chatCategory) {
         val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) conversations
-        else conversations.filter { conv ->
-            conv.otherName(currentUserId).lowercase().contains(q) ||
-                conv.otherHandle(currentUserId).lowercase().contains(q) ||
-                conv.lastMessage.lowercase().contains(q)
-        }
+        conversations
+            .filter { conv ->
+                when (chatCategory) {
+                    1 -> !conv.isGroup && !conv.isChannel
+                    2 -> conv.isGroup
+                    3 -> conv.isChannel
+                    else -> true
+                }
+            }
+            .filter { conv ->
+                q.isEmpty() ||
+                    conv.otherName(currentUserId).lowercase().contains(q) ||
+                    conv.otherHandle(currentUserId).lowercase().contains(q) ||
+                    conv.lastMessage.lowercase().contains(q)
+            }
+    }
+
+    val discoverableChannels = remember(publicChannels, conversations, searchQuery) {
+        val joinedIds = conversations.map { it.id }.toSet()
+        val q = searchQuery.trim().lowercase()
+        publicChannels
+            .filter { it.id !in joinedIds }
+            .filter { ch ->
+                q.isEmpty() ||
+                    ch.title.lowercase().contains(q) ||
+                    ch.description.lowercase().contains(q)
+            }
     }
 
     val chattableUsers = remember(people, currentUserId) {
@@ -547,7 +579,108 @@ fun InboxScreen(
                                     .testTag("chats_search_input")
                             )
 
-                            if (filteredConversations.isEmpty()) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp)
+                            ) {
+                                item {
+                                    FilterChip(
+                                        selected = chatCategory == 0,
+                                        onClick = { chatCategory = 0 },
+                                        label = { Text("All (${conversations.size})") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = SuccessMint.copy(alpha = 0.22f),
+                                            selectedLabelColor = Color.White,
+                                            containerColor = ObsidianSurface,
+                                            labelColor = MistGray
+                                        ),
+                                        modifier = Modifier.testTag("chats_filter_all")
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = chatCategory == 1,
+                                        onClick = { chatCategory = 1 },
+                                        label = { Text("Direct") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = SuccessMint.copy(alpha = 0.22f),
+                                            selectedLabelColor = Color.White,
+                                            containerColor = ObsidianSurface,
+                                            labelColor = MistGray
+                                        ),
+                                        modifier = Modifier.testTag("chats_filter_direct")
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = chatCategory == 2,
+                                        onClick = { chatCategory = 2 },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.Groups, contentDescription = null, tint = ElectricViolet, modifier = Modifier.size(16.dp))
+                                        },
+                                        label = { Text("Groups (${conversations.count { it.isGroup }})") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = ElectricViolet.copy(alpha = 0.24f),
+                                            selectedLabelColor = Color.White,
+                                            containerColor = ObsidianSurface,
+                                            labelColor = MistGray
+                                        ),
+                                        modifier = Modifier.testTag("chats_filter_groups")
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = chatCategory == 3,
+                                        onClick = { chatCategory = 3 },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.Campaign, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(16.dp))
+                                        },
+                                        label = { Text("Channels (${conversations.count { it.isChannel }})") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = NeonCyan.copy(alpha = 0.22f),
+                                            selectedLabelColor = Color.White,
+                                            containerColor = ObsidianSurface,
+                                            labelColor = MistGray
+                                        ),
+                                        modifier = Modifier.testTag("chats_filter_channels")
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = { showCreateGroupDialog = true },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.Groups, contentDescription = null, tint = ElectricViolet, modifier = Modifier.size(16.dp))
+                                        },
+                                        label = { Text("+ Group") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = ElectricViolet.copy(alpha = 0.14f),
+                                            labelColor = Color.White
+                                        ),
+                                        modifier = Modifier.testTag("new_group_chip")
+                                    )
+                                }
+                                item {
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = { showCreateChannelDialog = true },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.Campaign, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(16.dp))
+                                        },
+                                        label = { Text("+ Channel") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = NeonCyan.copy(alpha = 0.14f),
+                                            labelColor = Color.White
+                                        ),
+                                        modifier = Modifier.testTag("new_channel_chip")
+                                    )
+                                }
+                            }
+
+                            if (filteredConversations.isEmpty() && (chatCategory != 3 || discoverableChannels.isEmpty())) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
@@ -626,6 +759,69 @@ fun InboxScreen(
                                             currentUserId = currentUserId,
                                             onClick = { onOpenConversation(conv) }
                                         )
+                                    }
+                                    if (chatCategory == 3 && discoverableChannels.isNotEmpty()) {
+                                        item(key = "discover_channels_header") {
+                                            Text(
+                                                text = "Discover Public Channels (${discoverableChannels.size})",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = NeonCyan,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(top = 10.dp, start = 4.dp)
+                                            )
+                                        }
+                                        items(discoverableChannels, key = { "pub_ch_${it.id}" }) { channel ->
+                                            Surface(
+                                                shape = RoundedCornerShape(16.dp),
+                                                color = ObsidianSurface,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .border(1.dp, NeonCyan.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(12.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(44.dp)
+                                                            .clip(CircleShape)
+                                                            .background(NeonCyan.copy(alpha = 0.18f)),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Campaign,
+                                                            contentDescription = "Public channel",
+                                                            tint = NeonCyan
+                                                        )
+                                                    }
+                                                    Spacer(modifier = Modifier.width(12.dp))
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = channel.title.ifBlank { "Channel" },
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            color = Color.White,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = channel.description.ifBlank { "${channel.participantUids.size} subscribers" },
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MistGray,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    TextButton(
+                                                        onClick = { onJoinChannel(channel) },
+                                                        modifier = Modifier.testTag("join_channel_${channel.id}")
+                                                    ) {
+                                                        Text("Join", color = NeonCyan, fontWeight = FontWeight.Bold)
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1305,6 +1501,21 @@ fun InboxScreen(
             }
         )
     }
+
+    if (showCreateGroupDialog) {
+        CreateGroupDialog(
+            availableMembers = allDirectoryUsers,
+            onDismiss = { showCreateGroupDialog = false },
+            onCreate = onCreateGroup
+        )
+    }
+
+    if (showCreateChannelDialog) {
+        CreateChannelDialog(
+            onDismiss = { showCreateChannelDialog = false },
+            onCreate = onCreateChannel
+        )
+    }
 }
 
 @Composable
@@ -1339,15 +1550,35 @@ private fun ConversationRow(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(SuccessMint, NeonCyan))),
+                    .background(
+                        when {
+                            conversation.isGroup -> Brush.linearGradient(listOf(ElectricViolet, PulseCoral))
+                            conversation.isChannel -> Brush.linearGradient(listOf(NeonCyan, ElectricViolet))
+                            else -> Brush.linearGradient(listOf(SuccessMint, NeonCyan))
+                        }
+                    ),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = name.firstOrNull()?.uppercaseChar()?.toString() ?: "E",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.Black,
-                    fontWeight = FontWeight.Bold
-                )
+                when {
+                    conversation.isGroup -> Icon(
+                        imageVector = Icons.Rounded.Groups,
+                        contentDescription = "Group",
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    conversation.isChannel -> Icon(
+                        imageVector = Icons.Rounded.Campaign,
+                        contentDescription = "Channel",
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    else -> Text(
+                        text = name.firstOrNull()?.uppercaseChar()?.toString() ?: "E",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.Black,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -1357,7 +1588,11 @@ private fun ConversationRow(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = name,
+                        text = when {
+                            conversation.isGroup -> "$name • Group"
+                            conversation.isChannel -> "$name • Channel"
+                            else -> name
+                        },
                         style = MaterialTheme.typography.titleSmall,
                         color = Color.White,
                         fontWeight = FontWeight.Bold,

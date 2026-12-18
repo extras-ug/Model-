@@ -393,6 +393,14 @@ class VibeReelViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
+    val publicChannels: StateFlow<List<ChatConversation>> = repository.observePublicChannels()
+        .catch { error ->
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing public channels", error)
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
     val contacts: StateFlow<List<SavedContact>> = repository.observeContacts()
         .catch { error ->
             if (error is CancellationException) throw error
@@ -1528,6 +1536,64 @@ class VibeReelViewModel(
                 _activeConversation.value = conv
             }.onFailure { err ->
                 _statusMessage.value = err.localizedMessage ?: "Could not open chat"
+            }
+        }
+    }
+
+    fun createGroup(title: String, description: String, members: List<PersonAccount>) {
+        val profile = userProfile.value
+        val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
+        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
+        viewModelScope.launch {
+            repository.createGroup(
+                title = title,
+                description = description,
+                members = members,
+                myName = myName,
+                myHandle = myHandle
+            ).onSuccess { group ->
+                _activeConversation.value = group
+                _statusMessage.value = "Group \"${group.title}\" created"
+            }.onFailure { err ->
+                _statusMessage.value = err.localizedMessage ?: "Could not create group"
+            }
+        }
+    }
+
+    fun createChannel(title: String, description: String, isPublic: Boolean) {
+        val profile = userProfile.value
+        val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
+        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
+        viewModelScope.launch {
+            repository.createChannel(
+                title = title,
+                description = description,
+                isPublic = isPublic,
+                myName = myName,
+                myHandle = myHandle
+            ).onSuccess { channel ->
+                _activeConversation.value = channel
+                _statusMessage.value = "Channel \"${channel.title}\" created"
+            }.onFailure { err ->
+                _statusMessage.value = err.localizedMessage ?: "Could not create channel"
+            }
+        }
+    }
+
+    fun joinChannel(channel: ChatConversation) {
+        val profile = userProfile.value
+        val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
+        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
+        viewModelScope.launch {
+            repository.joinChannel(
+                channel = channel,
+                myName = myName,
+                myHandle = myHandle
+            ).onSuccess { joined ->
+                _activeConversation.value = joined
+                _statusMessage.value = "Joined ${joined.title}"
+            }.onFailure { err ->
+                _statusMessage.value = err.localizedMessage ?: "Could not join channel"
             }
         }
     }

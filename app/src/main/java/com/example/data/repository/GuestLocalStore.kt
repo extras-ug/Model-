@@ -1302,8 +1302,102 @@ class GuestLocalStore {
     fun observeConversations(): Flow<List<ChatConversation>> =
         _conversations.asStateFlow().map { list -> list.sortedByDescending { it.lastMessageAt } }
 
+    fun observePublicChannels(): Flow<List<ChatConversation>> =
+        _conversations.asStateFlow().map { list ->
+            list.filter { it.isChannel && it.isPublic }.sortedByDescending { it.lastMessageAt }
+        }
+
     fun observeMessages(conversationId: String): Flow<List<ChatMessage>> =
         _messagesByConv.asStateFlow().map { map -> (map[conversationId] ?: emptyList()).sortedBy { it.createdAt } }
+
+    fun createGroup(
+        title: String,
+        description: String,
+        members: List<PersonAccount>,
+        myName: String,
+        myHandle: String
+    ): Result<ChatConversation> {
+        val cleanTitle = title.trim().take(60)
+        if (cleanTitle.isBlank()) return Result.failure(IllegalArgumentException("Enter a group name"))
+        val ts = System.currentTimeMillis()
+        val uids = (listOf(GUEST_USER_ID) + members.map { it.ownerUid }.filter { it.isNotBlank() && it != GUEST_USER_ID }).distinct().take(100)
+        val names = buildMap {
+            put(GUEST_USER_ID, myName.ifBlank { "Guest Creator" })
+            members.forEach { if (it.ownerUid.isNotBlank()) put(it.ownerUid, it.name.ifBlank { "Member" }) }
+        }
+        val handles = buildMap {
+            put(GUEST_USER_ID, myHandle.ifBlank { "@elijah" })
+            members.forEach { if (it.ownerUid.isNotBlank()) put(it.ownerUid, it.handle.ifBlank { "@elijah" }) }
+        }
+        val unread = uids.associateWith { 0L }
+        val conv = ChatConversation(
+            id = "grp_${UUID.randomUUID().toString().replace("-", "").take(20)}",
+            conversationType = "GROUP",
+            title = cleanTitle,
+            description = description.trim().take(200),
+            adminUids = listOf(GUEST_USER_ID),
+            isPublic = false,
+            participantUids = uids,
+            participantNames = names,
+            participantHandles = handles,
+            lastMessage = "Group created",
+            lastMessageSenderId = GUEST_USER_ID,
+            lastMessageAt = ts,
+            unreadCounts = unread,
+            createdAt = ts,
+            updatedAt = ts
+        )
+        _conversations.update { listOf(conv) + it }
+        return Result.success(conv)
+    }
+
+    fun createChannel(
+        title: String,
+        description: String,
+        isPublic: Boolean,
+        myName: String,
+        myHandle: String
+    ): Result<ChatConversation> {
+        val cleanTitle = title.trim().take(60)
+        if (cleanTitle.isBlank()) return Result.failure(IllegalArgumentException("Enter a channel name"))
+        val ts = System.currentTimeMillis()
+        val conv = ChatConversation(
+            id = "chn_${UUID.randomUUID().toString().replace("-", "").take(20)}",
+            conversationType = "CHANNEL",
+            title = cleanTitle,
+            description = description.trim().take(240),
+            adminUids = listOf(GUEST_USER_ID),
+            isPublic = isPublic,
+            participantUids = listOf(GUEST_USER_ID),
+            participantNames = mapOf(GUEST_USER_ID to myName.ifBlank { "Guest Creator" }),
+            participantHandles = mapOf(GUEST_USER_ID to myHandle.ifBlank { "@elijah" }),
+            lastMessage = "Channel created",
+            lastMessageSenderId = GUEST_USER_ID,
+            lastMessageAt = ts,
+            unreadCounts = mapOf(GUEST_USER_ID to 0L),
+            createdAt = ts,
+            updatedAt = ts
+        )
+        _conversations.update { listOf(conv) + it }
+        return Result.success(conv)
+    }
+
+    fun joinChannel(
+        channel: ChatConversation,
+        myName: String,
+        myHandle: String
+    ): Result<ChatConversation> {
+        if (channel.participantUids.contains(GUEST_USER_ID)) return Result.success(channel)
+        val updated = channel.copy(
+            participantUids = (channel.participantUids + GUEST_USER_ID).distinct(),
+            participantNames = channel.participantNames + (GUEST_USER_ID to myName.ifBlank { "Guest Creator" }),
+            participantHandles = channel.participantHandles + (GUEST_USER_ID to myHandle.ifBlank { "@elijah" }),
+            unreadCounts = channel.unreadCounts + (GUEST_USER_ID to 0L),
+            updatedAt = System.currentTimeMillis()
+        )
+        _conversations.update { list -> list.map { if (it.id == channel.id) updated else it } }
+        return Result.success(updated)
+    }
 
     fun getOrCreateConversation(
         otherUid: String,

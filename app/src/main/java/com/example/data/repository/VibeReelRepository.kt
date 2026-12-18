@@ -2863,6 +2863,196 @@ class VibeReelRepository(
                 emit(emptyList())
             }
 
+    fun observePublicChannels(): Flow<List<ChatConversation>> =
+        guestStore?.observePublicChannels() ?: conversationsCol()
+            .whereEqualTo("conversationType", "CHANNEL")
+            .whereEqualTo("isPublic", true)
+            .snapshots()
+            .map { snap ->
+                snap.documents
+                    .mapNotNull { FirestoreMapper.toChatConversation(it) }
+                    .sortedByDescending { it.lastMessageAt }
+            }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                Log.w(TAG, "Error observing public channels", error)
+                emit(emptyList())
+            }
+
+    suspend fun createGroup(
+        title: String,
+        description: String,
+        members: List<PersonAccount>,
+        myName: String,
+        myHandle: String
+    ): Result<ChatConversation> {
+        guestStore?.let { return it.createGroup(title, description, members, myName, myHandle) }
+        return try {
+            val uid = requireUid()
+            val cleanTitle = title.trim().take(60)
+            require(cleanTitle.isNotEmpty()) { "Enter a group name" }
+            val cleanDesc = description.trim().take(200)
+            val groupId = "grp_${UUID.randomUUID().toString().replace("-", "").take(20)}"
+            val cleanMembers = members.filter { it.ownerUid.isNotBlank() && it.ownerUid != uid && isValidDocId(it.ownerUid) }.distinctBy { it.ownerUid }
+            val participants = (listOf(uid) + cleanMembers.map { it.ownerUid }).distinct().take(100)
+            val names = buildMap {
+                put(uid, myName.ifBlank { "Member" }.take(60))
+                cleanMembers.forEach { put(it.ownerUid, it.name.ifBlank { "Member" }.take(60)) }
+            }
+            val handles = buildMap {
+                put(uid, myHandle.ifBlank { "@elijah" }.take(32))
+                cleanMembers.forEach { put(it.ownerUid, it.handle.ifBlank { "@elijah" }.take(32)) }
+            }
+            val unread = participants.associateWith { 0L }
+            val admins = listOf(uid)
+            val payload = mapOf(
+                "conversationType" to "GROUP",
+                "title" to cleanTitle,
+                "description" to cleanDesc,
+                "adminUids" to admins,
+                "isPublic" to false,
+                "participantUids" to participants,
+                "participantNames" to names,
+                "participantHandles" to handles,
+                "lastMessage" to "Group created",
+                "lastMessageSenderId" to uid,
+                "lastMessageAt" to FieldValue.serverTimestamp(),
+                "unreadCounts" to unread,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            conversationsCol().document(groupId).set(payload).await()
+            val now = System.currentTimeMillis()
+            Result.success(
+                ChatConversation(
+                    id = groupId,
+                    conversationType = "GROUP",
+                    title = cleanTitle,
+                    description = cleanDesc,
+                    adminUids = admins,
+                    isPublic = false,
+                    participantUids = participants,
+                    participantNames = names,
+                    participantHandles = handles,
+                    lastMessage = "Group created",
+                    lastMessageSenderId = uid,
+                    lastMessageAt = now,
+                    unreadCounts = unread,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createChannel(
+        title: String,
+        description: String,
+        isPublic: Boolean,
+        myName: String,
+        myHandle: String
+    ): Result<ChatConversation> {
+        guestStore?.let { return it.createChannel(title, description, isPublic, myName, myHandle) }
+        return try {
+            val uid = requireUid()
+            val cleanTitle = title.trim().take(60)
+            require(cleanTitle.isNotEmpty()) { "Enter a channel name" }
+            val cleanDesc = description.trim().take(240)
+            val channelId = "chn_${UUID.randomUUID().toString().replace("-", "").take(20)}"
+            val cleanMyName = myName.ifBlank { "Member" }.take(60)
+            val cleanMyHandle = myHandle.ifBlank { "@elijah" }.take(32)
+            val participants = listOf(uid)
+            val names = mapOf(uid to cleanMyName)
+            val handles = mapOf(uid to cleanMyHandle)
+            val unread = mapOf(uid to 0L)
+            val admins = listOf(uid)
+            val payload = mapOf(
+                "conversationType" to "CHANNEL",
+                "title" to cleanTitle,
+                "description" to cleanDesc,
+                "adminUids" to admins,
+                "isPublic" to isPublic,
+                "participantUids" to participants,
+                "participantNames" to names,
+                "participantHandles" to handles,
+                "lastMessage" to "Channel created",
+                "lastMessageSenderId" to uid,
+                "lastMessageAt" to FieldValue.serverTimestamp(),
+                "unreadCounts" to unread,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            conversationsCol().document(channelId).set(payload).await()
+            val now = System.currentTimeMillis()
+            Result.success(
+                ChatConversation(
+                    id = channelId,
+                    conversationType = "CHANNEL",
+                    title = cleanTitle,
+                    description = cleanDesc,
+                    adminUids = admins,
+                    isPublic = isPublic,
+                    participantUids = participants,
+                    participantNames = names,
+                    participantHandles = handles,
+                    lastMessage = "Channel created",
+                    lastMessageSenderId = uid,
+                    lastMessageAt = now,
+                    unreadCounts = unread,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun joinChannel(
+        channel: ChatConversation,
+        myName: String,
+        myHandle: String
+    ): Result<ChatConversation> {
+        guestStore?.let { return it.joinChannel(channel, myName, myHandle) }
+        return try {
+            val uid = requireUid()
+            if (channel.participantUids.contains(uid)) return Result.success(channel)
+            val convRef = conversationsCol().document(channel.id)
+            val nextParticipants = (channel.participantUids + uid).distinct()
+            val nextNames = channel.participantNames + (uid to myName.ifBlank { "Member" }.take(60))
+            val nextHandles = channel.participantHandles + (uid to myHandle.ifBlank { "@elijah" }.take(32))
+            val nextUnread = channel.unreadCounts + (uid to 0L)
+            convRef.update(
+                mapOf(
+                    "participantUids" to nextParticipants,
+                    "participantNames" to nextNames,
+                    "participantHandles" to nextHandles,
+                    "unreadCounts" to nextUnread,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(
+                channel.copy(
+                    participantUids = nextParticipants,
+                    participantNames = nextNames,
+                    participantHandles = nextHandles,
+                    unreadCounts = nextUnread,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     fun observeMessages(conversationId: String): Flow<List<ChatMessage>> =
         guestStore?.observeMessages(conversationId) ?: conversationsCol()
             .document(conversationId)
@@ -2963,6 +3153,7 @@ class VibeReelRepository(
             val cleanText = text.trim().take(1000)
             require(cleanText.isNotEmpty()) { "Message cannot be empty" }
             require(isValidDocId(conversation.id)) { "Invalid conversation ID" }
+            require(conversation.canSendMessage(uid)) { "Only channel admins can post in this channel" }
             val otherUid = conversation.otherUid(uid)
             val msgId = "msg_${UUID.randomUUID()}"
             val convRef = conversationsCol().document(conversation.id)
@@ -2973,11 +3164,15 @@ class VibeReelRepository(
             firestoreDb().runTransaction { tx ->
                 val convSnap = tx.get(convRef)
                 val unreadRaw = (convSnap.get("unreadCounts") as? Map<*, *>)
-                val currentOtherUnread = (unreadRaw?.get(otherUid) as? Number)?.toLong() ?: 0L
-                val nextUnread = mapOf(
-                    uid to 0L,
-                    otherUid to (currentOtherUnread + 1L)
-                )
+                val nextUnread = buildMap {
+                    put(uid, 0L)
+                    for (pUid in participants) {
+                        if (pUid != uid) {
+                            val current = (unreadRaw?.get(pUid) as? Number)?.toLong() ?: 0L
+                            put(pUid, current + 1L)
+                        }
+                    }
+                }
                 val msgPayload = mapOf(
                     "conversationId" to conversation.id,
                     "participantUids" to participants,
@@ -3002,15 +3197,17 @@ class VibeReelRepository(
                 )
             }.await()
 
-            pushNotificationBestEffort(
-                recipientUid = otherUid,
-                type = NotificationType.MESSAGE,
-                title = cleanSenderName,
-                body = cleanText.take(120),
-                targetId = conversation.id,
-                senderName = cleanSenderName,
-                senderHandle = senderHandle
-            )
+            if (!conversation.isGroup && !conversation.isChannel && otherUid != uid) {
+                pushNotificationBestEffort(
+                    recipientUid = otherUid,
+                    type = NotificationType.MESSAGE,
+                    title = cleanSenderName,
+                    body = cleanText.take(120),
+                    targetId = conversation.id,
+                    senderName = cleanSenderName,
+                    senderHandle = senderHandle
+                )
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

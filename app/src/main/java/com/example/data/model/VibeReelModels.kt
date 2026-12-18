@@ -268,6 +268,11 @@ data class AppNotification(
 
 data class ChatConversation(
     val id: String = "",
+    val conversationType: String = "DIRECT", // DIRECT, GROUP, CHANNEL
+    val title: String = "",
+    val description: String = "",
+    val adminUids: List<String> = emptyList(),
+    val isPublic: Boolean = false,
     val participantUids: List<String> = emptyList(),
     val participantNames: Map<String, String> = emptyMap(),
     val participantHandles: Map<String, String> = emptyMap(),
@@ -278,14 +283,28 @@ data class ChatConversation(
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L
 ) {
+    val isGroup: Boolean get() = conversationType == "GROUP"
+    val isChannel: Boolean get() = conversationType == "CHANNEL"
+
+    fun isAdmin(myUid: String): Boolean = adminUids.contains(myUid)
+
+    fun canSendMessage(myUid: String): Boolean =
+        !isChannel || isAdmin(myUid)
+
     fun otherUid(myUid: String): String =
         participantUids.firstOrNull { it != myUid } ?: myUid
 
-    fun otherName(myUid: String): String =
-        participantNames[otherUid(myUid)].orEmpty().ifBlank { "Member" }
+    fun otherName(myUid: String): String = when {
+        isGroup -> title.ifBlank { "Group" }
+        isChannel -> title.ifBlank { "Channel" }
+        else -> participantNames[otherUid(myUid)].orEmpty().ifBlank { "Member" }
+    }
 
-    fun otherHandle(myUid: String): String =
-        participantHandles[otherUid(myUid)].orEmpty().ifBlank { "@elijah" }
+    fun otherHandle(myUid: String): String = when {
+        isGroup -> "${participantUids.size} members"
+        isChannel -> "${participantUids.size} subscribers"
+        else -> participantHandles[otherUid(myUid)].orEmpty().ifBlank { "@elijah" }
+    }
 
     fun unreadCountFor(myUid: String): Long =
         unreadCounts[myUid] ?: 0L

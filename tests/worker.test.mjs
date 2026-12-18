@@ -466,4 +466,107 @@ test("no-SMS phone-register rejects existing Firebase number with 409 and regist
   }
 });
 
+test("POST /api/auth/delete-account deletes user profile, owned lookup docs, and KV records", async () => {
+  const firestoreDocs = new Map();
+  const origFetch = globalThis.fetch;
+
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u === "https://oauth2.googleapis.com/token") {
+      return new Response(
+        JSON.stringify({ access_token: "ya29.test-delete", expires_in: 3600 }),
+        { status: 200 }
+      );
+    }
+    if (u.startsWith("https://firestore.googleapis.com/v1/projects/elijah-del-proj/databases/ai-studio-android-vibereel-352b9abf-ee0b-4b2c-85fe-93297031a0dd/documents/")) {
+      const parsedUrl = new URL(u);
+      const docPath = parsedUrl.pathname.split("/documents/")[1];
+      const method = (init.method || "GET").toUpperCase();
+      if (method === "GET") {
+        if (!firestoreDocs.has(docPath)) {
+          return new Response(JSON.stringify({ error: { status: "NOT_FOUND" } }), { status: 404 });
+        }
+        return new Response(JSON.stringify({ fields: firestoreDocs.get(docPath) }), { status: 200 });
+      }
+      if (method === "PATCH") {
+        const body = JSON.parse(init.body);
+        firestoreDocs.set(docPath, body.fields);
+        return new Response(JSON.stringify({ fields: body.fields }), { status: 200 });
+      }
+      if (method === "DELETE") {
+        firestoreDocs.delete(docPath);
+        return new Response(JSON.stringify({}), { status: 200 });
+      }
+    }
+    throw new Error(`Unexpected fetch: ${u}`);
+  };
+
+  try {
+    const saJson = await createTestServiceAccountJson("elijah-del-proj");
+    const env = makeEnv({
+      FIREBASE_SERVICE_ACCOUNT_JSON: saJson,
+      SMS_WEBHOOK_URL: ""
+    });
+
+    // Unauthenticated request rejected with 401
+    const unauth = await worker.fetch(
+      postJson("https://model.test/api/auth/delete-account", {}),
+      env
+    );
+    assert.equal(unauth.status, 401);
+
+    // Register a new phone user
+    const phone = "+256705551234";
+    const regRes = await worker.fetch(
+      postJson("https://model.test/api/auth/phone-register", {
+        phone,
+        displayName: "Delete Me",
+        countryIso: "UG"
+      }),
+      env
+    );
+    assert.equal(regRes.status, 201);
+    const regData = await regRes.json();
+    const uid = regData.user.uid;
+    assert.ok(firestoreDocs.has(`users/${uid}`));
+    assert.ok(firestoreDocs.has("user_lookup/p_705551234"));
+
+    // Plant an unrelated lookup entry owned by someone else
+    firestoreDocs.set("user_lookup/p_709999999", {
+      ownerUid: { stringValue: "other_user_uid" }
+    });
+
+    // Delete account
+    const delRes = await worker.fetch(
+      postJson(
+        "https://model.test/api/auth/delete-account",
+        { refreshToken: regData.refreshToken },
+        { Authorization: `Bearer ${regData.token}` }
+      ),
+      env
+    );
+    assert.equal(delRes.status, 200);
+    const delData = await delRes.json();
+    assert.equal(delData.ok, true);
+    assert.equal(delData.deletedUid, uid);
+    assert.equal(delData.firebaseDeleted, true);
+
+    assert.equal(firestoreDocs.has(`users/${uid}`), false);
+    assert.equal(firestoreDocs.has("user_lookup/p_705551234"), false);
+    assert.equal(firestoreDocs.has("user_lookup/p_709999999"), true);
+
+    // Refresh token and user lookup in KV are gone
+    assert.equal(await env.AUTH_KV.get(`user:uid:${uid}`), null);
+    assert.equal(await env.AUTH_KV.get(`user:phone:${phone}`), null);
+    const refreshAfter = await worker.fetch(
+      postJson("https://model.test/api/auth/refresh", { refreshToken: regData.refreshToken }),
+      env
+    );
+    assert.equal(refreshAfter.status, 401);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+
 
