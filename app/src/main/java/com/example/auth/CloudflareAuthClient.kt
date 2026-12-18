@@ -199,6 +199,8 @@ object CloudflareAuthClient {
     private const val CONNECT_TIMEOUT_MS = 20_000
     private const val READ_TIMEOUT_MS = 30_000
 
+    private const val DEFAULT_AUTH_WORKER_URL = "https://model.elijahnabimanya80.workers.dev"
+
     val DEFAULT_BASE_URL: String
         get() = configuredBaseUrl()
 
@@ -210,11 +212,11 @@ object CloudflareAuthClient {
             raw.startsWith("MY_", ignoreCase = true) ||
             raw.startsWith("replace_with", ignoreCase = true)
         ) {
-            ""
+            DEFAULT_AUTH_WORKER_URL
         } else {
             raw
         }
-    }.getOrDefault("")
+    }.getOrDefault(DEFAULT_AUTH_WORKER_URL)
 
     fun isConfigured(): Boolean = configuredBaseUrl().startsWith("https://", ignoreCase = true)
 
