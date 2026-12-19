@@ -296,6 +296,7 @@ fun AppContent(
                 onSignOut = {
                     useGuestMode = false
                     pendingLoginPhone = ""
+                    PhoneLoginHelper.clearAllSavedPhones(context)
                     scope.launch {
                         AuthManager.signOut(context)
                     }
@@ -324,6 +325,7 @@ fun AppContent(
                 onSignOut = {
                     useGuestMode = false
                     pendingLoginPhone = ""
+                    PhoneLoginHelper.clearAllSavedPhones(context)
                     scope.launch {
                         AuthManager.signOut(context)
                     }
@@ -351,6 +353,7 @@ fun AppContent(
                 onSignOut = {
                     useGuestMode = false
                     pendingLoginPhone = ""
+                    PhoneLoginHelper.clearAllSavedPhones(context)
                 },
                 onSignedInFromGuest = { useGuestMode = false }
             )

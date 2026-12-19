@@ -126,6 +126,11 @@ fun AuthScreen(
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var isDuplicatePhoneError by rememberSaveable { mutableStateOf(false) }
+    var savedLoggedPhone by remember { mutableStateOf(PhoneLoginHelper.getLastPhone(context)) }
+    var smsChallengeToken by rememberSaveable { mutableStateOf<String?>(null) }
+    var smsTargetE164 by rememberSaveable { mutableStateOf("") }
+    var smsCodeInput by rememberSaveable { mutableStateOf("") }
+    var statusMessage by rememberSaveable { mutableStateOf<String?>(null) }
 
     val resolvedCountry = remember(phoneInput, selectedCountry) {
         if (phoneInput.trim().startsWith("+")) {
@@ -160,22 +165,38 @@ fun AuthScreen(
         }
     }
 
+    fun clearSavedLoggedPhone() {
+        PhoneLoginHelper.clearAllSavedPhones(context)
+        CloudflareAuthClient.clearSession(context)
+        savedLoggedPhone = ""
+        smsChallengeToken = null
+        smsTargetE164 = ""
+        smsCodeInput = ""
+        isDuplicatePhoneError = false
+        errorMessage = null
+        statusMessage = "Saved phone removed from this device."
+        onPhoneSubmitted("")
+    }
+
     fun submitPhoneNoSms() {
         if (isLoading) return
         val clean = phoneInput.trim()
         errorMessage = null
+        statusMessage = null
         isDuplicatePhoneError = false
+        smsChallengeToken = null
+        smsTargetE164 = ""
+        smsCodeInput = ""
         if (!PhoneLoginHelper.isValidLoginPhone(clean)) {
             errorMessage = "Please enter a valid phone number (6 to 15 digits)."
             return
         }
         val e164 = PhoneLoginHelper.toE164Phone(clean, defaultDialDigits)
         if (!PhoneLoginHelper.isValidE164Phone(e164)) {
-            errorMessage = "Include a valid country code (for example +256732884216)."
+            errorMessage = "Include a valid country code (for example +256712345678)."
             return
         }
         isLoading = true
-        persistCountryAndPhone(e164)
         scope.launch {
             CloudflareAuthClient.registerWithPhoneNoSms(
                 context = context,
@@ -188,14 +209,81 @@ fun AuthScreen(
                     defaultDialDigits
                 )
                 persistCountryAndPhone(confirmed)
+                savedLoggedPhone = confirmed
                 onCloudflareAuthenticated(session)
             }.onFailure { err ->
                 if (err is PhoneAlreadyRegisteredException) {
                     isDuplicatePhoneError = true
-                    errorMessage = err.message ?: "This phone number is already registered. Please enter another phone number."
+                    smsTargetE164 = e164
+                    errorMessage = err.message ?: "This phone number is already registered. Verify via SMS code to sign in with it."
                 } else {
                     errorMessage = err.localizedMessage ?: "Could not register your phone number right now. Please try again."
                 }
+            }
+            isLoading = false
+        }
+    }
+
+    fun requestSmsLoginForExistingPhone() {
+        if (isLoading) return
+        val target = smsTargetE164.ifBlank { PhoneLoginHelper.toE164Phone(phoneInput.trim(), defaultDialDigits) }
+        if (!PhoneLoginHelper.isValidE164Phone(target)) {
+            errorMessage = "Enter a valid phone number first."
+            return
+        }
+        isLoading = true
+        errorMessage = null
+        statusMessage = null
+        scope.launch {
+            CloudflareAuthClient.sendVerificationCode(target, purpose = "LOGIN")
+                .onSuccess { challenge ->
+                    smsTargetE164 = target
+                    smsChallengeToken = challenge.challengeToken
+                    statusMessage = "6-digit code sent to ${challenge.maskedPhone}."
+                }
+                .onFailure { err ->
+                    errorMessage = err.localizedMessage ?: "Could not send SMS code right now. Ensure SMS delivery is configured."
+                }
+            isLoading = false
+        }
+    }
+
+    fun verifySmsLoginCode() {
+        if (isLoading) return
+        val token = smsChallengeToken.orEmpty()
+        val target = smsTargetE164
+        val cleanCode = smsCodeInput.filter { it.isDigit() }
+        if (token.isBlank() || target.isBlank()) {
+            errorMessage = "Request a new SMS verification code."
+            return
+        }
+        if (cleanCode.length != 6) {
+            errorMessage = "Enter the 6-digit verification code."
+            return
+        }
+        isLoading = true
+        errorMessage = null
+        scope.launch {
+            CloudflareAuthClient.verifyCode(
+                context = context,
+                e164Phone = target,
+                otpCode = cleanCode,
+                challengeToken = token,
+                displayName = displayNameInput.trim(),
+                countryIso = resolvedCountry.isoCode,
+                persistSession = true
+            ).onSuccess { session ->
+                val confirmed = PhoneLoginHelper.toE164Phone(
+                    session.user.phone.ifBlank { target },
+                    defaultDialDigits
+                )
+                persistCountryAndPhone(confirmed)
+                savedLoggedPhone = confirmed
+                smsChallengeToken = null
+                smsCodeInput = ""
+                onCloudflareAuthenticated(session)
+            }.onFailure { err ->
+                errorMessage = err.localizedMessage ?: "Invalid or expired code. Please try again."
             }
             isLoading = false
         }
@@ -757,6 +845,97 @@ fun AuthScreen(
                     }
                 }
 
+                if (savedLoggedPhone.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ObsidianElevated,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, ObsidianOutline, RoundedCornerShape(12.dp))
+                            .testTag("saved_phone_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Saved phone: ${PhoneLoginHelper.maskPhoneForDisplay(savedLoggedPhone)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MistGray,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = { clearSavedLoggedPhone() },
+                                enabled = !isLoading,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("clear_saved_phone_button")
+                            ) {
+                                Text("Remove", color = PulseCoral, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+
+                if (!statusMessage.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SuccessMint.copy(alpha = 0.12f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, SuccessMint.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                            .testTag("auth_status_banner")
+                    ) {
+                        Text(
+                            text = statusMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SuccessMint,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+
+                if (!smsChallengeToken.isNullOrBlank()) {
+                    OutlinedTextField(
+                        value = smsCodeInput,
+                        onValueChange = { if (it.length <= 6) smsCodeInput = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("6-digit SMS code") },
+                        placeholder = { Text("123456", color = MistGray) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = ObsidianElevated,
+                            unfocusedContainerColor = ObsidianElevated,
+                            focusedBorderColor = SuccessMint,
+                            unfocusedBorderColor = ObsidianOutline,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("auth_sms_code_input")
+                    )
+                    Button(
+                        onClick = { verifySmsLoginCode() },
+                        enabled = !isLoading && smsCodeInput.length == 6,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NeonCyan,
+                            contentColor = Color.Black
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("verify_sms_login_button")
+                    ) {
+                        Text("Verify & Sign In", fontWeight = FontWeight.Bold)
+                    }
+                }
+
                 if (!errorMessage.isNullOrBlank()) {
                     val cardColor = if (isDuplicatePhoneError) WarningAmber else PulseCoral
                     Surface(
@@ -767,12 +946,41 @@ fun AuthScreen(
                             .border(1.dp, cardColor.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
                             .testTag("auth_error_banner")
                     ) {
-                        Text(
-                            text = errorMessage.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cardColor,
-                            modifier = Modifier.padding(12.dp)
-                        )
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = errorMessage.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cardColor
+                            )
+                            if (isDuplicatePhoneError) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    TextButton(
+                                        onClick = { requestSmsLoginForExistingPhone() },
+                                        enabled = !isLoading,
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("sms_login_duplicate_phone_button")
+                                    ) {
+                                        Text("Sign in via SMS", color = NeonCyan, fontWeight = FontWeight.SemiBold)
+                                    }
+                                    TextButton(
+                                        onClick = { clearSavedLoggedPhone() },
+                                        enabled = !isLoading,
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("clear_duplicate_saved_phone_button")
+                                    ) {
+                                        Text("Clear saved", color = Color.White)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 

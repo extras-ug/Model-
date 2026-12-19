@@ -193,7 +193,6 @@ object PhoneLoginHelper {
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_PENDING_PHONE, clean)
-            .putString(KEY_LAST_PHONE, clean)
             .apply()
     }
 
@@ -297,9 +296,14 @@ object PhoneLoginHelper {
             .edit()
             .remove(KEY_VERIFIED_PHONE)
             .remove(KEY_PENDING_PHONE)
+            .remove(KEY_LAST_PHONE)
             .remove(KEY_VERIFICATION_IN_PROGRESS)
             .remove(KEY_PENDING_VERIFY_E164)
             .apply()
+    }
+
+    fun clearAllSavedPhones(context: Context) {
+        clearVerifiedPhone(context)
     }
 
     fun consumePendingPhone(context: Context): String? {

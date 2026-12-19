@@ -72,6 +72,19 @@ class ExampleRobolectricTest {
     PhoneLoginHelper.clearVerifiedPhone(context)
     assertFalse(PhoneLoginHelper.isVerificationInProgress(context))
     assertEquals("", PhoneLoginHelper.getPendingVerifyE164(context))
+
+    // Pending phone must not pollute last_login_phone before authentication completes
+    PhoneLoginHelper.savePendingPhone(context, "+256701234567")
+    assertEquals("", PhoneLoginHelper.getLastPhone(context))
+
+    // Verified phone sets last_login_phone, and clearAllSavedPhones removes every saved phone key
+    PhoneLoginHelper.saveVerifiedPhone(context, "+256701234567")
+    assertEquals("+256701234567", PhoneLoginHelper.getLastPhone(context))
+    assertEquals("+256701234567", PhoneLoginHelper.getVerifiedPhone(context))
+    PhoneLoginHelper.clearAllSavedPhones(context)
+    assertEquals("", PhoneLoginHelper.getLastPhone(context))
+    assertEquals("", PhoneLoginHelper.getVerifiedPhone(context))
+    assertEquals(null, PhoneLoginHelper.consumePendingPhone(context))
   }
 
   @Test
