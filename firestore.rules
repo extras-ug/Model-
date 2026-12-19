@@ -13,9 +13,36 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == userId;
     }
 
-    // --- Shared Platform Wallets, Preserved VIP UGX Account & Single Treasury Disburser ---
+    function isVipOwner() {
+      return request.auth != null && (
+        ('phone_number' in request.auth.token && request.auth.token.phone_number == '+256732884216') ||
+        ('email' in request.auth.token && request.auth.token.email == 'elijahnabimanya80@gmail.com')
+      );
+    }
+
+    function isVipWalletData(data) {
+      return data.get('ownerUid', '') == 'ELIJAH_VIP_UGX_0732884216' ||
+        data.get('accountNumber', '') == '0732884216' ||
+        data.get('tierLabel', '') in ['VIP Founder', 'VIP Platinum • UGX'];
+    }
+
+    // --- Shared Platform Wallets, Private Owner-Only VIP Account & Single Treasury Disburser ---
     match /wallet_accounts/{accountId} {
-      allow read: if isSignedIn();
+      allow get: if isSignedIn() && (
+        isVipOwner() ||
+        accountId == request.auth.uid ||
+        (accountId != 'elijah_vip_ugx_0732884216' && (resource == null || !isVipWalletData(resource.data)))
+      );
+      allow list: if isSignedIn() && (
+        isVipOwner() ||
+        resource.data.ownerUid == request.auth.uid ||
+        (
+          resource.data.ownerUid != 'ELIJAH_VIP_UGX_0732884216' &&
+          resource.data.accountNumber != '0732884216' &&
+          resource.data.tierLabel != 'VIP Founder' &&
+          resource.data.tierLabel != 'VIP Platinum • UGX'
+        )
+      );
       allow create: if isSignedIn() &&
         request.resource.data.balance is number &&
         request.resource.data.balance >= 0 &&
@@ -26,6 +53,7 @@ service cloud.firestore {
             request.resource.data.ownerUid == 'ELIJAH_TREASURY' &&
             request.resource.data.balance == 1000000.0) ||
           (accountId == 'elijah_vip_ugx_0732884216' &&
+            isVipOwner() &&
             request.resource.data.isTreasury == false &&
             request.resource.data.ownerUid == 'ELIJAH_VIP_UGX_0732884216' &&
             request.resource.data.accountNumber == '0732884216' &&
@@ -47,17 +75,13 @@ service cloud.firestore {
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance', 'updatedAt'])) ||
           (accountId == 'elijah_vip_ugx_0732884216' &&
             resource.data.ownerUid == 'ELIJAH_VIP_UGX_0732884216' &&
-            (
-              (('phone_number' in request.auth.token && request.auth.token.phone_number == '+256732884216') ||
-                ('email' in request.auth.token && request.auth.token.email == 'elijahnabimanya80@gmail.com')) ||
-              (request.resource.data.balance > resource.data.balance &&
-                request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance', 'updatedAt']))
-            )) ||
+            isVipOwner()) ||
           (resource.data.isTreasury == false &&
             resource.data.ownerUid == request.auth.uid &&
             request.resource.data.accountNumber != '0732884216') ||
           (resource.data.isTreasury == false &&
             accountId != 'elijah_vip_ugx_0732884216' &&
+            !isVipWalletData(resource.data) &&
             resource.data.ownerUid != request.auth.uid &&
             request.resource.data.balance > resource.data.balance &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance', 'updatedAt']))

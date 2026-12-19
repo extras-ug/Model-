@@ -940,7 +940,7 @@ private fun VerifyPhoneDialog(
                         }
                     },
                     label = { Text("Phone Number") },
-                    placeholder = { Text("0732884216 or +256…") },
+                    placeholder = { Text("0712345678 or +256…") },
                     leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null, tint = SuccessMint) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     singleLine = true,

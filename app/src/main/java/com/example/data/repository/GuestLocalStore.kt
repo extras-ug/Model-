@@ -216,11 +216,12 @@ class GuestLocalStore {
     }
 
     fun observePeople(): Flow<List<PersonAccount>> = _wallets.map { list ->
-        list.filterNot { it.isTreasury }
-            .sortedWith(
-                compareByDescending<PersonAccount> { it.isOwner }
-                    .thenBy { it.createdAt }
-            )
+        list.filter { wallet ->
+            !wallet.isTreasury && wallet.isOwner
+        }.sortedWith(
+            compareByDescending<PersonAccount> { it.isOwner }
+                .thenBy { it.createdAt }
+        )
     }
 
     fun observeTransactions(): Flow<List<BankTransaction>> = _transactions.map { list ->
@@ -822,9 +823,13 @@ class GuestLocalStore {
         }
         val recipientKey = if (isPhoneLike) UserLookupHelper.phoneKey(rawRecipient) else ""
         val to = _wallets.value.firstOrNull { wallet ->
-            (cleanId.isNotEmpty() && wallet.accountNumber == cleanId) ||
-                (isPhoneLike && com.example.auth.PhoneLoginHelper.matchesRegisteredPhone(wallet.accountNumber, rawRecipient)) ||
-                (recipientKey.isNotEmpty() && UserLookupHelper.phoneKey(wallet.accountNumber) == recipientKey)
+            val isHiddenVip = (wallet.id == VibeReelRepository.VIP_UGX_ACCOUNT_ID ||
+                wallet.ownerUid == VibeReelRepository.VIP_UGX_OWNER_UID) && !wallet.isOwner
+            !isHiddenVip && (
+                (cleanId.isNotEmpty() && wallet.accountNumber == cleanId) ||
+                    (isPhoneLike && com.example.auth.PhoneLoginHelper.matchesRegisteredPhone(wallet.accountNumber, rawRecipient)) ||
+                    (recipientKey.isNotEmpty() && UserLookupHelper.phoneKey(wallet.accountNumber) == recipientKey)
+                )
         } ?: return Result.failure(
             IllegalStateException("Guest Mode only holds your local wallet. Sign in with Google or Phone to send money to real users.")
         )
@@ -1880,8 +1885,8 @@ class GuestLocalStore {
             _wallets.update { list ->
                 list.map {
                     when {
-                        it.id == VibeReelRepository.VIP_UGX_ACCOUNT_ID && isVipLogin ->
-                            it.copy(isOwner = true, updatedAt = ts)
+                        it.id == VibeReelRepository.VIP_UGX_ACCOUNT_ID ->
+                            it.copy(isOwner = isVipLogin, updatedAt = ts)
                         it.id == GUEST_USER_ID ->
                             it.copy(
                                 accountNumber = if (isVipLogin) VibeReelRepository.VIP_UGX_ACCOUNT_NUMBER else phoneDigits,

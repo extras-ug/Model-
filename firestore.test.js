@@ -1077,7 +1077,7 @@ test("LIVE shop items and orders enforce seller listing, atomic stock sales, and
   await assertFails(bobDb.collection("live_streams").doc("live_shop_1").collection("shop_orders").doc("ord_1").delete());
 });
 
-test("VIP UGX account 0732884216 preserves exact UGX 500,000,000 and restricts debits to verified owner", async () => {
+test("VIP UGX account 0732884216 and VIP Founder wallets are visible and writable only to the owner", async () => {
   const ts = pastDate();
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
@@ -1089,10 +1089,29 @@ test("VIP UGX account 0732884216 preserves exact UGX 500,000,000 and restricts d
   }).firestore();
 
   const vipRefAlice = aliceDb.collection("wallet_accounts").doc("elijah_vip_ugx_0732884216");
+  const vipRefOwner = vipPhoneOwnerDb.collection("wallet_accounts").doc("elijah_vip_ugx_0732884216");
+  const vipRefFounder = founderDb.collection("wallet_accounts").doc("elijah_vip_ugx_0732884216");
+  const vipRefBob = bobDb.collection("wallet_accounts").doc("elijah_vip_ugx_0732884216");
 
-  // Forged balance or wrong currency on create fails
+  // Regular user cannot create VIP UGX account even with valid initial payload
   await assertFails(
     vipRefAlice.set({
+      ownerUid: "ELIJAH_VIP_UGX_0732884216",
+      accountNumber: "0732884216",
+      name: "Elijah VIP UGX",
+      handle: "@vip_ugx",
+      tierLabel: "VIP Platinum • UGX",
+      currency: "UGX",
+      balance: 500000000,
+      isTreasury: false,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Forged balance or wrong currency on create fails even for the verified owner
+  await assertFails(
+    vipRefOwner.set({
       ownerUid: "ELIJAH_VIP_UGX_0732884216",
       accountNumber: "0732884216",
       name: "Elijah VIP UGX",
@@ -1109,9 +1128,9 @@ test("VIP UGX account 0732884216 preserves exact UGX 500,000,000 and restricts d
     bobDb.collection("wallet_accounts").doc(BOB_UID).set(validUserWallet(BOB_UID, "0732884216", "Bob", 0.0))
   );
 
-  // Valid single initialization at exact UGX 500,000,000 succeeds
+  // Verified phone owner creates the VIP UGX wallet at exact UGX 500,000,000
   await assertSucceeds(
-    vipRefAlice.set({
+    vipRefOwner.set({
       ownerUid: "ELIJAH_VIP_UGX_0732884216",
       accountNumber: "0732884216",
       name: "Elijah VIP UGX",
@@ -1129,24 +1148,44 @@ test("VIP UGX account 0732884216 preserves exact UGX 500,000,000 and restricts d
     })
   );
 
-  // Random user Bob cannot debit the VIP UGX account
-  const vipRefBob = bobDb.collection("wallet_accounts").doc("elijah_vip_ugx_0732884216");
-  await assertFails(vipRefBob.update({ balance: 499000000, updatedAt: ts }));
-
-  // Random user Bob can send an incoming credit (strictly increasing balance)
-  await assertSucceeds(vipRefBob.update({ balance: 500050000, updatedAt: ts }));
-
-  // Verified phone owner (+256732884216) can debit/spend from the VIP UGX account
+  // Create regular user wallets and Founder's VIP Founder wallet
   await assertSucceeds(
-    vipPhoneOwnerDb.collection("wallet_accounts").doc("elijah_vip_ugx_0732884216").update({
+    aliceDb.collection("wallet_accounts").doc(ALICE_UID).set(validUserWallet(ALICE_UID, "0712884216", "Alice", 0.0))
+  );
+  await assertSucceeds(
+    founderDb.collection("wallet_accounts").doc("founder_uid").set({
+      ...validUserWallet("founder_uid", "0700112233", "Founder", 0.0),
+      tierLabel: "VIP Founder",
+    })
+  );
+
+  // Non-owners cannot get, list unscoped, probe by accountNumber, debit, or credit the VIP UGX account
+  await assertFails(vipRefAlice.get());
+  await assertFails(vipRefBob.get());
+  await assertFails(aliceDb.collection("wallet_accounts").get());
+  await assertFails(aliceDb.collection("wallet_accounts").where("accountNumber", "==", "0732884216").get());
+  await assertFails(vipRefBob.update({ balance: 499000000, updatedAt: ts }));
+  await assertFails(vipRefBob.update({ balance: 500050000, updatedAt: ts }));
+
+  // Non-owners cannot get Founder's VIP Founder wallet doc either
+  await assertFails(aliceDb.collection("wallet_accounts").doc("founder_uid").get());
+
+  // Non-owner can still read and list their own wallet
+  await assertSucceeds(aliceDb.collection("wallet_accounts").doc(ALICE_UID).get());
+  await assertSucceeds(aliceDb.collection("wallet_accounts").where("ownerUid", "==", ALICE_UID).get());
+
+  // Verified phone owner (+256732884216) and founder email can read, list, and update the VIP UGX account
+  await assertSucceeds(vipRefOwner.get());
+  await assertSucceeds(vipPhoneOwnerDb.collection("wallet_accounts").get());
+  await assertSucceeds(
+    vipRefOwner.update({
       balance: 499050000,
       updatedAt: ts,
     })
   );
-
-  // Verified founder email can also manage the VIP UGX account
+  await assertSucceeds(vipRefFounder.get());
   await assertSucceeds(
-    founderDb.collection("wallet_accounts").doc("elijah_vip_ugx_0732884216").update({
+    vipRefFounder.update({
       balance: 499000000,
       updatedAt: ts,
     })

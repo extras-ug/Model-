@@ -370,7 +370,10 @@ fun ServicesScreen(
 
                     val vipUgxWallet = remember(people, bankAccount) {
                         people.firstOrNull {
-                            it.accountNumber == "0732884216" || it.currency.equals("UGX", ignoreCase = true)
+                            it.isOwner && (
+                                it.id == com.example.data.repository.VibeReelRepository.VIP_UGX_ACCOUNT_ID ||
+                                    it.accountNumber == com.example.data.repository.VibeReelRepository.VIP_UGX_ACCOUNT_NUMBER
+                                )
                         }?.takeIf { it.accountNumber != bankAccount?.accountNumber }
                     }
                     if (vipUgxWallet != null) {

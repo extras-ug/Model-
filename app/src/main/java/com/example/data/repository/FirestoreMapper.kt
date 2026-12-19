@@ -186,8 +186,16 @@ internal object FirestoreMapper {
         val ownerUid = doc.getString("ownerUid") ?: doc.id
         val isTreasury = doc.getBoolean("isTreasury") ?: false
         val isVipUgxAccount = doc.id == VibeReelRepository.VIP_UGX_ACCOUNT_ID ||
-            ownerUid == VibeReelRepository.VIP_UGX_OWNER_UID
-        val ownsVipUgx = isVipUgxAccount && VibeReelRepository.isVipUgxOwner(currentPhoneE164, currentEmail)
+            ownerUid == VibeReelRepository.VIP_UGX_OWNER_UID ||
+            doc.getString("accountNumber") == VibeReelRepository.VIP_UGX_ACCOUNT_NUMBER
+        val tierLabel = doc.getString("tierLabel").orEmpty()
+        val isVipFounderAccount = tierLabel == VibeReelRepository.VIP_TIER_LABEL ||
+            tierLabel == VibeReelRepository.VIP_UGX_TIER_LABEL
+        val isVerifiedVipOwner = VibeReelRepository.isVipUgxOwner(currentPhoneE164, currentEmail)
+        val ownsVipUgx = isVipUgxAccount && isVerifiedVipOwner
+        // Never expose VIP wallet accounts to anyone other than the verified owner
+        if (isVipUgxAccount && !ownsVipUgx) return null
+        if (isVipFounderAccount && ownerUid != currentUid && !isVerifiedVipOwner) return null
         val currency = doc.getString("currency") ?: "USD"
         return PersonAccount(
             id = doc.id,

@@ -145,7 +145,6 @@ fun AuthScreen(
         PhoneLoginHelper.formatPhoneDisplay(phoneInput, defaultDialDigits)
     }
     val previewId = remember(previewE164) { PhoneLoginHelper.normalizePhoneAsAccountId(previewE164) }
-    val isVipNumber = remember(phoneInput) { PhoneLoginHelper.isVipPhoneNumber(phoneInput) }
 
     fun persistCountryAndPhone(rawPhone: String) {
         val activeCountry = if (rawPhone.trim().startsWith("+")) {
@@ -677,7 +676,7 @@ fun AuthScreen(
                         }
                     },
                     label = { Text("Phone number") },
-                    placeholder = { Text("0732884216 or ${resolvedCountry.dialCode}…", color = MistGray) },
+                    placeholder = { Text("0712345678 or ${resolvedCountry.dialCode}…", color = MistGray) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Rounded.Phone,
@@ -718,12 +717,12 @@ fun AuthScreen(
                 if (isPhoneValid && !isDuplicatePhoneError) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isVipNumber) WarningAmber.copy(alpha = 0.14f) else SuccessMint.copy(alpha = 0.12f),
+                        color = SuccessMint.copy(alpha = 0.12f),
                         modifier = Modifier
                             .fillMaxWidth()
                             .border(
                                 1.dp,
-                                if (isVipNumber) WarningAmber.copy(alpha = 0.55f) else SuccessMint.copy(alpha = 0.45f),
+                                SuccessMint.copy(alpha = 0.45f),
                                 RoundedCornerShape(12.dp)
                             )
                             .testTag("login_id_preview_card")
@@ -737,9 +736,9 @@ fun AuthScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Icon(
-                                    imageVector = if (isVipNumber) Icons.Rounded.VerifiedUser else Icons.Rounded.CheckCircle,
+                                    imageVector = Icons.Rounded.CheckCircle,
                                     contentDescription = null,
-                                    tint = if (isVipNumber) WarningAmber else SuccessMint,
+                                    tint = SuccessMint,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
@@ -750,13 +749,9 @@ fun AuthScreen(
                                 )
                             }
                             Text(
-                                text = if (isVipNumber) {
-                                    "VIP Account • 0732884216 • UGX 500,000,000"
-                                } else {
-                                    "Elijah ID: $previewId • Currency: ${resolvedCountry.currencyCode}"
-                                },
+                                text = "Elijah ID: $previewId • Currency: ${resolvedCountry.currencyCode}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isVipNumber) WarningAmber else MistGray
+                                color = MistGray
                             )
                         }
                     }

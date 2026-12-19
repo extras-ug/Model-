@@ -1117,13 +1117,33 @@ class ExampleUnitTest {
         val myWalletId = GuestLocalStore.GUEST_USER_ID
         store.requestTreasuryDisbursement(myWalletId, 100.0, "Test balance").getOrThrow()
 
-        // Sending via any formatted phone resolves the VIP UGX wallet (0732884216)
+        // Non-owner guest cannot see or probe the VIP UGX wallet
+        val nonOwnerPeople = store.observePeople().first()
+        assertFalse(
+            "Non-owner should not see VIP UGX wallet ID",
+            nonOwnerPeople.any { it.id == VibeReelRepository.VIP_UGX_ACCOUNT_ID }
+        )
+        assertFalse(
+            "Non-owner should not see VIP UGX account number",
+            nonOwnerPeople.any { it.accountNumber == VibeReelRepository.VIP_UGX_ACCOUNT_NUMBER }
+        )
         val formattedTargets = listOf("+256 732 884 216", "+256732884216", "256732884216", "0732884216", "732884216")
         for (target in formattedTargets) {
+            assertTrue(
+                "Expected formatted phone '$target' to match canonical VIP phone",
+                com.example.auth.PhoneLoginHelper.matchesRegisteredPhone(VibeReelRepository.VIP_UGX_ACCOUNT_NUMBER, target)
+            )
             val res = store.transferByAccountId(myWalletId, target, 1.0, "Test $target")
-            assertTrue("Expected transfer to '$target' to succeed: ${res.exceptionOrNull()?.message}", res.isSuccess)
-            assertEquals(VibeReelRepository.VIP_UGX_ACCOUNT_NUMBER, res.getOrThrow().accountNumber)
+            assertTrue("Expected non-owner transfer probe to '$target' to fail", res.isFailure)
         }
+
+        // Verified VIP owner phone login reveals the VIP UGX wallet exclusively to the owner
+        store.applyLoginPhone("+256732884216", "UGX")
+        val ownerPeople = store.observePeople().first()
+        assertTrue(
+            "VIP owner should see VIP UGX wallet",
+            ownerPeople.any { it.id == VibeReelRepository.VIP_UGX_ACCOUNT_ID && it.isOwner }
+        )
     }
 
     @Test

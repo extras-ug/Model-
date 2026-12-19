@@ -238,7 +238,7 @@ fun AddEditContactSheet(
                 value = phoneInput,
                 onValueChange = { if (it.length <= 32) phoneInput = it },
                 label = { Text("Phone or Account ID") },
-                placeholder = { Text("+1 555 010 2030 or 0732884216", color = MistGray) },
+                placeholder = { Text("+1 555 010 2030 or 0712345678", color = MistGray) },
                 leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null, tint = MistGray) },
                 trailingIcon = {
                     val status = phoneFieldCheck

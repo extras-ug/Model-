@@ -213,21 +213,32 @@ class VibeReelRepository(
                 handleFirestoreError(error as Exception, OperationType.GET, "wallet_accounts/$userId")
             }
 
-    fun observePeople(): Flow<List<PersonAccount>> =
-        guestStore?.observePeople() ?: walletAccountsCol()
+    fun observePeople(): Flow<List<PersonAccount>> {
+        guestStore?.let { return it.observePeople() }
+        val currentUser = Firebase.auth.currentUser
+        val uid = currentUser?.uid ?: userId
+        val phone = currentUser?.phoneNumber
+        val email = currentUser?.email
+        val isOwnerViewer = isVipUgxOwner(phone, email)
+        val query = if (isOwnerViewer) {
+            walletAccountsCol()
+        } else {
+            // Non-owners only ever query their own wallet so VIP accounts are never listed or exposed
+            walletAccountsCol().whereEqualTo("ownerUid", uid)
+        }
+        return query
             .snapshots()
             .map { snap ->
-                val currentUser = Firebase.auth.currentUser
-                val uid = currentUser?.uid ?: userId
-                val phone = currentUser?.phoneNumber
-                val email = currentUser?.email
+                val activeUser = Firebase.auth.currentUser
+                val activeUid = activeUser?.uid ?: uid
+                val activePhone = activeUser?.phoneNumber ?: phone
+                val activeEmail = activeUser?.email ?: email
                 snap.documents
-                    .mapNotNull { FirestoreMapper.toWalletPersonAccount(it, uid, phone, email) }
-                    .filterNot { it.isTreasury }
+                    .mapNotNull { FirestoreMapper.toWalletPersonAccount(it, activeUid, activePhone, activeEmail) }
+                    .filter { !it.isTreasury && it.isOwner }
                     .sortedWith(
-                        compareByDescending<PersonAccount> { it.id == uid }
+                        compareByDescending<PersonAccount> { it.id == activeUid }
                             .thenByDescending { it.id == VIP_UGX_ACCOUNT_ID }
-                            .thenByDescending { it.isOwner }
                             .thenBy { it.createdAt }
                     )
             }
@@ -235,6 +246,7 @@ class VibeReelRepository(
                 if (error is CancellationException) throw error
                 handleFirestoreError(error as Exception, OperationType.LIST, "wallet_accounts")
             }
+    }
 
     fun observeTransactions(): Flow<List<BankTransaction>> {
         guestStore?.let { return it.observeTransactions() }
@@ -541,31 +553,33 @@ class VibeReelRepository(
                 ).await()
             }
 
-            // 2b. Preserve the dedicated VIP UGX account on 0732884216 (UGX 500,000,000) alongside the USD VIP Founder account
-            runCatching {
-                val vipUgxSnap = vipUgxRef().get().await()
-                if (!vipUgxSnap.exists()) {
-                    vipUgxRef().set(
-                        mapOf(
-                            "ownerUid" to VIP_UGX_OWNER_UID,
-                            "accountNumber" to VIP_UGX_ACCOUNT_NUMBER,
-                            "name" to VIP_UGX_NAME,
-                            "handle" to "@vip_ugx",
-                            "tierLabel" to VIP_UGX_TIER_LABEL,
-                            "balance" to VIP_UGX_STARTING_BALANCE,
-                            "currency" to VIP_UGX_CURRENCY,
-                            "isTreasury" to false,
-                            "cardFrozen" to false,
-                            "virtualCardLast4" to "4216",
-                            "monthlySpendLimit" to 100_000_000.0,
-                            "accentColorHex" to "#F59E0B",
-                            "createdAt" to FieldValue.serverTimestamp(),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    ).await()
+            // 2b. Preserve the dedicated private VIP UGX account strictly when the verified owner signs in
+            if (isVipUgxOwner(cleanPhone, resolvedEmail)) {
+                runCatching {
+                    val vipUgxSnap = vipUgxRef().get().await()
+                    if (!vipUgxSnap.exists()) {
+                        vipUgxRef().set(
+                            mapOf(
+                                "ownerUid" to VIP_UGX_OWNER_UID,
+                                "accountNumber" to VIP_UGX_ACCOUNT_NUMBER,
+                                "name" to VIP_UGX_NAME,
+                                "handle" to "@vip_ugx",
+                                "tierLabel" to VIP_UGX_TIER_LABEL,
+                                "balance" to VIP_UGX_STARTING_BALANCE,
+                                "currency" to VIP_UGX_CURRENCY,
+                                "isTreasury" to false,
+                                "cardFrozen" to false,
+                                "virtualCardLast4" to "4216",
+                                "monthlySpendLimit" to 100_000_000.0,
+                                "accentColorHex" to "#F59E0B",
+                                "createdAt" to FieldValue.serverTimestamp(),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        ).await()
+                    }
+                }.onFailure { err ->
+                    Log.w(TAG, "VIP UGX account preservation check skipped", err)
                 }
-            }.onFailure { err ->
-                Log.w(TAG, "VIP UGX account preservation check skipped", err)
             }
 
             // 3. Ensure every wallet starts strictly at 0; only VIP Founder receives the USD VIP starting disbursement from Treasury
@@ -1356,12 +1370,14 @@ class VibeReelRepository(
         return try {
             val uid = requireUid()
             val cleanId = newAccountId.trim().replace(Regex("[^a-zA-Z0-9_-]"), "").take(24)
-            require(cleanId.length >= 4) { "Account ID must be at least 4 characters (e.g. 0732884216)" }
+            require(cleanId.length >= 4) { "Account ID must be at least 4 characters" }
             require(cleanId != TREASURY_ACCOUNT_NUMBER) { "That Account ID is reserved" }
-            require(cleanId != VIP_UGX_ACCOUNT_NUMBER) { "Account ID 0732884216 is reserved for the VIP UGX account" }
+            require(cleanId != VIP_UGX_ACCOUNT_NUMBER) { "That Account ID is reserved" }
 
-            val existing = walletAccountsCol().whereEqualTo("accountNumber", cleanId).limit(1).get().await()
-            if (!existing.isEmpty && existing.documents.first().id != uid) {
+            val existing = runCatching {
+                walletAccountsCol().whereEqualTo("accountNumber", cleanId).limit(1).get().await()
+            }.getOrNull()
+            if (existing != null && !existing.isEmpty && existing.documents.first().id != uid) {
                 return Result.failure(IllegalArgumentException("Account ID $cleanId is already claimed by another user"))
             }
             myWalletRef().update(
@@ -1697,11 +1713,7 @@ class VibeReelRepository(
             val canSpendFromVipUgx = fromAccountId == VIP_UGX_ACCOUNT_ID &&
                 isVipUgxOwner(currentUser?.phoneNumber, currentUser?.email)
             require(fromAccountId == uid || canSpendFromVipUgx) {
-                if (fromAccountId == VIP_UGX_ACCOUNT_ID) {
-                    "Verify phone number +256732884216 or sign in as the VIP owner to send from the VIP UGX account"
-                } else {
-                    "You can only transfer funds from your own wallet"
-                }
+                "You can only transfer funds from your own wallet"
             }
 
             val rounded = roundCents(amount)
@@ -1799,13 +1811,25 @@ class VibeReelRepository(
                 com.example.auth.PhoneLoginHelper.formatPhoneDisplay(formattedPhone, senderDialDigits)
             } else cleanAccountId
 
+            val currentUser = Firebase.auth.currentUser
+            val viewerIsVipOwner = isVipUgxOwner(currentUser?.phoneNumber, currentUser?.email)
+            val targetsVipNumber = cleanAccountId == VIP_UGX_ACCOUNT_NUMBER ||
+                (isPhoneLike && com.example.auth.PhoneLoginHelper.isVipPhoneNumber(rawRecipient))
+            if (targetsVipNumber && !viewerIsVipOwner) {
+                return Result.failure(
+                    IllegalStateException("No registered user holds $displayTarget. Have the recipient sign in with that phone number.")
+                )
+            }
+
             var recipientDoc = if (cleanAccountId.isNotEmpty()) {
-                walletAccountsCol().whereEqualTo("accountNumber", cleanAccountId).limit(1).get().await()
-                    .documents.firstOrNull()
+                runCatching {
+                    walletAccountsCol().whereEqualTo("accountNumber", cleanAccountId).limit(1).get().await()
+                        .documents.firstOrNull()
+                }.getOrNull()
             } else null
 
             if (recipientDoc == null && isPhoneLike) {
-                // 1. Canonical phone lookup directory match (handles +256 732 884 216, +256732884216, 256732884216, 0732884216, 732884216)
+                // 1. Canonical phone lookup directory match
                 val pKey = UserLookupHelper.phoneKey(formattedPhone.ifBlank { rawRecipient })
                 if (isValidDocId(pKey)) {
                     val lookupDoc = runCatching { userLookupCol().document(pKey).get().await() }.getOrNull()
@@ -1815,8 +1839,10 @@ class VibeReelRepository(
                         recipientDoc = if (byId != null && byId.exists()) {
                             byId
                         } else {
-                            walletAccountsCol().whereEqualTo("ownerUid", ownerUid).limit(1).get().await()
-                                .documents.firstOrNull()
+                            runCatching {
+                                walletAccountsCol().whereEqualTo("ownerUid", ownerUid).limit(1).get().await()
+                                    .documents.firstOrNull()
+                            }.getOrNull()
                         }
                     }
                 }
@@ -1827,8 +1853,10 @@ class VibeReelRepository(
                     val candidates = linkedSetOf(e164NoPlus, rawDigits, formattedPhone, localWithZero)
                         .filter { it.isNotBlank() && it != cleanAccountId }
                     for (alt in candidates) {
-                        val snap = walletAccountsCol().whereEqualTo("accountNumber", alt).limit(1).get().await()
-                        if (!snap.isEmpty) {
+                        val snap = runCatching {
+                            walletAccountsCol().whereEqualTo("accountNumber", alt).limit(1).get().await()
+                        }.getOrNull()
+                        if (snap != null && !snap.isEmpty) {
                             recipientDoc = snap.documents.first()
                             break
                         }
@@ -1841,8 +1869,14 @@ class VibeReelRepository(
                     IllegalStateException("No registered user holds $displayTarget. Have the recipient sign in with that phone number.")
                 )
             }
-            val recipient = FirestoreMapper.toWalletPersonAccount(recipientDoc, uid)
-                ?: return Result.failure(IllegalStateException("Recipient wallet invalid"))
+            val recipient = FirestoreMapper.toWalletPersonAccount(
+                recipientDoc,
+                uid,
+                currentUser?.phoneNumber,
+                currentUser?.email
+            ) ?: return Result.failure(
+                IllegalStateException("No registered user holds $displayTarget. Have the recipient sign in with that phone number.")
+            )
             require(recipient.id != fromAccountId) { "Recipient ID must be different from sender" }
 
             transferBetweenPeople(
@@ -1936,11 +1970,7 @@ class VibeReelRepository(
             val canSpendFromVipUgx = walletDocId == VIP_UGX_ACCOUNT_ID &&
                 isVipUgxOwner(currentUser?.phoneNumber, currentUser?.email)
             require(walletDocId == uid || canSpendFromVipUgx) {
-                if (walletDocId == VIP_UGX_ACCOUNT_ID) {
-                    "Verify phone number +256732884216 or sign in as the VIP owner to spend from the VIP UGX account"
-                } else {
-                    "You can only pay from your own wallet"
-                }
+                "You can only pay from your own wallet"
             }
 
             val walletRef = walletAccountsCol().document(walletDocId)

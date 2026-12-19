@@ -132,7 +132,7 @@ fun BankingSectionContent(
     var transferPresetFromId by remember { mutableStateOf<String?>(null) }
     var transferPresetToId by remember { mutableStateOf<String?>(null) }
 
-    val visiblePeople = remember(people) { people.filter { !it.isTreasury } }
+    val visiblePeople = remember(people) { people.filter { !it.isTreasury && it.isOwner } }
     val ownerWallet = remember(visiblePeople) { visiblePeople.firstOrNull { it.isOwner } }
     val selectedPerson = remember(visiblePeople, selectedPersonId, ownerWallet) {
         visiblePeople.firstOrNull { it.id == selectedPersonId } ?: ownerWallet ?: visiblePeople.firstOrNull()
@@ -328,14 +328,18 @@ fun BankingSectionContent(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    val isOwnVipUgx = person.isOwner && (
+                                        person.id == com.example.data.repository.VibeReelRepository.VIP_UGX_ACCOUNT_ID ||
+                                            person.accountNumber == com.example.data.repository.VibeReelRepository.VIP_UGX_ACCOUNT_NUMBER
+                                        )
                                     Text(
                                         text = when {
-                                            person.currency.equals("UGX", ignoreCase = true) -> "VIP • UGX"
+                                            isOwnVipUgx -> "VIP • UGX"
                                             person.isOwner -> "MY WALLET"
                                             else -> person.handle
                                         },
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (person.currency.equals("UGX", ignoreCase = true)) WarningAmber else MistGray,
+                                        color = if (isOwnVipUgx) WarningAmber else MistGray,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -600,13 +604,13 @@ fun BankingSectionContent(
                         value = recipientAccountIdInput,
                         onValueChange = { recipientAccountIdInput = it.filter { ch -> ch.isLetterOrDigit() || ch == '+' || ch == ' ' || ch == '-' || ch == '_' } },
                         label = { Text("Recipient Phone or Account ID") },
-                        placeholder = { Text("+256 732 884 216 or 0732884216") },
+                        placeholder = { Text("+256 712 345 678 or 0712345678") },
                         supportingText = {
                             Text(
                                 text = when {
                                     isSendingToSelf -> "Enter a recipient number different from your own wallet ID"
                                     matchedPerson != null -> "Verified Wallet: ${matchedPerson.name} (${matchedPerson.handle})"
-                                    cleanRecipientId.isNotEmpty() -> "Accepts formatted phone (+256 732 884 216), local (07...), or Account ID"
+                                    cleanRecipientId.isNotEmpty() -> "Accepts formatted phone (+256 712 345 678), local (07...), or Account ID"
                                     else -> "Enter the recipient's registered phone number or Account ID"
                                 },
                                 color = if (isSendingToSelf) PulseCoral else if (matchedPerson != null) SuccessMint else MistGray
@@ -729,8 +733,8 @@ fun BankingSectionContent(
                     OutlinedTextField(
                         value = newIdInput,
                         onValueChange = { newIdInput = it.filter { ch -> ch.isLetterOrDigit() || ch == '-' || ch == '_' }.take(24) },
-                        label = { Text("Account ID (e.g. 0732884216)") },
-                        placeholder = { Text("0732884216") },
+                        label = { Text("Account ID (e.g. 0712345678)") },
+                        placeholder = { Text("0712345678") },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()

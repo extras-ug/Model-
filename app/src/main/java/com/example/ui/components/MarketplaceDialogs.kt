@@ -437,7 +437,7 @@ fun PayFirstCheckoutDialog(
                         )
                     },
                     placeholder = {
-                        Text(if (paymentMethod == "MOBILE_MONEY") "No registered phone number" else "0732884216")
+                        Text(if (paymentMethod == "MOBILE_MONEY") "No registered phone number" else "0712345678")
                     },
                     leadingIcon = {
                         Icon(

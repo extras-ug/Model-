@@ -660,7 +660,7 @@ class MarketplaceRepository(
             if (walletDocId == VibeReelRepository.VIP_UGX_ACCOUNT_ID) {
                 val curUser = Firebase.auth.currentUser
                 require(VibeReelRepository.isVipUgxOwner(curUser?.phoneNumber, curUser?.email)) {
-                    "Verify VIP phone +256732884216 to pay from the VIP account."
+                    "You can only pay from your own wallet."
                 }
             } else {
                 require(walletDocId == buyerUid) { "You can only pay from your own wallet." }
@@ -1148,7 +1148,7 @@ class MarketplaceRepository(
             if (walletDocId == VibeReelRepository.VIP_UGX_ACCOUNT_ID) {
                 val curUser = Firebase.auth.currentUser
                 require(VibeReelRepository.isVipUgxOwner(curUser?.phoneNumber, curUser?.email)) {
-                    "Verify VIP phone +256732884216 to pay from the VIP account."
+                    "You can only pay from your own wallet."
                 }
             } else {
                 require(walletDocId == buyerUid) { "You can only pay from your own wallet." }
