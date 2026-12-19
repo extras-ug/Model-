@@ -141,7 +141,10 @@ fun AuthScreen(
     val previewE164 = remember(phoneInput, defaultDialDigits) {
         PhoneLoginHelper.toE164Phone(phoneInput, defaultDialDigits)
     }
-    val previewId = remember(phoneInput) { PhoneLoginHelper.normalizePhoneAsAccountId(phoneInput) }
+    val previewDisplay = remember(phoneInput, defaultDialDigits) {
+        PhoneLoginHelper.formatPhoneDisplay(phoneInput, defaultDialDigits)
+    }
+    val previewId = remember(previewE164) { PhoneLoginHelper.normalizePhoneAsAccountId(previewE164) }
     val isVipNumber = remember(phoneInput) { PhoneLoginHelper.isVipPhoneNumber(phoneInput) }
 
     fun persistCountryAndPhone(rawPhone: String) {
@@ -173,7 +176,7 @@ fun AuthScreen(
             return
         }
         isLoading = true
-        persistCountryAndPhone(clean)
+        persistCountryAndPhone(e164)
         scope.launch {
             CloudflareAuthClient.registerWithPhoneNoSms(
                 context = context,
@@ -181,7 +184,10 @@ fun AuthScreen(
                 displayName = displayNameInput.trim(),
                 countryIso = resolvedCountry.isoCode
             ).onSuccess { session ->
-                val confirmed = session.user.phone.ifBlank { e164 }
+                val confirmed = PhoneLoginHelper.toE164Phone(
+                    session.user.phone.ifBlank { e164 },
+                    defaultDialDigits
+                )
                 persistCountryAndPhone(confirmed)
                 onCloudflareAuthenticated(session)
             }.onFailure { err ->
@@ -737,7 +743,7 @@ fun AuthScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "Number: $previewE164",
+                                    text = "Number: $previewDisplay",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = Color.White,
                                     fontWeight = FontWeight.SemiBold

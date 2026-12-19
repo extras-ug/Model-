@@ -854,20 +854,21 @@ class MarketplaceRepository(
         require(item.stock >= qty) { "Only ${item.stock} left in stock." }
         val cleanAddress = deliveryAddress.trim().take(200)
         require(cleanAddress.length >= 4) { "Enter a delivery address before paying." }
+        val viewerCountry = CountryCurrencyHelper.findByIso(viewerCountryIso) ?: CountryCurrencyHelper.defaultUganda
+        val dialDigits = viewerCountry.dialCode.filter { it.isDigit() }.ifBlank { "256" }
         val enforcedRegPhone = registeredPhone.trim()
         require(enforcedRegPhone.isNotBlank()) {
             "Register and verify your phone number in Profile before paying with ELIJAH."
         }
         if (paymentPhone.isNotBlank()) {
             require(com.example.auth.PhoneLoginHelper.matchesRegisteredPhone(enforcedRegPhone, paymentPhone)) {
-                "Funds can only be moved on your registered phone number (${ObPayClient.formatPhoneForDisplay(enforcedRegPhone)})."
+                "Funds can only be moved on your registered phone number (${ObPayClient.formatPhoneForDisplay(enforcedRegPhone, dialDigits)})."
             }
         }
-        val cleanPhone = enforcedRegPhone.take(25)
-        require(cleanPhone.count { it.isDigit() } in 9..15) { "Enter a valid ELIJAH phone number." }
+        val intlPhone = ObPayClient.toInternationalPhone(enforcedRegPhone, dialDigits).take(25)
+        require(intlPhone.count { it.isDigit() } in 9..15) { "Enter a valid ELIJAH phone number." }
         val cleanNote = deliveryNote.trim().take(160)
 
-        val viewerCountry = CountryCurrencyHelper.findByIso(viewerCountryIso) ?: CountryCurrencyHelper.defaultUganda
         val unitUgx = com.example.data.model.MarketPricingHelper.countryAdjustedUgx(
             baseUgx = item.priceUgx,
             originCountryIso = item.originCountryIso,
@@ -882,7 +883,7 @@ class MarketplaceRepository(
         val ref = ObPayClient.generateReference()
 
         val collectResult = ObPayClient.collectPaymentParsed(
-            phone = cleanPhone,
+            phone = intlPhone,
             amount = totalUgx,
             customerName = buyerName.ifBlank { "Elijah Buyer" },
             customerEmail = buyerEmail.ifBlank { "buyer@elijah.app" },
@@ -902,7 +903,6 @@ class MarketplaceRepository(
         val orderId = "mord_${UUID.randomUUID().toString().replace("-", "").take(14)}"
         val now = System.currentTimeMillis()
         val participants = listOf(buyerUid, item.sellerUid).distinct()
-        val intlPhone = ObPayClient.toInternationalPhone(cleanPhone)
 
         if (isGuestMode) {
             if (isPaid) {

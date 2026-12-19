@@ -569,11 +569,18 @@ fun BankingSectionContent(
         var noteInput by remember { mutableStateOf("") }
 
         val fromPerson = people.firstOrNull { it.id == fromId }
-        val cleanRecipientId = recipientAccountIdInput.trim().replace(" ", "")
-        val matchedPerson = people.firstOrNull {
-            it.id != fromId && it.accountNumber.equals(cleanRecipientId, ignoreCase = true)
+        val cleanRecipientInput = recipientAccountIdInput.trim()
+        val cleanRecipientId = cleanRecipientInput.replace(" ", "")
+        val matchedPerson = people.firstOrNull { person ->
+            person.id != fromId && (
+                person.accountNumber.equals(cleanRecipientId, ignoreCase = true) ||
+                    com.example.auth.PhoneLoginHelper.matchesRegisteredPhone(person.accountNumber, cleanRecipientInput)
+                )
         }
-        val isSendingToSelf = fromPerson != null && fromPerson.accountNumber.equals(cleanRecipientId, ignoreCase = true)
+        val isSendingToSelf = fromPerson != null && (
+            fromPerson.accountNumber.equals(cleanRecipientId, ignoreCase = true) ||
+                com.example.auth.PhoneLoginHelper.matchesRegisteredPhone(fromPerson.accountNumber, cleanRecipientInput)
+            )
 
         AlertDialog(
             onDismissRequest = { showTransferDialog = false },
@@ -591,16 +598,16 @@ fun BankingSectionContent(
 
                     OutlinedTextField(
                         value = recipientAccountIdInput,
-                        onValueChange = { recipientAccountIdInput = it.filter { ch -> ch.isLetterOrDigit() || ch == '-' || ch == '_' } },
-                        label = { Text("Recipient Registered ID (e.g. 0732884216)") },
-                        placeholder = { Text("0732884216") },
+                        onValueChange = { recipientAccountIdInput = it.filter { ch -> ch.isLetterOrDigit() || ch == '+' || ch == ' ' || ch == '-' || ch == '_' } },
+                        label = { Text("Recipient Phone or Account ID") },
+                        placeholder = { Text("+256 732 884 216 or 0732884216") },
                         supportingText = {
                             Text(
                                 text = when {
-                                    isSendingToSelf -> "Enter a recipient ID different from your own wallet ID"
+                                    isSendingToSelf -> "Enter a recipient number different from your own wallet ID"
                                     matchedPerson != null -> "Verified Wallet: ${matchedPerson.name} (${matchedPerson.handle})"
-                                    cleanRecipientId.isNotEmpty() -> "Transfers only settle to a real registered user wallet"
-                                    else -> "Enter the recipient's registered Account ID"
+                                    cleanRecipientId.isNotEmpty() -> "Accepts formatted phone (+256 732 884 216), local (07...), or Account ID"
+                                    else -> "Enter the recipient's registered phone number or Account ID"
                                 },
                                 color = if (isSendingToSelf) PulseCoral else if (matchedPerson != null) SuccessMint else MistGray
                             )
@@ -618,7 +625,8 @@ fun BankingSectionContent(
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(otherAccounts, key = { "to_${it.id}" }) { person ->
                                 FilterChip(
-                                    selected = cleanRecipientId.equals(person.accountNumber, ignoreCase = true),
+                                    selected = cleanRecipientId.equals(person.accountNumber, ignoreCase = true) ||
+                                        com.example.auth.PhoneLoginHelper.matchesRegisteredPhone(person.accountNumber, cleanRecipientInput),
                                     onClick = { recipientAccountIdInput = person.accountNumber },
                                     label = { Text("${person.name} • ${person.accountNumber}") }
                                 )

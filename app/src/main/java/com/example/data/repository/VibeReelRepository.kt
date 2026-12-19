@@ -465,9 +465,17 @@ class VibeReelRepository(
         phoneHint: String? = null,
         currencyHint: String? = null
     ): Result<String> {
-        val cleanPhone = phoneHint?.trim()?.take(32).orEmpty()
+        val rawPhone = phoneHint?.trim()?.take(32).orEmpty()
+        val currencyCountry = CountryCurrencyHelper.findByCurrency(currencyHint)
+            ?: if (rawPhone.isNotBlank()) CountryCurrencyHelper.resolveFromPhone(rawPhone) else CountryCurrencyHelper.defaultUganda
+        val dialDigits = currencyCountry.dialCode.filter { it.isDigit() }.ifBlank { "256" }
+        val cleanPhone = if (rawPhone.isNotBlank() && com.example.auth.PhoneLoginHelper.isValidLoginPhone(rawPhone)) {
+            com.example.auth.PhoneLoginHelper.toE164Phone(rawPhone, dialDigits).take(32)
+        } else {
+            rawPhone
+        }
         val resolvedCurrency = currencyHint?.trim()?.uppercase()?.takeIf { it.length == 3 }
-            ?: CountryCurrencyHelper.resolveFromPhone(cleanPhone).currencyCode
+            ?: CountryCurrencyHelper.resolveFromPhone(cleanPhone, currencyCountry).currencyCode
         if (guestStore != null) {
             val id = guestStore.applyLoginPhone(cleanPhone, resolvedCurrency)
             return Result.success(id)
@@ -1731,17 +1739,67 @@ class VibeReelRepository(
         }
         return try {
             val uid = requireUid()
-            val cleanAccountId = recipientAccountId.trim().replace(Regex("[^a-zA-Z0-9_-]"), "").take(24)
-            require(cleanAccountId.isNotEmpty()) { "Enter a registered Account ID (e.g. 0732884216)" }
+            val rawRecipient = recipientAccountId.trim()
+            val cleanAccountId = rawRecipient.replace(Regex("[^a-zA-Z0-9_-]"), "").take(24)
+            val rawDigits = com.example.auth.PhoneLoginHelper.normalizePhoneDigits(rawRecipient)
+            val isPhoneLike = rawDigits.length >= 6 && rawRecipient.none { it.isLetter() }
+            require(cleanAccountId.isNotEmpty() || isPhoneLike) {
+                "Enter a formatted phone number (e.g. +256 732 884 216) or Account ID"
+            }
             require(amount > 0.0) { "Amount must be greater than zero" }
 
-            val matchingSnap = walletAccountsCol().whereEqualTo("accountNumber", cleanAccountId).limit(1).get().await()
-            if (matchingSnap.isEmpty) {
+            val senderSnap = runCatching { walletAccountsCol().document(fromAccountId).get().await() }.getOrNull()
+            val senderDialDigits = CountryCurrencyHelper.findByCurrency(senderSnap?.getString("currency"))
+                ?.dialCode?.filter { it.isDigit() }?.ifBlank { "256" } ?: "256"
+            val formattedPhone = if (isPhoneLike) {
+                com.example.auth.PhoneLoginHelper.toE164Phone(rawRecipient, senderDialDigits)
+            } else ""
+            val displayTarget = if (formattedPhone.isNotBlank()) {
+                com.example.auth.PhoneLoginHelper.formatPhoneDisplay(formattedPhone, senderDialDigits)
+            } else cleanAccountId
+
+            var recipientDoc = if (cleanAccountId.isNotEmpty()) {
+                walletAccountsCol().whereEqualTo("accountNumber", cleanAccountId).limit(1).get().await()
+                    .documents.firstOrNull()
+            } else null
+
+            if (recipientDoc == null && isPhoneLike) {
+                // 1. Canonical phone lookup directory match (handles +256 732 884 216, +256732884216, 256732884216, 0732884216, 732884216)
+                val pKey = UserLookupHelper.phoneKey(formattedPhone.ifBlank { rawRecipient })
+                if (isValidDocId(pKey)) {
+                    val lookupDoc = runCatching { userLookupCol().document(pKey).get().await() }.getOrNull()
+                    val ownerUid = lookupDoc?.getString("ownerUid").orEmpty()
+                    if (ownerUid.isNotBlank() && ownerUid != TREASURY_UID) {
+                        val byId = runCatching { walletAccountsCol().document(ownerUid).get().await() }.getOrNull()
+                        recipientDoc = if (byId != null && byId.exists()) {
+                            byId
+                        } else {
+                            walletAccountsCol().whereEqualTo("ownerUid", ownerUid).limit(1).get().await()
+                                .documents.firstOrNull()
+                        }
+                    }
+                }
+                // 2. Fallback: alternate canonical phone formats directly against wallet accountNumber
+                if (recipientDoc == null) {
+                    val e164NoPlus = formattedPhone.removePrefix("+")
+                    val localWithZero = if (rawDigits.length >= 9) "0${rawDigits.takeLast(9)}" else ""
+                    val candidates = linkedSetOf(e164NoPlus, rawDigits, formattedPhone, localWithZero)
+                        .filter { it.isNotBlank() && it != cleanAccountId }
+                    for (alt in candidates) {
+                        val snap = walletAccountsCol().whereEqualTo("accountNumber", alt).limit(1).get().await()
+                        if (!snap.isEmpty) {
+                            recipientDoc = snap.documents.first()
+                            break
+                        }
+                    }
+                }
+            }
+
+            if (recipientDoc == null) {
                 return Result.failure(
-                    IllegalStateException("No registered user holds Account ID $cleanAccountId. Have the recipient sign in and set their ID.")
+                    IllegalStateException("No registered user holds $displayTarget. Have the recipient sign in with that phone number.")
                 )
             }
-            val recipientDoc = matchingSnap.documents.first()
             val recipient = FirestoreMapper.toWalletPersonAccount(recipientDoc, uid)
                 ?: return Result.failure(IllegalStateException("Recipient wallet invalid"))
             require(recipient.id != fromAccountId) { "Recipient ID must be different from sender" }
@@ -1750,7 +1808,7 @@ class VibeReelRepository(
                 fromAccountId = fromAccountId,
                 toAccountId = recipient.id,
                 amount = roundCents(amount),
-                note = note.ifBlank { "Transfer to ID $cleanAccountId" }
+                note = note.ifBlank { "Transfer to $displayTarget" }
             ).getOrThrow()
 
             if (recipient.ownerUid.isNotBlank() && recipient.ownerUid != uid && !recipient.isTreasury) {
@@ -1758,7 +1816,7 @@ class VibeReelRepository(
                     recipientUid = recipient.ownerUid,
                     type = NotificationType.PAYMENT,
                     title = "Money received: $${"%,.2f".format(roundCents(amount))}",
-                    body = note.ifBlank { "Transfer to Account ID $cleanAccountId" },
+                    body = note.ifBlank { "Transfer to $displayTarget" },
                     targetId = recipient.id
                 )
             }
@@ -4110,12 +4168,17 @@ class VibeReelRepository(
         guestStore?.let { return it.registerMyLookupPhone(phone) }
         return try {
             val uid = requireUid()
-            val cleanPhone = phone.trim().take(32)
-            if (cleanPhone.isNotEmpty() && ContactsHelper.normalizePhoneDigits(cleanPhone).length < 6) {
+            val rawPhone = phone.trim().take(32)
+            if (rawPhone.isNotEmpty() && ContactsHelper.normalizePhoneDigits(rawPhone).length < 6) {
                 return Result.failure(IllegalArgumentException("Enter a valid phone number (at least 6 digits)"))
             }
             val pSnap = userDoc().get().await()
             val wSnap = myWalletRef().get().await()
+            val dialDigits = CountryCurrencyHelper.findByCurrency(wSnap.getString("currency"))
+                ?.dialCode?.filter { it.isDigit() }?.ifBlank { "256" } ?: "256"
+            val cleanPhone = if (rawPhone.isNotEmpty()) {
+                com.example.auth.PhoneLoginHelper.toE164Phone(rawPhone, dialDigits).take(32)
+            } else ""
             userDoc().update(
                 mapOf(
                     "lookupPhone" to cleanPhone,

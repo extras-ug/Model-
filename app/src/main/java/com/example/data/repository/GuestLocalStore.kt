@@ -794,12 +794,21 @@ class GuestLocalStore {
         amount: Double,
         note: String
     ): Result<PersonAccount> {
-        val cleanId = recipientAccountId.trim().replace(Regex("[^a-zA-Z0-9_-]"), "").take(24)
-        if (cleanId.isEmpty()) return Result.failure(IllegalArgumentException("Enter an Account ID"))
-        val to = _wallets.value.firstOrNull { it.accountNumber == cleanId }
-            ?: return Result.failure(
-                IllegalStateException("Guest Mode only holds your local wallet. Sign in with Google to send money to real users.")
-            )
+        val rawRecipient = recipientAccountId.trim()
+        val cleanId = rawRecipient.replace(Regex("[^a-zA-Z0-9_-]"), "").take(24)
+        val rawDigits = com.example.auth.PhoneLoginHelper.normalizePhoneDigits(rawRecipient)
+        val isPhoneLike = rawDigits.length >= 6 && rawRecipient.none { it.isLetter() }
+        if (cleanId.isEmpty() && !isPhoneLike) {
+            return Result.failure(IllegalArgumentException("Enter a formatted phone number or Account ID"))
+        }
+        val recipientKey = if (isPhoneLike) UserLookupHelper.phoneKey(rawRecipient) else ""
+        val to = _wallets.value.firstOrNull { wallet ->
+            (cleanId.isNotEmpty() && wallet.accountNumber == cleanId) ||
+                (isPhoneLike && com.example.auth.PhoneLoginHelper.matchesRegisteredPhone(wallet.accountNumber, rawRecipient)) ||
+                (recipientKey.isNotEmpty() && UserLookupHelper.phoneKey(wallet.accountNumber) == recipientKey)
+        } ?: return Result.failure(
+            IllegalStateException("Guest Mode only holds your local wallet. Sign in with Google or Phone to send money to real users.")
+        )
         transferBetweenPeople(fromAccountId, to.id, roundCents(amount), note)
             .onFailure { return Result.failure(it) }
         val updated = _wallets.value.firstOrNull { it.id == to.id } ?: to
@@ -1832,10 +1841,19 @@ class GuestLocalStore {
     fun observeMyLookupPhone(): Flow<String> = _myLookupPhone.asStateFlow()
 
     fun applyLoginPhone(phone: String, currencyHint: String? = null): String {
-        val cleanPhone = phone.trim().take(32)
+        val rawPhone = phone.trim().take(32)
+        val currencyCountry = com.example.data.model.CountryCurrencyHelper.findByCurrency(currencyHint)
+            ?: if (rawPhone.isNotBlank()) com.example.data.model.CountryCurrencyHelper.resolveFromPhone(rawPhone)
+            else com.example.data.model.CountryCurrencyHelper.defaultUganda
+        val dialDigits = currencyCountry.dialCode.filter { it.isDigit() }.ifBlank { "256" }
+        val cleanPhone = if (rawPhone.isNotBlank() && com.example.auth.PhoneLoginHelper.isValidLoginPhone(rawPhone)) {
+            com.example.auth.PhoneLoginHelper.toE164Phone(rawPhone, dialDigits).take(32)
+        } else {
+            rawPhone
+        }
         val phoneDigits = ContactsHelper.normalizePhoneDigits(cleanPhone).take(15)
         val resolvedCurrency = currencyHint?.trim()?.uppercase()?.takeIf { it.length == 3 }
-            ?: com.example.data.model.CountryCurrencyHelper.resolveFromPhone(cleanPhone).currencyCode
+            ?: com.example.data.model.CountryCurrencyHelper.resolveFromPhone(cleanPhone, currencyCountry).currencyCode
         val isVipLogin = com.example.auth.PhoneLoginHelper.isVipPhoneNumber(cleanPhone)
         val ts = System.currentTimeMillis()
         if (phoneDigits.length >= 6 && phoneDigits != VibeReelRepository.TREASURY_ACCOUNT_NUMBER) {
@@ -1872,10 +1890,16 @@ class GuestLocalStore {
     }
 
     fun registerMyLookupPhone(phone: String): Result<String> {
-        val cleanPhone = phone.trim().take(32)
-        if (cleanPhone.isNotEmpty() && ContactsHelper.normalizePhoneDigits(cleanPhone).length < 6) {
+        val rawPhone = phone.trim().take(32)
+        if (rawPhone.isNotEmpty() && ContactsHelper.normalizePhoneDigits(rawPhone).length < 6) {
             return Result.failure(IllegalArgumentException("Enter a valid phone number (at least 6 digits)"))
         }
+        val activeCurrency = _wallets.value.firstOrNull { it.id == GUEST_USER_ID }?.currency
+        val dialDigits = com.example.data.model.CountryCurrencyHelper.findByCurrency(activeCurrency)
+            ?.dialCode?.filter { it.isDigit() }?.ifBlank { "256" } ?: "256"
+        val cleanPhone = if (rawPhone.isNotEmpty()) {
+            com.example.auth.PhoneLoginHelper.toE164Phone(rawPhone, dialDigits).take(32)
+        } else ""
         _myLookupPhone.value = cleanPhone
         syncGuestLookup(System.currentTimeMillis())
         return Result.success(cleanPhone)

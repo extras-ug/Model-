@@ -115,27 +115,11 @@ object ObPayClient {
      * Formats local or international phone numbers into international E.164 format (+256...)
      * required by Mobile Money collection requests.
      */
-    fun toInternationalPhone(raw: String, defaultCountryDigits: String = "256"): String {
-        val trimmed = raw.trim()
-        val digits = trimmed.filter { it.isDigit() }
-        if (digits.isEmpty()) return ""
-        val cleanCountry = defaultCountryDigits.filter { it.isDigit() }.ifBlank { "256" }
-        return when {
-            trimmed.startsWith("+") -> "+$digits"
-            digits.startsWith("00") && digits.length > 4 -> "+${digits.drop(2)}"
-            digits.startsWith("0") && digits.length in 9..11 -> "+$cleanCountry${digits.drop(1)}"
-            digits.startsWith(cleanCountry) && digits.length == cleanCountry.length + 9 -> "+$digits"
-            else -> "+$digits"
-        }
-    }
+    fun toInternationalPhone(raw: String, defaultCountryDigits: String = "256"): String =
+        com.example.auth.PhoneLoginHelper.toE164Phone(raw, defaultCountryDigits)
 
-    fun formatPhoneForDisplay(raw: String): String {
-        val e164 = toInternationalPhone(raw)
-        if (e164.startsWith("+256") && e164.length == 13) {
-            return "+256 ${e164.substring(4, 7)} ${e164.substring(7, 10)} ${e164.substring(10)}"
-        }
-        return e164.ifBlank { raw.trim() }
-    }
+    fun formatPhoneForDisplay(raw: String, defaultCountryDigits: String = "256"): String =
+        com.example.auth.PhoneLoginHelper.formatPhoneDisplay(raw, defaultCountryDigits)
 
     fun validateInputs(
         phone: String,

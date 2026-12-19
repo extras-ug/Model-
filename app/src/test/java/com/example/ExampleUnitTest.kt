@@ -290,7 +290,7 @@ class ExampleUnitTest {
         // GuestLocalStore registers phone number into lookup directory immediately
         val store = GuestLocalStore()
         store.registerMyLookupPhone("+1 555 222 3344").getOrThrow()
-        assertEquals("+1 555 222 3344", store.observeMyLookupPhone().first())
+        assertEquals("+15552223344", store.observeMyLookupPhone().first())
         val entries = store.observeUserLookup().first()
         val guestHit = UserLookupHelper.lookupQuery("+1 555 222 3344", entries, emptyList(), "other_user")
         assertEquals(UserLookupStatus.REGISTERED, guestHit.status)
@@ -310,7 +310,7 @@ class ExampleUnitTest {
         val regularStore = GuestLocalStore()
         val kenyaId = regularStore.applyLoginPhone("+254 712 345 678")
         assertEquals("254712345678", kenyaId)
-        assertEquals("+254 712 345 678", regularStore.observeMyLookupPhone().first())
+        assertEquals("+254712345678", regularStore.observeMyLookupPhone().first())
         val kenyaWallet = regularStore.observeBankAccount().first()
         assertEquals("254712345678", kenyaWallet?.accountNumber)
         assertEquals("KES", kenyaWallet?.currency)
@@ -1077,6 +1077,49 @@ class ExampleUnitTest {
         )
         assertTrue(mismatch.isFailure)
         assertTrue(mismatch.exceptionOrNull()?.message.orEmpty().contains("registered phone", ignoreCase = true))
+    }
+
+    @Test
+    fun phoneFormattingAndFormattedPhoneTransfersWorkEndToEnd() = runBlocking {
+        // Canonical E.164 normalization handles every common input form
+        assertEquals("+256732884216", com.example.auth.PhoneLoginHelper.toE164Phone("732884216", "256"))
+        assertEquals("+256732884216", com.example.auth.PhoneLoginHelper.toE164Phone("0732884216", "256"))
+        assertEquals("+256732884216", com.example.auth.PhoneLoginHelper.toE164Phone("+2560732884216", "256"))
+        assertEquals("+256732884216", com.example.auth.PhoneLoginHelper.toE164Phone("256732884216", "256"))
+        assertEquals("+256732884216", com.example.auth.PhoneLoginHelper.toE164Phone("00256732884216", "256"))
+        assertEquals("+256732884216", com.example.auth.PhoneLoginHelper.toE164Phone("+256 732 884 216", "256"))
+        assertEquals("+254712345678", com.example.auth.PhoneLoginHelper.toE164Phone("0712345678", "254"))
+        assertEquals("+256732884216", com.example.auth.PhoneLoginHelper.toE164Phone("+256732884216", "254"))
+
+        // Display formatting produces readable international strings
+        assertEquals("+256 732 884 216", com.example.auth.PhoneLoginHelper.formatPhoneDisplay("0732884216", "256"))
+        assertEquals("+256 732 884 216", com.example.auth.PhoneLoginHelper.formatPhoneDisplay("732884216", "256"))
+        assertEquals("+254 712 345 678", com.example.auth.PhoneLoginHelper.formatPhoneDisplay("0712345678", "254"))
+
+        // OBPay formatter delegates cleanly to PhoneLoginHelper
+        assertEquals(
+            com.example.auth.PhoneLoginHelper.toE164Phone("0732884216", "256"),
+            com.example.payments.ObPayClient.toInternationalPhone("0732884216", "256")
+        )
+        assertEquals(
+            com.example.auth.PhoneLoginHelper.toE164Phone("0712345678", "254"),
+            com.example.payments.ObPayClient.toInternationalPhone("0712345678", "254")
+        )
+
+        // Login phone stored in GuestLocalStore is canonical E.164
+        val store = GuestLocalStore()
+        store.applyLoginPhone("0701234567", "UGX")
+        assertEquals("+256701234567", store.observeMyLookupPhone().first())
+        val myWalletId = GuestLocalStore.GUEST_USER_ID
+        store.requestTreasuryDisbursement(myWalletId, 100.0, "Test balance").getOrThrow()
+
+        // Sending via any formatted phone resolves the VIP UGX wallet (0732884216)
+        val formattedTargets = listOf("+256 732 884 216", "+256732884216", "256732884216", "0732884216", "732884216")
+        for (target in formattedTargets) {
+            val res = store.transferByAccountId(myWalletId, target, 1.0, "Test $target")
+            assertTrue("Expected transfer to '$target' to succeed: ${res.exceptionOrNull()?.message}", res.isSuccess)
+            assertEquals(VibeReelRepository.VIP_UGX_ACCOUNT_NUMBER, res.getOrThrow().accountNumber)
+        }
     }
 }
 

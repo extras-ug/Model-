@@ -78,22 +78,60 @@ object PhoneLoginHelper {
     }
 
     /**
-     * Converts local or international phone formats into strict E.164 format
-     * required by Firebase Phone Authentication.
-     * Local numbers starting with 0 map using the selected country dial code (default +256 Uganda).
+     * Converts local or international phone formats into strict E.164 format (e.g. +256732884216).
+     * Handles spaces/dashes, 00 international prefixes, accidental trunk zeros (+25607...),
+     * leading-0 local numbers (07...), country-prefixed digits (2567...), and bare 9-digit local numbers (7...).
      */
     fun toE164Phone(raw: String, defaultCountryCode: String = "256"): String {
         val trimmed = raw.trim()
         val digits = normalizePhoneDigits(trimmed)
         val cleanCountry = defaultCountryCode.filter { it.isDigit() }.ifBlank { "256" }
         if (digits.isEmpty()) return ""
-        return when {
-            trimmed.startsWith("+") -> "+$digits"
-            digits.startsWith("00") && digits.length > 4 -> "+${digits.drop(2)}"
-            digits.startsWith("0") && digits.length in 9..11 -> "+$cleanCountry${digits.drop(1)}"
-            digits.startsWith(cleanCountry) && digits.length == cleanCountry.length + 9 -> "+$digits"
-            else -> "+$digits"
+
+        val international = when {
+            trimmed.startsWith("+") -> digits
+            digits.startsWith("00") && digits.length > 4 -> digits.drop(2)
+            digits.startsWith("${cleanCountry}0") && digits.length == cleanCountry.length + 10 ->
+                cleanCountry + digits.drop(cleanCountry.length + 1)
+            digits.startsWith("0") && digits.length in 9..11 ->
+                cleanCountry + digits.drop(1)
+            digits.startsWith(cleanCountry) && digits.length in (cleanCountry.length + 8)..(cleanCountry.length + 10) ->
+                digits
+            digits.length == 9 && !digits.startsWith("0") ->
+                cleanCountry + digits
+            else -> digits
         }
+
+        // Guard against accidental trunk zero after the active country code (e.g. +2560732884216 -> +256732884216)
+        val normalized = if (
+            international.startsWith("${cleanCountry}0") &&
+            international.length == cleanCountry.length + 10
+        ) {
+            cleanCountry + international.drop(cleanCountry.length + 1)
+        } else {
+            international
+        }
+        return "+$normalized"
+    }
+
+    /**
+     * Formats a phone number into readable international form (e.g. "+256 732 884 216").
+     */
+    fun formatPhoneDisplay(raw: String, defaultCountryCode: String = "256"): String {
+        val e164 = toE164Phone(raw, defaultCountryCode)
+        if (e164.isBlank()) return raw.trim()
+        val threeDigitCodes = setOf("+256", "+254", "+255", "+250", "+234", "+233", "+251", "+260", "+263")
+        for (code in threeDigitCodes) {
+            if (e164.startsWith(code) && e164.length == code.length + 9) {
+                val local = e164.drop(code.length)
+                return "$code ${local.substring(0, 3)} ${local.substring(3, 6)} ${local.substring(6)}"
+            }
+        }
+        if (e164.startsWith("+1") && e164.length == 12) {
+            val local = e164.drop(2)
+            return "+1 ${local.substring(0, 3)} ${local.substring(3, 6)} ${local.substring(6)}"
+        }
+        return e164
     }
 
     fun isValidE164Phone(e164: String): Boolean =
@@ -138,9 +176,19 @@ object PhoneLoginHelper {
         return "$prefix••••$suffix"
     }
 
+    fun savedDialDigits(context: Context): String {
+        val iso = getSavedCountryIso(context)
+        val currency = getSavedCurrencyCode(context)
+        val country = com.example.data.model.CountryCurrencyHelper.findByIso(iso)
+            ?: com.example.data.model.CountryCurrencyHelper.findByCurrency(currency)
+            ?: com.example.data.model.CountryCurrencyHelper.defaultUganda
+        return country.dialCode.filter { it.isDigit() }.ifBlank { "256" }
+    }
+
     fun savePendingPhone(context: Context, rawPhone: String) {
-        val clean = rawPhone.trim().take(32)
-        if (!isValidLoginPhone(clean)) return
+        val trimmed = rawPhone.trim().take(32)
+        if (!isValidLoginPhone(trimmed)) return
+        val clean = toE164Phone(trimmed, savedDialDigits(context)).take(32)
         context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
@@ -150,8 +198,9 @@ object PhoneLoginHelper {
     }
 
     fun saveVerifiedPhone(context: Context, e164Phone: String) {
-        val clean = e164Phone.trim().take(32)
-        if (!isValidLoginPhone(clean)) return
+        val trimmed = e164Phone.trim().take(32)
+        if (!isValidLoginPhone(trimmed)) return
+        val clean = toE164Phone(trimmed, savedDialDigits(context)).take(32)
         context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
@@ -169,32 +218,35 @@ object PhoneLoginHelper {
     }
 
     fun isPhoneVerified(context: Context, candidatePhone: String? = null): Boolean {
+        val dial = savedDialDigits(context)
         val cfUser = CloudflareAuthClient.currentSession(context)?.user
         if (cfUser != null && cfUser.phoneVerified && cfUser.phone.isNotBlank()) {
             if (candidatePhone.isNullOrBlank()) return true
-            return toE164Phone(cfUser.phone) == toE164Phone(candidatePhone)
+            return toE164Phone(cfUser.phone, dial) == toE164Phone(candidatePhone, dial)
         }
         val authPhone = Firebase.auth.currentUser?.phoneNumber.orEmpty()
         if (authPhone.isNotBlank()) {
             if (candidatePhone.isNullOrBlank()) return true
-            return toE164Phone(authPhone) == toE164Phone(candidatePhone)
+            return toE164Phone(authPhone, dial) == toE164Phone(candidatePhone, dial)
         }
         val saved = getVerifiedPhone(context)
         if (saved.isBlank()) return false
         if (candidatePhone.isNullOrBlank()) return true
-        return toE164Phone(saved) == toE164Phone(candidatePhone)
+        return toE164Phone(saved, dial) == toE164Phone(candidatePhone, dial)
     }
 
     /**
      * Returns the single registered phone number tied to the active signed-in session
-     * (Cloudflare phone auth, Firebase Auth phone, or verified phone saved on this device).
+     * normalized to canonical E.164 format (e.g. +256732884216).
      */
     fun getRegisteredPhone(context: Context): String {
+        val dial = savedDialDigits(context)
         val cfPhone = CloudflareAuthClient.currentSession(context)?.user?.phone?.trim().orEmpty()
-        if (cfPhone.isNotBlank()) return cfPhone
+        if (cfPhone.isNotBlank()) return toE164Phone(cfPhone, dial)
         val authPhone = Firebase.auth.currentUser?.phoneNumber?.trim().orEmpty()
-        if (authPhone.isNotBlank()) return authPhone
-        return getVerifiedPhone(context).trim()
+        if (authPhone.isNotBlank()) return toE164Phone(authPhone, dial)
+        val verified = getVerifiedPhone(context).trim()
+        return if (verified.isNotBlank()) toE164Phone(verified, dial) else ""
     }
 
     /**

@@ -96,7 +96,7 @@ class VibeReelViewModel(
     initialPhotoUrl: String? = null,
     initialEmail: String? = null,
     private val initialPhoneNumber: String? = null,
-    initialCurrencyCode: String? = null
+    private val initialCurrencyCode: String? = null
 ) : ViewModel() {
 
     fun guestLocalStore(): com.example.data.repository.GuestLocalStore? = repository.guestLocalStore()
@@ -788,8 +788,12 @@ class VibeReelViewModel(
             _statusMessage.value = msg
             return
         }
+        val activeDialDigits = com.example.data.model.CountryCurrencyHelper.findByCurrency(
+            bankAccount.value?.currency?.takeIf { it.isNotBlank() } ?: initialCurrencyCode
+        )?.dialCode?.filter { it.isDigit() }?.ifBlank { "256" } ?: "256"
         if (phone.isNotBlank() && !PhoneLoginHelper.matchesRegisteredPhone(registeredPhone, phone)) {
-            val msg = "Funds can only be moved on your registered phone number (${ObPayClient.formatPhoneForDisplay(registeredPhone)})."
+            val formattedReg = ObPayClient.formatPhoneForDisplay(registeredPhone, activeDialDigits)
+            val msg = "Funds can only be moved on your registered phone number ($formattedReg)."
             _obPayState.update {
                 it.copy(
                     lastResult = ObPayCollectResult(
@@ -797,7 +801,7 @@ class VibeReelViewModel(
                         isConfirmedSettled = false,
                         httpStatus = 0,
                         reference = cleanRef,
-                        phone = ObPayClient.toInternationalPhone(registeredPhone),
+                        phone = ObPayClient.toInternationalPhone(registeredPhone, activeDialDigits),
                         amount = amount,
                         gatewayStatus = "PHONE_MISMATCH",
                         gatewayMessage = msg,
@@ -813,7 +817,7 @@ class VibeReelViewModel(
             return
         }
         val cleanPhone = ObPayClient.sanitizePhoneInput(registeredPhone)
-        val intlPhone = ObPayClient.toInternationalPhone(cleanPhone)
+        val intlPhone = ObPayClient.toInternationalPhone(cleanPhone, activeDialDigits)
         val cleanName = customerName.trim().ifBlank { "Elijah Customer" }.take(100)
         val cleanEmail = customerEmail.trim().ifBlank { "payments@elijah.app" }.take(120)
 
@@ -831,7 +835,7 @@ class VibeReelViewModel(
             val record = ObPayCollectionRecord(
                 id = "${result.reference}_${System.currentTimeMillis()}",
                 reference = result.reference,
-                phone = ObPayClient.formatPhoneForDisplay(result.phone.ifBlank { intlPhone }),
+                phone = ObPayClient.formatPhoneForDisplay(result.phone.ifBlank { intlPhone }, activeDialDigits),
                 customerName = cleanName,
                 customerEmail = cleanEmail,
                 amount = amount,
@@ -865,7 +869,7 @@ class VibeReelViewModel(
                 _statusMessage.value = if (result.isConfirmedSettled) {
                     "Payment confirmed for ${purpose.label}"
                 } else {
-                    "ELIJAH payment prompt sent to ${ObPayClient.formatPhoneForDisplay(intlPhone)}"
+                    "ELIJAH payment prompt sent to ${ObPayClient.formatPhoneForDisplay(intlPhone, activeDialDigits)}"
                 }
             } else {
                 _statusMessage.value = result.userMessage
