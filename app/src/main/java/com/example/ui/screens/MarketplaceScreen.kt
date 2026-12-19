@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -34,11 +35,14 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PauseCircle
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -81,11 +85,15 @@ import com.example.data.model.MarketItem
 import com.example.data.model.MarketOrder
 import com.example.data.model.MarketPricingHelper
 import com.example.data.model.PersonAccount
+import com.example.data.model.SellerProductFilter
+import com.example.data.model.SellerShopStats
+import com.example.ui.components.ConfirmDeleteListingDialog
 import com.example.ui.components.MarketCountryPickerDialog
 import com.example.ui.components.MarketOrderThumbnail
 import com.example.ui.components.MarketProductThumbnail
 import com.example.ui.components.PayFirstCheckoutDialog
 import com.example.ui.components.SellMarketItemDialog
+import com.example.ui.components.SellerRestockDialog
 import com.example.ui.components.SignInToSellDialog
 import com.example.ui.components.formatTxTimestamp
 import com.example.ui.components.formatWalletAmount
@@ -195,6 +203,10 @@ fun MarketplaceScreen(
     var checkoutItem by remember { mutableStateOf<MarketItem?>(null) }
     var showSellDialog by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<MarketItem?>(null) }
+    var restockItem by remember { mutableStateOf<MarketItem?>(null) }
+    var pendingDeleteItem by remember { mutableStateOf<MarketItem?>(null) }
+    var sellerFilter by remember { mutableStateOf(SellerProductFilter.ALL) }
+    var sellerSearchQuery by remember { mutableStateOf("") }
     var showSignInPrompt by remember { mutableStateOf(false) }
     var showCountryPicker by remember { mutableStateOf(false) }
 
@@ -262,6 +274,12 @@ fun MarketplaceScreen(
     }
     val myListings = remember(items, currentUserId) {
         items.filter { it.sellerUid == currentUserId }
+    }
+    val sellerStats = remember(myListings, sellerOrders) {
+        MarketPricingHelper.computeSellerShopStats(myListings, sellerOrders)
+    }
+    val filteredMyListings = remember(myListings, sellerFilter, sellerSearchQuery) {
+        MarketPricingHelper.filterSellerListings(myListings, sellerFilter, sellerSearchQuery)
     }
 
     Column(
@@ -407,7 +425,11 @@ fun MarketplaceScreen(
                         selected = selectedSubTab == 2,
                         onClick = { selectedSubTab = 2 },
                         text = {
-                            val badge = if (sellerOrders.isNotEmpty()) "${myListings.size}•${sellerOrders.size}" else "${myListings.size}"
+                            val badge = if (sellerStats.toShipOrders > 0) {
+                                "${myListings.size}•${sellerStats.toShipOrders}"
+                            } else {
+                                "${myListings.size}"
+                            }
                             Text("My Shop ($badge)", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         },
                         modifier = Modifier.testTag("market_tab_selling")
@@ -593,14 +615,44 @@ fun MarketplaceScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    item {
+                        SellerDashboardCard(
+                            stats = sellerStats,
+                            displayCurrency = displayCurrency,
+                            isGuestMode = isGuestMode,
+                            onUploadClick = handleOpenSell,
+                            onSelectFilter = { filter -> sellerFilter = filter }
+                        )
+                    }
+
                     if (sellerOrders.isNotEmpty()) {
                         item {
-                            Text(
-                                text = "Paid Customer Orders (${sellerOrders.size})",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = WarningAmber,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Customer Orders (${sellerOrders.size})",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = WarningAmber,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (sellerStats.toShipOrders > 0) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = WarningAmber.copy(alpha = 0.18f)
+                                    ) {
+                                        Text(
+                                            text = "${sellerStats.toShipOrders} to dispatch",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = WarningAmber,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                         items(sellerOrders, key = { "sell_ord_${it.id}" }) { order ->
                             SellerOrderDispatchCard(
@@ -618,42 +670,93 @@ fun MarketplaceScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "My Listed Items (${myListings.size})",
+                                text = "My Products (${myListings.size})",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold
                             )
-                            OutlinedButton(onClick = handleOpenSell) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, tint = SuccessMint, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(if (isGuestMode) "Sign In to Post" else "Post Item", color = Color.White)
+                            OutlinedButton(
+                                onClick = handleOpenSell,
+                                modifier = Modifier.testTag("seller_upload_product_button")
+                            ) {
+                                Icon(Icons.Rounded.AddAPhoto, contentDescription = null, tint = SuccessMint, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (isGuestMode) "Sign In to Sell" else "Upload Product", color = Color.White)
+                            }
+                        }
+                    }
+
+                    if (myListings.isNotEmpty()) {
+                        item {
+                            OutlinedTextField(
+                                value = sellerSearchQuery,
+                                onValueChange = { sellerSearchQuery = it },
+                                placeholder = { Text("Track or search your uploaded products...") },
+                                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MistGray) },
+                                trailingIcon = {
+                                    if (sellerSearchQuery.isNotEmpty()) {
+                                        IconButton(onClick = { sellerSearchQuery = "" }) {
+                                            Icon(Icons.Rounded.Clear, contentDescription = "Clear product search", tint = MistGray)
+                                        }
+                                    }
+                                },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("seller_product_search_input")
+                            )
+                        }
+                        item {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(SellerProductFilter.entries) { filter ->
+                                    val count = when (filter) {
+                                        SellerProductFilter.ALL -> sellerStats.totalProducts
+                                        SellerProductFilter.ACTIVE -> sellerStats.activeCount
+                                        SellerProductFilter.LOW_STOCK -> sellerStats.lowStockCount
+                                        SellerProductFilter.PAUSED -> sellerStats.pausedCount
+                                        SellerProductFilter.SOLD_OUT -> sellerStats.soldOutCount
+                                    }
+                                    FilterChip(
+                                        selected = sellerFilter == filter,
+                                        onClick = { sellerFilter = filter },
+                                        label = { Text("${filter.label} ($count)") },
+                                        modifier = Modifier.testTag("seller_filter_${filter.name.lowercase()}")
+                                    )
+                                }
                             }
                         }
                     }
 
                     if (myListings.isEmpty()) {
                         item {
+                            SellerEmptyStateCard(
+                                isGuestMode = isGuestMode,
+                                onUploadClick = handleOpenSell
+                            )
+                        }
+                    } else if (filteredMyListings.isEmpty()) {
+                        item {
                             EmptyFinanceCard(
-                                title = if (isGuestMode) "Sign in to sell on Elijah Market" else "Start selling on Elijah Market",
-                                subtitle = if (isGuestMode) {
-                                    "Log in with Google or Phone to upload product photos, set fair prices in your country, and receive pay-first orders."
-                                } else {
-                                    "Post electronics, fashion, or gear like Jiji & Jumia. Upload a photo and set a fair local price."
-                                }
+                                title = "No products in ${sellerFilter.label}",
+                                subtitle = "Try switching filters or clearing your search to view all uploaded products."
                             )
                         }
                     } else {
-                        items(myListings, key = { "mine_${it.id}" }) { item ->
+                        items(filteredMyListings, key = { "mine_${it.id}" }) { item ->
                             SellerListingCard(
                                 item = item,
                                 activeCountry = activeCountry,
                                 onEdit = { editingItem = item },
-                                onRestock = { onUpdateListingStockOrStatus(item, item.stock + 5, "ACTIVE") },
+                                onManageStock = { restockItem = item },
                                 onTogglePause = {
-                                    val nextStatus = if (item.status == "PAUSED") "ACTIVE" else "PAUSED"
-                                    onUpdateListingStockOrStatus(item, item.stock, nextStatus)
+                                    if (item.stock > 0) {
+                                        val nextStatus = if (item.status == "PAUSED") "ACTIVE" else "PAUSED"
+                                        onUpdateListingStockOrStatus(item, item.stock, nextStatus)
+                                    } else {
+                                        restockItem = item
+                                    }
                                 },
-                                onDelete = { onDeleteListing(item) }
+                                onDelete = { pendingDeleteItem = item }
                             )
                         }
                     }
@@ -765,6 +868,34 @@ fun MarketplaceScreen(
             },
             onDismiss = { showSignInPrompt = false }
         )
+    }
+
+    restockItem?.let { targetItem ->
+        if (!isGuestMode) {
+            SellerRestockDialog(
+                item = targetItem,
+                isProcessing = isProcessing,
+                onSaveStock = { newStock, newStatus ->
+                    onUpdateListingStockOrStatus(targetItem, newStock, newStatus)
+                    restockItem = null
+                },
+                onDismiss = { restockItem = null }
+            )
+        }
+    }
+
+    pendingDeleteItem?.let { targetItem ->
+        if (!isGuestMode) {
+            ConfirmDeleteListingDialog(
+                item = targetItem,
+                isProcessing = isProcessing,
+                onConfirmDelete = {
+                    onDeleteListing(targetItem)
+                    pendingDeleteItem = null
+                },
+                onDismiss = { pendingDeleteItem = null }
+            )
+        }
     }
 
     if (showCountryPicker) {
@@ -1132,43 +1263,367 @@ private fun BuyerOrderTrackingCard(
 }
 
 @Composable
+private fun SellerDashboardCard(
+    stats: SellerShopStats,
+    displayCurrency: String,
+    isGuestMode: Boolean,
+    onUploadClick: () -> Unit,
+    onSelectFilter: (SellerProductFilter) -> Unit
+) {
+    val revenueDisplay = CountryCurrencyHelper.convertAmount(stats.grossRevenueUgx, "UGX", displayCurrency)
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = ObsidianSurface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, WarningAmber.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+            .testTag("seller_dashboard_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "My Shop Tracker",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (isGuestMode) {
+                            "Sign in to upload products and track live orders"
+                        } else {
+                            "${stats.totalProducts} products • ${stats.totalStockUnits} units in stock"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MistGray
+                    )
+                }
+                Button(
+                    onClick = onUploadClick,
+                    colors = ButtonDefaults.buttonColors(containerColor = WarningAmber),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.testTag("seller_dashboard_upload_button")
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(if (isGuestMode) "Sign In" else "Sell", color = Color.Black, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SellerStatTile(
+                    label = "Revenue Earned",
+                    value = formatWalletAmount(revenueDisplay, displayCurrency),
+                    subLabel = "${stats.totalUnitsSold} units sold",
+                    accentColor = SuccessMint,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelectFilter(SellerProductFilter.ALL) }
+                )
+                SellerStatTile(
+                    label = "Active Listings",
+                    value = "${stats.activeCount} / ${stats.totalProducts}",
+                    subLabel = "${stats.pausedCount} paused",
+                    accentColor = NeonCyan,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelectFilter(SellerProductFilter.ACTIVE) }
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SellerStatTile(
+                    label = "To Dispatch",
+                    value = "${stats.toShipOrders}",
+                    subLabel = "${stats.inTransitOrders} on way • ${stats.deliveredOrders} done",
+                    accentColor = if (stats.toShipOrders > 0) WarningAmber else MistGray,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelectFilter(SellerProductFilter.ALL) }
+                )
+                val alertCount = stats.lowStockCount + stats.soldOutCount
+                SellerStatTile(
+                    label = "Stock Alerts",
+                    value = if (alertCount == 0) "Healthy" else "$alertCount alert${if (alertCount == 1) "" else "s"}",
+                    subLabel = "${stats.lowStockCount} low • ${stats.soldOutCount} sold out",
+                    accentColor = when {
+                        stats.soldOutCount > 0 -> PulseCoral
+                        stats.lowStockCount > 0 -> WarningAmber
+                        else -> SuccessMint
+                    },
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        onSelectFilter(
+                            if (stats.lowStockCount > 0) SellerProductFilter.LOW_STOCK
+                            else if (stats.soldOutCount > 0) SellerProductFilter.SOLD_OUT
+                            else SellerProductFilter.ALL
+                        )
+                    }
+                )
+            }
+
+            if (stats.totalOrders > 0) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = ObsidianElevated,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        OrderPipelineChip("Awaiting", stats.awaitingPaymentOrders, MistGray)
+                        OrderPipelineChip("To Ship", stats.toShipOrders, WarningAmber)
+                        OrderPipelineChip("Transit", stats.inTransitOrders, NeonCyan)
+                        OrderPipelineChip("Delivered", stats.deliveredOrders, SuccessMint)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SellerStatTile(
+    label: String,
+    value: String,
+    subLabel: String,
+    accentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = ObsidianElevated,
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .border(1.dp, accentColor.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MistGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(value, style = MaterialTheme.typography.titleMedium, color = accentColor, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subLabel, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun OrderPipelineChip(label: String, count: Int, color: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = "$count",
+            style = MaterialTheme.typography.labelLarge,
+            color = if (count > 0) color else MistGray,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MistGray
+        )
+    }
+}
+
+@Composable
+private fun SellerEmptyStateCard(
+    isGuestMode: Boolean,
+    onUploadClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = ObsidianSurface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, ObsidianOutline, RoundedCornerShape(18.dp))
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = WarningAmber.copy(alpha = 0.16f)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AddAPhoto,
+                    contentDescription = null,
+                    tint = WarningAmber,
+                    modifier = Modifier.padding(14.dp).size(28.dp)
+                )
+            }
+            Text(
+                text = if (isGuestMode) "Sign in to sell on Elijah Market" else "Upload your first product",
+                style = MaterialTheme.typography.titleMedium,
+                color = Color.White,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = if (isGuestMode) {
+                    "Log in with Phone or Google to upload product photos, track your stock, earn revenue, and manage customer deliveries."
+                } else {
+                    "Take or pick a product photo, set a fair local price, and track stock alerts, sales revenue, and every customer order right here."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MistGray
+            )
+            Button(
+                onClick = onUploadClick,
+                colors = ButtonDefaults.buttonColors(containerColor = SuccessMint),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("seller_empty_upload_button")
+            ) {
+                Icon(Icons.Rounded.AddAPhoto, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (isGuestMode) "Sign In to Upload Product" else "Upload Product Photo & Sell",
+                    color = Color.Black,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun SellerOrderDispatchCard(
     order: MarketOrder,
     displayCurrency: String,
     onAdvanceDelivery: (String) -> Unit
 ) {
     val totalDisplay = CountryCurrencyHelper.convertAmount(order.totalUgx, "UGX", displayCurrency)
+    val steps = listOf("Paid", "Packed", "On Way", "Delivered")
+    val progress = when (order.deliveryStatus) {
+        "AWAITING_PAYMENT" -> 0.08f
+        "PAID_CONFIRMED" -> 0.30f
+        "PACKED" -> 0.55f
+        "IN_TRANSIT" -> 0.80f
+        "DELIVERED" -> 1f
+        else -> 0.25f
+    }
+    val borderTint = when {
+        !order.isPaid -> WarningAmber.copy(alpha = 0.5f)
+        order.deliveryStatus == "DELIVERED" -> SuccessMint.copy(alpha = 0.45f)
+        else -> NeonCyan.copy(alpha = 0.45f)
+    }
+
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = ObsidianSurface,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, WarningAmber.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+            .border(1.dp, borderTint, RoundedCornerShape(16.dp))
+            .testTag("seller_order_card_${order.id}")
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(
-                    text = "${order.quantity}× ${order.itemTitle}",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = formatWalletAmount(totalDisplay, displayCurrency),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = SuccessMint,
-                    fontWeight = FontWeight.Bold
-                )
+                ) {
+                    MarketOrderThumbnail(order = order, modifier = Modifier.size(44.dp))
+                    Column {
+                        Text(
+                            text = "${order.quantity}× ${order.itemTitle}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${order.trackingCode.ifBlank { "Order" }} • ${formatTxTimestamp(order.createdAt)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MistGray
+                        )
+                    }
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = formatWalletAmount(totalDisplay, displayCurrency),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = SuccessMint,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (order.isPaid) SuccessMint.copy(alpha = 0.16f) else WarningAmber.copy(alpha = 0.16f)
+                    ) {
+                        Text(
+                            text = if (order.isPaid) "PAID" else "AWAITING PIN",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (order.isPaid) SuccessMint else WarningAmber,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
             }
+
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(CircleShape),
+                color = if (order.isPaid) SuccessMint else WarningAmber,
+                trackColor = ObsidianElevated
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                steps.forEachIndexed { idx, label ->
+                    val reached = order.isPaid && order.deliveryStepIndex >= (idx + 1)
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (reached) SuccessMint else MistGray,
+                        fontWeight = if (reached) FontWeight.Bold else FontWeight.Normal
+                    )
+                }
+            }
+
             Text(
                 text = "Buyer: ${order.buyerName} (${order.buyerPhone}) • ${order.deliveryAddress}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MistGray
             )
+            if (order.deliveryNote.isNotBlank()) {
+                Text(
+                    text = "Note: ${order.deliveryNote}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NeonCyan
+                )
+            }
+
             if (!order.isPaid) {
                 Text("Waiting for buyer's payment to clear before shipping.", style = MaterialTheme.typography.labelSmall, color = WarningAmber)
             } else {
@@ -1182,12 +1637,22 @@ private fun SellerOrderDispatchCard(
                     Button(
                         onClick = { onAdvanceDelivery(nextAction.first) },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonCyan),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("seller_advance_order_${order.id}")
                     ) {
+                        Icon(Icons.Rounded.LocalShipping, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(nextAction.second, color = Color.Black, fontWeight = FontWeight.Bold)
                     }
                 } else {
-                    Text("Delivered ✓", style = MaterialTheme.typography.labelMedium, color = SuccessMint, fontWeight = FontWeight.Bold)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = SuccessMint, modifier = Modifier.size(16.dp))
+                        Text("Delivered ✓", style = MaterialTheme.typography.labelMedium, color = SuccessMint, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
@@ -1199,18 +1664,44 @@ private fun SellerListingCard(
     item: MarketItem,
     activeCountry: CountryCurrency,
     onEdit: () -> Unit,
-    onRestock: () -> Unit,
+    onManageStock: () -> Unit,
     onTogglePause: () -> Unit,
     onDelete: () -> Unit
 ) {
     val displayCurrency = activeCountry.currencyCode
     val displayPrice = MarketPricingHelper.displayUnitPrice(item, activeCountry)
+    val itemRevenueUgx = MarketPricingHelper.itemRevenueUgx(item)
+    val displayRevenue = CountryCurrencyHelper.convertAmount(itemRevenueUgx, "UGX", displayCurrency)
+    val isSoldOut = MarketPricingHelper.isSoldOut(item)
+    val isLowStock = MarketPricingHelper.isLowStock(item)
+    val isPaused = item.status == "PAUSED" && item.stock > 0
+
+    val badgeLabel = when {
+        isSoldOut -> "SOLD OUT"
+        isPaused -> "PAUSED"
+        isLowStock -> "LOW STOCK"
+        else -> "ACTIVE"
+    }
+    val badgeColor = when {
+        isSoldOut -> PulseCoral
+        isPaused -> MistGray
+        isLowStock -> WarningAmber
+        else -> SuccessMint
+    }
+    val totalUnitsHandled = (item.stock.coerceAtLeast(0) + item.soldCount.coerceAtLeast(0)).coerceAtLeast(1)
+    val sellThrough = (item.soldCount.coerceAtLeast(0).toFloat() / totalUnitsHandled.toFloat()).coerceIn(0f, 1f)
+
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = ObsidianSurface,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, ObsidianOutline, RoundedCornerShape(16.dp))
+            .border(
+                1.dp,
+                if (isSoldOut || isLowStock) badgeColor.copy(alpha = 0.4f) else ObsidianOutline,
+                RoundedCornerShape(16.dp)
+            )
+            .testTag("seller_listing_card_${item.id}")
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -1221,20 +1712,106 @@ private fun SellerListingCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                MarketProductThumbnail(item = item, modifier = Modifier.size(56.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(item.title, style = MaterialTheme.typography.titleSmall, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                MarketProductThumbnail(item = item, modifier = Modifier.size(60.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = badgeColor.copy(alpha = 0.18f)
+                        ) {
+                            Text(
+                                text = badgeLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = badgeColor,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                     Text(
-                        text = "${formatWalletAmount(displayPrice, displayCurrency)} • Stock ${item.stock} • Sold ${item.soldCount}",
+                        text = "${formatWalletAmount(displayPrice, displayCurrency)} • ${item.category} • ${item.condition}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = SuccessMint
+                        color = MistGray,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Text("${item.condition} • ${item.status}", style = MaterialTheme.typography.labelSmall, color = MistGray)
+                    Text(
+                        text = "Earned ${formatWalletAmount(displayRevenue, displayCurrency)} (${item.soldCount} sold)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SuccessMint,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                IconButton(onClick = onDelete) {
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.testTag("delete_listing_${item.id}")
+                ) {
                     Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete listing", tint = PulseCoral)
                 }
             }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (isLowStock || isSoldOut) {
+                            Icon(
+                                imageVector = Icons.Rounded.WarningAmber,
+                                contentDescription = null,
+                                tint = badgeColor,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                        Text(
+                            text = when {
+                                isSoldOut -> "Out of stock — restock to resume selling"
+                                isLowStock -> "Only ${item.stock} left — running low"
+                                else -> "${item.stock} in stock"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isLowStock || isSoldOut) badgeColor else Color.White.copy(alpha = 0.8f)
+                        )
+                    }
+                    Text(
+                        text = "${item.soldCount} / $totalUnitsHandled sold",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MistGray
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { sellThrough },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape),
+                    color = if (isSoldOut) PulseCoral else SuccessMint,
+                    trackColor = ObsidianElevated
+                )
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1251,22 +1828,42 @@ private fun SellerListingCard(
                     Text("Edit", color = Color.White, maxLines = 1)
                 }
                 OutlinedButton(
-                    onClick = onRestock,
+                    onClick = onManageStock,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("restock_listing_${item.id}")
                 ) {
                     Icon(Icons.Rounded.Inventory2, contentDescription = null, tint = SuccessMint, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("+5", color = Color.White, maxLines = 1)
+                    Text(if (isSoldOut) "Restock" else "Stock", color = Color.White, maxLines = 1)
                 }
                 OutlinedButton(
                     onClick = onTogglePause,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("toggle_pause_${item.id}")
                 ) {
-                    Text(if (item.status == "PAUSED") "Resume" else "Pause", color = WarningAmber, maxLines = 1)
+                    Icon(
+                        imageVector = if (isPaused || isSoldOut) Icons.Rounded.PlayCircle else Icons.Rounded.PauseCircle,
+                        contentDescription = null,
+                        tint = if (isSoldOut) SuccessMint else WarningAmber,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = when {
+                            isSoldOut -> "Add"
+                            isPaused -> "Resume"
+                            else -> "Pause"
+                        },
+                        color = if (isSoldOut) SuccessMint else WarningAmber,
+                        maxLines = 1
+                    )
                 }
             }
         }
     }
 }
+

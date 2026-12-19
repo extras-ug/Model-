@@ -237,7 +237,7 @@ class MarketplaceRepository(
                     "deliveryFeeUgx" to item.deliveryFeeUgx,
                     "estimatedDays" to item.estimatedDays,
                     "stock" to item.stock,
-                    "soldCount" to item.soldCount,
+                    "soldCount" to 0,
                     "emoji" to item.emoji,
                     "accentHex" to item.accentHex,
                     "imageBase64" to "",
@@ -304,10 +304,11 @@ class MarketplaceRepository(
         val cleanDays = estimatedDays.trim().ifBlank { "1-2 days" }.take(32)
         val cleanEmoji = emoji.trim().ifBlank { "🛍️" }.take(8)
         val cleanWalletId = sellerWalletId.trim().ifBlank { uid }.take(128)
-        val encodedImage = if (imageUri != null && context != null) {
+        val encodedImage = if (imageUri != null) {
+            require(context != null) { "Unable to read the selected product photo. Please try again." }
             encodeCompressedMarketImage(context, imageUri)
         } else ""
-        val cleanImageUrl = CloudflareR2Client.normalizeListingImageUrl(imageUrl)
+        val cleanImageUrl = CloudflareR2Client.normalizeListingImageUrl(imageUrl).take(500)
 
         val itemId = "mkt_${UUID.randomUUID().toString().replace("-", "").take(14)}"
         val now = System.currentTimeMillis()
@@ -470,11 +471,14 @@ class MarketplaceRepository(
             else -> "ACTIVE"
         }
         val nextBase64 = when {
-            newImageUri != null && context != null -> encodeCompressedMarketImage(context, newImageUri)
+            newImageUri != null -> {
+                require(context != null) { "Unable to read the selected product photo. Please try again." }
+                encodeCompressedMarketImage(context, newImageUri)
+            }
             keepExistingBase64 -> item.imageBase64
             else -> ""
         }
-        val cleanImageUrl = CloudflareR2Client.normalizeListingImageUrl(imageUrl)
+        val cleanImageUrl = CloudflareR2Client.normalizeListingImageUrl(imageUrl).take(500)
         val now = System.currentTimeMillis()
 
         val updatedItem = item.copy(
@@ -1315,27 +1319,46 @@ class MarketplaceRepository(
                 BitmapFactory.decodeStream(it, null, decodeOpts)
             } ?: error("Unsupported image format")
 
-            val ratio = minOf(1f, maxSide.toFloat() / maxOf(decoded.width, decoded.height).toFloat())
-            val scaled = if (ratio < 1f) {
-                Bitmap.createScaledBitmap(
-                    decoded,
-                    (decoded.width * ratio).toInt().coerceAtLeast(1),
-                    (decoded.height * ratio).toInt().coerceAtLeast(1),
-                    true
-                )
-            } else decoded
-
-            var quality = 78
-            var encoded: String
-            do {
-                val out = ByteArrayOutputStream()
-                scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
-                encoded = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-                quality -= 10
-            } while (encoded.length > 320_000 && quality >= 24)
-
-            if (scaled !== decoded) scaled.recycle()
+            var encoded = compressWithinBudget(decoded, maxSide = 720, startQuality = 78, minQuality = 24)
+            if (encoded.length > 340_000) {
+                encoded = compressWithinBudget(decoded, maxSide = 480, startQuality = 68, minQuality = 20)
+            }
+            if (encoded.length > 340_000) {
+                encoded = compressWithinBudget(decoded, maxSide = 360, startQuality = 56, minQuality = 18)
+            }
             decoded.recycle()
+            require(encoded.length <= 350_000) {
+                "Selected image is too large to upload. Please pick a smaller photo."
+            }
             encoded
         }
+
+    private fun compressWithinBudget(
+        source: Bitmap,
+        maxSide: Int,
+        startQuality: Int,
+        minQuality: Int
+    ): String {
+        val ratio = minOf(1f, maxSide.toFloat() / maxOf(source.width, source.height).toFloat())
+        val scaled = if (ratio < 1f) {
+            Bitmap.createScaledBitmap(
+                source,
+                (source.width * ratio).toInt().coerceAtLeast(1),
+                (source.height * ratio).toInt().coerceAtLeast(1),
+                true
+            )
+        } else source
+
+        var quality = startQuality
+        var encoded: String
+        do {
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            encoded = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+            quality -= 10
+        } while (encoded.length > 320_000 && quality >= minQuality)
+
+        if (scaled !== source) scaled.recycle()
+        return encoded
+    }
 }

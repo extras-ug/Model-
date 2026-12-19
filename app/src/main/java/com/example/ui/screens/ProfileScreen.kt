@@ -32,6 +32,10 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -41,6 +45,10 @@ import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import com.example.data.repository.ImageUploadHelper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -117,6 +125,8 @@ fun ProfileScreen(
     giftDiamonds: Long = 0L,
     onOpenGiftsHub: () -> Unit = {},
     onUpdateProfile: (displayName: String, handle: String, bio: String) -> Unit,
+    onUploadProfilePhoto: (android.net.Uri) -> Unit = {},
+    onRemoveProfilePhoto: () -> Unit = {},
     onDeleteReel: (String) -> Unit,
     onSelectReel: (Reel) -> Unit,
     onOpenActivity: () -> Unit,
@@ -132,6 +142,20 @@ fun ProfileScreen(
     var showEditDialog by remember { mutableStateOf(false) }
     var showVerifyPhoneDialog by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
+
+    val avatarPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onUploadProfilePhoto(uri)
+        }
+    }
+    val avatarUrl = userProfile?.avatarUrl.orEmpty()
+    val decodedAvatarBitmap = remember(avatarUrl) {
+        if (ImageUploadHelper.isDataImageUrl(avatarUrl)) {
+            ImageUploadHelper.decodeBitmapOrNull(avatarUrl)?.asImageBitmap()
+        } else null
+    }
 
     val allPublic = (publicReelsState as? UiState.Success)?.data ?: emptyList()
     val combinedById = remember(myReels, allPublic) {
@@ -257,18 +281,61 @@ fun ProfileScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .size(84.dp)
-                    .clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(PulseCoral, NeonCyan)))
-                    .border(2.dp, Color.White.copy(alpha = 0.7f), CircleShape),
+                    .size(92.dp)
+                    .clickable {
+                        avatarPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    }
+                    .testTag("profile_avatar_upload_button"),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = displayName.firstOrNull()?.uppercaseChar()?.toString() ?: "C",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
-                )
+                Box(
+                    modifier = Modifier
+                        .size(84.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(PulseCoral, NeonCyan)))
+                        .border(2.dp, Color.White.copy(alpha = 0.7f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when {
+                        decodedAvatarBitmap != null -> Image(
+                            bitmap = decodedAvatarBitmap,
+                            contentDescription = "Profile photo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        ImageUploadHelper.isRemoteHttpsUrl(avatarUrl) -> AsyncImage(
+                            model = avatarUrl,
+                            contentDescription = "Profile photo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        else -> Text(
+                            text = displayName.firstOrNull()?.uppercaseChar()?.toString() ?: "C",
+                            style = MaterialTheme.typography.displaySmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = NeonCyan,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(28.dp)
+                        .border(2.dp, ObsidianBlack, CircleShape)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.AddAPhoto,
+                            contentDescription = "Upload profile photo",
+                            tint = Color.Black,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
             }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -679,7 +746,46 @@ fun ProfileScreen(
             textContentColor = Color.White,
             title = { Text(stringResource(R.string.edit_profile_title)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                avatarPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("edit_profile_upload_photo_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AddAPhoto,
+                                contentDescription = null,
+                                tint = NeonCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (avatarUrl.isBlank()) "Upload Photo" else "Change Photo", color = Color.White)
+                        }
+                        if (avatarUrl.isNotBlank()) {
+                            TextButton(
+                                onClick = onRemoveProfilePhoto,
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("edit_profile_remove_photo_button")
+                            ) {
+                                Text("Remove", color = PulseCoral)
+                            }
+                        }
+                    }
                     OutlinedTextField(
                         value = nameInput,
                         onValueChange = { if (it.length <= 50) nameInput = it },

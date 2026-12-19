@@ -1530,6 +1530,8 @@ fun ElijahMainShell(
                                 giftDiamonds = giftWallet.diamondsEarned,
                                 onOpenGiftsHub = { showGiftsHubSheet = true },
                                 onUpdateProfile = viewModel::updateProfile,
+                                onUploadProfilePhoto = { uri -> viewModel.updateProfilePhoto(context, uri) },
+                                onRemoveProfilePhoto = viewModel::removeProfilePhoto,
                                 onDeleteReel = viewModel::deleteMyReel,
                                 onSelectReel = { reel -> overlayReelId = reel.id },
                                 onOpenActivity = {
@@ -1589,7 +1591,7 @@ fun ElijahMainShell(
                     preselectedCreateVideoUri = null
                     viewModel.closeCreateSheet()
                 },
-                onPublish = { localUri, remoteUrl, caption, sound, tags, accentHex, visibility ->
+                onPublish = { localUri, remoteUrl, caption, sound, tags, accentHex, visibility, imageUri ->
                     viewModel.publishReel(
                         context = context,
                         pickedLocalUri = localUri,
@@ -1602,7 +1604,8 @@ fun ElijahMainShell(
                         onPublished = {
                             preselectedCreateVideoUri = null
                             overlayReelId = null
-                        }
+                        },
+                        pickedImageUri = imageUri
                     )
                 }
             )

@@ -694,7 +694,8 @@ fun SellMarketItemDialog(
         mutableStateOf(editingItem?.condition?.takeIf { it in ElijahMarketCatalog.conditions } ?: "Brand New")
     }
     var location by remember(editingItem?.id, activeCountry.isoCode) {
-        mutableStateOf(editingItem?.location?.ifBlank { defaultLocation } ?: defaultLocation)
+        val fallbackLoc = if (activeCountry.isoCode == "UG") defaultLocation else activeCountry.countryName
+        mutableStateOf(editingItem?.location?.ifBlank { fallbackLoc } ?: fallbackLoc)
     }
     var priceInput by remember(editingItem?.id, activeCountry.isoCode) {
         val initialLocal = editingItem?.let { MarketPricingHelper.displayUnitPrice(it, activeCountry) } ?: 0.0
@@ -952,13 +953,18 @@ fun SellMarketItemDialog(
                         .fillMaxWidth()
                         .testTag("sell_image_url_input")
                 )
+                Text(
+                    text = "Optional sample links (or leave blank when uploading your own photo above):",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MistGray
+                )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     item {
                         FilterChip(
                             selected = imageUrlInput.trim().equals(CloudflareR2Client.IPHONE_13_KEY, ignoreCase = true) ||
                                 imageUrlInput.trim() == CloudflareR2Client.IPHONE_13_S3_URL,
                             onClick = { imageUrlInput = CloudflareR2Client.IPHONE_13_KEY },
-                            label = { Text("Use R2: IPHONE13.jpg") }
+                            label = { Text("Sample: iPhone 13") }
                         )
                     }
                     item {
@@ -966,7 +972,7 @@ fun SellMarketItemDialog(
                             selected = imageUrlInput.trim().equals(CloudflareR2Client.IPHONE_12_KEY, ignoreCase = true) ||
                                 imageUrlInput.trim() == CloudflareR2Client.IPHONE_12_S3_URL,
                             onClick = { imageUrlInput = CloudflareR2Client.IPHONE_12_KEY },
-                            label = { Text("Use R2: iphone12.webp") }
+                            label = { Text("Sample: iPhone 12") }
                         )
                     }
                 }
@@ -1039,9 +1045,16 @@ fun SellMarketItemDialog(
                         label = { Text("Stock") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
-                        modifier = Modifier.weight(0.9f)
+                        modifier = Modifier
+                            .weight(0.9f)
+                            .testTag("sell_stock_input")
                     )
                 }
+                Text(
+                    text = "Track inventory in My Shop • Low stock alerts trigger at ${MarketPricingHelper.LOW_STOCK_THRESHOLD} units or fewer.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MistGray
+                )
 
                 // Live Country-Aware Fair Price Guardrail Card
                 Surface(
@@ -1155,6 +1168,18 @@ fun SellMarketItemDialog(
                 if (!hasUploadedPhoto) {
                     Text(
                         text = "Upload a product photo above (or select an image URL) before publishing.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = WarningAmber
+                    )
+                } else if (title.trim().length < 2) {
+                    Text(
+                        text = "Enter a product title (at least 2 characters) to publish.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = WarningAmber
+                    )
+                } else if (!isEditing && parsedStock < 1) {
+                    Text(
+                        text = "Set starting stock to at least 1 unit.",
                         style = MaterialTheme.typography.labelSmall,
                         color = WarningAmber
                     )
@@ -1336,3 +1361,149 @@ fun SignInToSellDialog(
         }
     )
 }
+
+@Composable
+fun SellerRestockDialog(
+    item: MarketItem,
+    isProcessing: Boolean,
+    onSaveStock: (Int, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var stockText by remember(item.id) { mutableStateOf(item.stock.coerceAtLeast(0).toString()) }
+    val nextStock = (stockText.toIntOrNull() ?: 0).coerceIn(0, 9999)
+    val nextStatus = when {
+        nextStock == 0 -> "SOLD_OUT"
+        item.status == "PAUSED" -> "PAUSED"
+        else -> "ACTIVE"
+    }
+    val statusPreviewColor = when {
+        nextStock == 0 -> PulseCoral
+        nextStatus == "PAUSED" -> WarningAmber
+        nextStock <= MarketPricingHelper.LOW_STOCK_THRESHOLD -> WarningAmber
+        else -> SuccessMint
+    }
+    val statusPreviewLabel = when {
+        nextStock == 0 -> "Will show as Sold Out"
+        nextStatus == "PAUSED" -> "Stock updated (listing stays Paused until resumed)"
+        nextStock <= MarketPricingHelper.LOW_STOCK_THRESHOLD -> "Active • Low stock alert"
+        else -> "Active • Healthy stock"
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!isProcessing) onDismiss() },
+        containerColor = ObsidianSurface,
+        titleContentColor = Color.White,
+        textContentColor = Color.White,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Manage Stock", fontWeight = FontWeight.Bold)
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MistGray,
+                    maxLines = 1
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Current: ${item.stock} left • ${item.soldCount} sold",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MistGray
+                )
+                OutlinedTextField(
+                    value = stockText,
+                    onValueChange = { stockText = it.filter(Char::isDigit).take(4) },
+                    label = { Text("Available Stock Quantity") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("restock_quantity_input")
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(listOf(-1 to "-1", 1 to "+1", 5 to "+5", 10 to "+10", 25 to "+25")) { (delta, label) ->
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                val updated = (nextStock + delta).coerceIn(0, 9999)
+                                stockText = updated.toString()
+                            },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = statusPreviewColor.copy(alpha = 0.14f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, statusPreviewColor.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                ) {
+                    Text(
+                        text = statusPreviewLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = statusPreviewColor,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSaveStock(nextStock, nextStatus) },
+                enabled = !isProcessing,
+                colors = ButtonDefaults.buttonColors(containerColor = SuccessMint),
+                modifier = Modifier.testTag("save_restock_button")
+            ) {
+                Text("Save Stock", color = Color.Black, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isProcessing) {
+                Text("Cancel", color = MistGray)
+            }
+        }
+    )
+}
+
+@Composable
+fun ConfirmDeleteListingDialog(
+    item: MarketItem,
+    isProcessing: Boolean,
+    onConfirmDelete: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = { if (!isProcessing) onDismiss() },
+        containerColor = ObsidianSurface,
+        titleContentColor = Color.White,
+        textContentColor = Color.White,
+        title = { Text("Remove Product?", fontWeight = FontWeight.Bold) },
+        text = {
+            Text(
+                text = "Delete \"${item.title}\" from Elijah Market? Buyers will no longer see this listing (${item.stock} in stock, ${item.soldCount} sold). You can pause it instead to keep your sales tracking history.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MistGray
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmDelete,
+                enabled = !isProcessing,
+                colors = ButtonDefaults.buttonColors(containerColor = PulseCoral),
+                modifier = Modifier.testTag("confirm_delete_listing_button")
+            ) {
+                Text("Delete", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isProcessing) {
+                Text("Keep Listing", color = MistGray)
+            }
+        }
+    )
+}
+

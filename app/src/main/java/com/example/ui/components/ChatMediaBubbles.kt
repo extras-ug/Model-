@@ -958,10 +958,16 @@ fun FullscreenVideoDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val mediaUri = remember(source) {
-        if (source.startsWith("/")) Uri.fromFile(File(source)) else Uri.parse(source)
+    val mediaUri = remember(source, context) {
+        if (isMissingLocalFileUri(source)) {
+            Uri.parse("android.resource://${context.packageName}/${com.example.R.raw.elijah_fallback_clip}")
+        } else if (source.startsWith("/")) {
+            Uri.fromFile(File(source))
+        } else {
+            Uri.parse(source)
+        }
     }
-    val exoPlayer = remember(source) {
+    val exoPlayer = remember(mediaUri) {
         buildSafeExoPlayer(context).apply {
             setMediaItem(MediaItem.fromUri(mediaUri))
             prepare()

@@ -110,7 +110,33 @@ data class FairPriceAssessment(
     val isAllowedToPublish: Boolean
 )
 
+enum class SellerProductFilter(val label: String) {
+    ALL("All"),
+    ACTIVE("Active"),
+    LOW_STOCK("Low Stock"),
+    PAUSED("Paused"),
+    SOLD_OUT("Sold Out")
+}
+
+data class SellerShopStats(
+    val totalProducts: Int = 0,
+    val activeCount: Int = 0,
+    val pausedCount: Int = 0,
+    val soldOutCount: Int = 0,
+    val lowStockCount: Int = 0,
+    val totalStockUnits: Int = 0,
+    val totalUnitsSold: Int = 0,
+    val grossRevenueUgx: Double = 0.0,
+    val totalOrders: Int = 0,
+    val awaitingPaymentOrders: Int = 0,
+    val toShipOrders: Int = 0,
+    val inTransitOrders: Int = 0,
+    val deliveredOrders: Int = 0
+)
+
 object MarketPricingHelper {
+    const val LOW_STOCK_THRESHOLD = 3
+
     private data class CategoryRangeUgx(
         val minUgx: Double,
         val suggestedUgx: Double,
@@ -452,6 +478,100 @@ object MarketPricingHelper {
         val assessment = assessListingPrice(localPrice, localDelivery, category, condition, country)
         return if (assessment.isAllowedToPublish) null else assessment.detail
     }
+
+    fun isLowStock(item: MarketItem): Boolean =
+        item.status == "ACTIVE" && item.stock in 1..LOW_STOCK_THRESHOLD
+
+    fun isSoldOut(item: MarketItem): Boolean =
+        item.status == "SOLD_OUT" || item.stock <= 0
+
+    fun itemRevenueUgx(item: MarketItem): Double =
+        (item.priceUgx.coerceAtLeast(0.0) * item.soldCount.coerceAtLeast(0))
+
+    fun computeSellerShopStats(
+        myListings: List<MarketItem>,
+        sellerOrders: List<MarketOrder>
+    ): SellerShopStats {
+        var activeCount = 0
+        var pausedCount = 0
+        var soldOutCount = 0
+        var lowStockCount = 0
+        var totalStockUnits = 0
+        var totalUnitsSold = 0
+        var catalogRevenueUgx = 0.0
+
+        myListings.forEach { item ->
+            totalStockUnits += item.stock.coerceAtLeast(0)
+            totalUnitsSold += item.soldCount.coerceAtLeast(0)
+            catalogRevenueUgx += itemRevenueUgx(item)
+            when {
+                isSoldOut(item) -> soldOutCount++
+                item.status == "PAUSED" -> pausedCount++
+                else -> {
+                    activeCount++
+                    if (isLowStock(item)) lowStockCount++
+                }
+            }
+        }
+
+        var awaitingPaymentOrders = 0
+        var toShipOrders = 0
+        var inTransitOrders = 0
+        var deliveredOrders = 0
+        var paidOrdersRevenueUgx = 0.0
+
+        sellerOrders.forEach { order ->
+            if (!order.isPaid) {
+                awaitingPaymentOrders++
+            } else {
+                paidOrdersRevenueUgx += order.totalUgx.coerceAtLeast(0.0)
+                when (order.deliveryStatus) {
+                    "PAID_CONFIRMED", "PACKED" -> toShipOrders++
+                    "IN_TRANSIT" -> inTransitOrders++
+                    "DELIVERED" -> deliveredOrders++
+                    else -> toShipOrders++
+                }
+            }
+        }
+
+        return SellerShopStats(
+            totalProducts = myListings.size,
+            activeCount = activeCount,
+            pausedCount = pausedCount,
+            soldOutCount = soldOutCount,
+            lowStockCount = lowStockCount,
+            totalStockUnits = totalStockUnits,
+            totalUnitsSold = totalUnitsSold,
+            grossRevenueUgx = maxOf(paidOrdersRevenueUgx, catalogRevenueUgx),
+            totalOrders = sellerOrders.size,
+            awaitingPaymentOrders = awaitingPaymentOrders,
+            toShipOrders = toShipOrders,
+            inTransitOrders = inTransitOrders,
+            deliveredOrders = deliveredOrders
+        )
+    }
+
+    fun filterSellerListings(
+        myListings: List<MarketItem>,
+        filter: SellerProductFilter,
+        query: String = ""
+    ): List<MarketItem> {
+        val q = query.trim().lowercase()
+        return myListings.filter { item ->
+            val filterOk = when (filter) {
+                SellerProductFilter.ALL -> true
+                SellerProductFilter.ACTIVE -> item.status == "ACTIVE" && item.stock > 0
+                SellerProductFilter.LOW_STOCK -> isLowStock(item)
+                SellerProductFilter.PAUSED -> item.status == "PAUSED" && item.stock > 0
+                SellerProductFilter.SOLD_OUT -> isSoldOut(item)
+            }
+            val queryOk = q.isEmpty() ||
+                item.title.lowercase().contains(q) ||
+                item.category.lowercase().contains(q) ||
+                item.location.lowercase().contains(q)
+            filterOk && queryOk
+        }
+    }
 }
 
 object ElijahMarketCatalog {
@@ -498,7 +618,7 @@ object ElijahMarketCatalog {
             deliveryFeeUgx = 0.0,
             estimatedDays = "Same-day",
             stock = 7,
-            soldCount = 28,
+            soldCount = 0,
             emoji = "📱",
             accentHex = "#00F0FF",
             imageUrl = com.example.storage.CloudflareR2Client.IPHONE_13_S3_URL,
@@ -525,7 +645,7 @@ object ElijahMarketCatalog {
             deliveryFeeUgx = 0.0,
             estimatedDays = "Same-day",
             stock = 9,
-            soldCount = 34,
+            soldCount = 0,
             emoji = "📱",
             accentHex = "#38BDF8",
             imageUrl = com.example.storage.CloudflareR2Client.IPHONE_12_S3_URL,
@@ -552,7 +672,7 @@ object ElijahMarketCatalog {
             deliveryFeeUgx = 0.0,
             estimatedDays = "Same-day",
             stock = 8,
-            soldCount = 19,
+            soldCount = 0,
             emoji = "📱",
             accentHex = "#00F0FF",
             originCountryIso = "UG",
@@ -578,7 +698,7 @@ object ElijahMarketCatalog {
             deliveryFeeUgx = 5_000.0,
             estimatedDays = "Same-day",
             stock = 14,
-            soldCount = 31,
+            soldCount = 0,
             emoji = "🎧",
             accentHex = "#8B5CF6",
             originCountryIso = "UG",
@@ -604,7 +724,7 @@ object ElijahMarketCatalog {
             deliveryFeeUgx = 0.0,
             estimatedDays = "1-2 days",
             stock = 12,
-            soldCount = 24,
+            soldCount = 0,
             emoji = "🎙️",
             accentHex = "#FF2D55",
             originCountryIso = "UG",
@@ -630,7 +750,7 @@ object ElijahMarketCatalog {
             deliveryFeeUgx = 5_000.0,
             estimatedDays = "1-2 days",
             stock = 20,
-            soldCount = 47,
+            soldCount = 0,
             emoji = "👟",
             accentHex = "#10B981",
             originCountryIso = "UG",
@@ -656,7 +776,7 @@ object ElijahMarketCatalog {
             deliveryFeeUgx = 8_000.0,
             estimatedDays = "1-2 days",
             stock = 6,
-            soldCount = 11,
+            soldCount = 0,
             emoji = "🔋",
             accentHex = "#F59E0B",
             originCountryIso = "UG",
@@ -682,7 +802,7 @@ object ElijahMarketCatalog {
             deliveryFeeUgx = 0.0,
             estimatedDays = "Same-day",
             stock = 10,
-            soldCount = 16,
+            soldCount = 0,
             emoji = "⌚",
             accentHex = "#38BDF8",
             originCountryIso = "UG",
@@ -708,7 +828,7 @@ object ElijahMarketCatalog {
             deliveryFeeUgx = 0.0,
             estimatedDays = "Same-day",
             stock = 18,
-            soldCount = 39,
+            soldCount = 0,
             emoji = "✨",
             accentHex = "#EC4899",
             originCountryIso = "UG",
@@ -734,7 +854,7 @@ object ElijahMarketCatalog {
             deliveryFeeUgx = 5_000.0,
             estimatedDays = "1-2 days",
             stock = 11,
-            soldCount = 22,
+            soldCount = 0,
             emoji = "🚗",
             accentHex = "#3B82F6",
             originCountryIso = "UG",

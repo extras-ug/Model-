@@ -968,6 +968,34 @@ class VibeReelRepository(
         }
     }
 
+    suspend fun updateUserAvatar(
+        targetUid: String,
+        avatarDataUrl: String
+    ): Result<Unit> {
+        guestStore?.let { return it.updateUserAvatar(avatarDataUrl) }
+        return try {
+            val uid = requireUid()
+            require(targetUid == uid) { "Cannot edit another user's profile." }
+            val clean = avatarDataUrl.trim()
+            require(
+                clean.isEmpty() ||
+                    ImageUploadHelper.isRemoteHttpsUrl(clean) ||
+                    (ImageUploadHelper.isDataImageUrl(clean) && clean.length <= ImageUploadHelper.AVATAR_MAX_BASE64_CHARS + 64)
+            ) { "Selected profile photo is too large. Please pick a smaller image." }
+            userDoc().update(
+                mapOf(
+                    "avatarUrl" to clean.ifBlank { null },
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun publishReel(
         videoUrl: String,
         caption: String,
@@ -975,15 +1003,26 @@ class VibeReelRepository(
         hashtags: List<String>,
         accentColorHex: String,
         visibility: String,
-        profile: UserProfile?
+        profile: UserProfile?,
+        mediaType: String = "VIDEO",
+        imageDataBase64: String = ""
     ): Result<String> {
         guestStore?.let {
-            return it.publishReel(videoUrl, caption, soundTitle, hashtags, accentColorHex, visibility, profile)
+            return it.publishReel(videoUrl, caption, soundTitle, hashtags, accentColorHex, visibility, profile, mediaType, imageDataBase64)
         }
         return try {
             val uid = requireUid()
-            val cleanUrl = videoUrl.trim().take(1000)
-            require(cleanUrl.isNotEmpty()) { "Please choose a video first." }
+            val isImage = mediaType.equals("IMAGE", ignoreCase = true) || imageDataBase64.isNotBlank()
+            val cleanUrl = if (isImage) "" else videoUrl.trim().take(1000)
+            val cleanImage = if (isImage) imageDataBase64.trim() else ""
+            if (!isImage) {
+                require(cleanUrl.isNotEmpty()) { "Please choose a video first." }
+            } else {
+                require(cleanImage.isNotEmpty()) { "Please choose an image first." }
+                require(cleanImage.length <= ImageUploadHelper.POST_IMAGE_MAX_BASE64_CHARS + 64) {
+                    "Image is too large. Please choose a smaller photo."
+                }
+            }
             val cleanCaption = caption.trim().take(300)
             val cleanSound = soundTitle.trim().ifBlank { "Original Sound" }.take(100)
             val cleanTags = hashtags
@@ -1003,8 +1042,10 @@ class VibeReelRepository(
                 "userId" to uid,
                 "creatorHandle" to handle.take(32),
                 "creatorName" to name.take(50),
-                "creatorAvatarUrl" to profile?.avatarUrl?.take(500),
+                "creatorAvatarUrl" to ImageUploadHelper.sanitizeEmbeddedAvatar(profile?.avatarUrl),
                 "videoUrl" to cleanUrl,
+                "mediaType" to if (isImage) "IMAGE" else "VIDEO",
+                "imageDataBase64" to cleanImage,
                 "caption" to cleanCaption,
                 "soundTitle" to cleanSound,
                 "hashtags" to cleanTags,
@@ -1207,7 +1248,7 @@ class VibeReelRepository(
                 val payload = mapOf(
                     "userId" to uid,
                     "authorHandle" to handle.take(32),
-                    "authorAvatarUrl" to profile?.avatarUrl?.take(500),
+                    "authorAvatarUrl" to ImageUploadHelper.sanitizeEmbeddedAvatar(profile?.avatarUrl),
                     "reelVisibility" to vis,
                     "text" to cleanText,
                     "createdAt" to FieldValue.serverTimestamp()

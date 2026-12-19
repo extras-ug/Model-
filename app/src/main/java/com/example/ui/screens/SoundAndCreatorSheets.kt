@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,6 +36,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -245,6 +248,9 @@ fun MiniReelTile(
     modifier: Modifier = Modifier
 ) {
     val accent = parseHexColor(reel.accentColorHex)
+    val postThumb = remember(reel.imageDataBase64, reel.videoUrl) {
+        if (reel.isImagePost) com.example.data.repository.ImageUploadHelper.decodeBitmapOrNull(reel.resolvedImageSource) else null
+    }
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = ObsidianElevated,
@@ -264,22 +270,42 @@ fun MiniReelTile(
                         )
                     )
                 )
-                .padding(8.dp)
         ) {
+            if (postThumb != null) {
+                androidx.compose.foundation.Image(
+                    bitmap = postThumb.asImageBitmap(),
+                    contentDescription = reel.caption.ifBlank { "Uploaded image" },
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Black.copy(alpha = 0.25f), Color.Transparent, Color.Black.copy(alpha = 0.65f))
+                            )
+                        )
+                )
+            }
             Text(
                 text = reel.caption,
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.85f),
+                color = Color.White.copy(alpha = 0.9f),
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.TopStart)
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
             )
             Row(
-                modifier = Modifier.align(Alignment.BottomStart),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
+                    imageVector = if (reel.isImagePost) androidx.compose.material.icons.Icons.Rounded.Image else Icons.Rounded.PlayArrow,
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(14.dp)

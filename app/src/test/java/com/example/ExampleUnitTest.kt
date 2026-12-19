@@ -2,6 +2,9 @@ package com.example
 
 import com.example.data.model.AdCampaign
 import com.example.data.model.CallSession
+import com.example.data.model.MarketItem
+import com.example.data.model.MarketOrder
+import com.example.data.model.MarketPricingHelper
 import com.example.data.model.PersonAccount
 import com.example.data.model.Reel
 import com.example.data.model.SavedContact
@@ -10,6 +13,7 @@ import com.example.data.repository.AudioToneSynthesizer
 import com.example.data.repository.ChatMediaHelper
 import com.example.data.repository.ContactsHelper
 import com.example.data.repository.GuestLocalStore
+import com.example.data.repository.MarketplaceRepository
 import com.example.data.repository.UserLookupHelper
 import com.example.data.repository.VibeReelRepository
 import com.example.science.BiochemTools
@@ -1120,6 +1124,220 @@ class ExampleUnitTest {
             assertTrue("Expected transfer to '$target' to succeed: ${res.exceptionOrNull()?.message}", res.isSuccess)
             assertEquals(VibeReelRepository.VIP_UGX_ACCOUNT_NUMBER, res.getOrThrow().accountNumber)
         }
+    }
+
+    @Test
+    fun starterMarketItemsSatisfyFirestoreCreateRules() {
+        val idRegex = Regex("^mkt_express_[a-zA-Z0-9_]+$")
+        val httpsRegex = Regex("^https://.*")
+        val validConditions = setOf("Brand New", "Like New", "Verified Used")
+        val items = com.example.data.model.ElijahMarketCatalog.starterItems(1_700_000_000_000L)
+        assertTrue(items.isNotEmpty())
+        for (item in items) {
+            assertTrue("Bad id: ${item.id}", idRegex.matches(item.id))
+            assertEquals("ELIJAH_MARKET_HUB", item.sellerUid)
+            assertEquals("elijah_treasury", item.sellerWalletId)
+            assertTrue("soldCount must be 0 on create for ${item.id}", item.soldCount == 0)
+            assertEquals("ACTIVE", item.status)
+            assertTrue("title length invalid for ${item.id}", item.title.length in 2..100)
+            assertTrue("description length invalid for ${item.id}", item.description.length <= 500)
+            assertTrue("category length invalid for ${item.id}", item.category.length in 1..40)
+            assertTrue("invalid condition for ${item.id}", item.condition in validConditions)
+            assertTrue("location length invalid for ${item.id}", item.location.length in 1..80)
+            assertTrue("priceUgx out of range for ${item.id}", item.priceUgx in 1_000.0..500_000_000.0)
+            assertTrue("deliveryFeeUgx out of range for ${item.id}", item.deliveryFeeUgx in 0.0..5_000_000.0)
+            assertTrue("stock out of range for ${item.id}", item.stock in 1..9999)
+            if (item.imageUrl.isNotBlank()) {
+                assertTrue("imageUrl too long for ${item.id}", item.imageUrl.length <= 500)
+                assertTrue("imageUrl must be https for ${item.id}", httpsRegex.matches(item.imageUrl))
+            }
+        }
+    }
+
+    @Test
+    fun missingLocalFileUriHelperDetectsAbsentFilesAndAllowsRemoteOrExistingFiles() {
+        val missingFileUri = "file:///data/user/0/com.aistudio.vibereel.xqtvmw/files/reels/reel_nonexistent_test.mp4"
+        val missingBarePath = "/data/user/0/com.aistudio.vibereel.xqtvmw/files/reels/reel_nonexistent_test.mp4"
+        assertTrue(com.example.ui.components.isMissingLocalFileUri(missingFileUri))
+        assertTrue(com.example.ui.components.isMissingLocalFileUri(missingBarePath))
+        assertFalse(com.example.ui.components.isMissingLocalFileUri("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"))
+        assertFalse(com.example.ui.components.isMissingLocalFileUri("android.resource://com.aistudio.vibereel.xqtvmw/12345"))
+
+        val temp = java.io.File.createTempFile("reel_exists_test_", ".mp4")
+        try {
+            // Empty file is treated as missing/unplayable
+            assertTrue(com.example.ui.components.isMissingLocalFileUri(temp.toURI().toString()))
+            temp.writeBytes(byteArrayOf(0, 1, 2, 3))
+            assertFalse(com.example.ui.components.isMissingLocalFileUri(temp.toURI().toString()))
+            assertFalse(com.example.ui.components.isMissingLocalFileUri(temp.absolutePath))
+        } finally {
+            temp.delete()
+        }
+    }
+
+    @Test
+    fun imageUploadHelperAndImagePostsWorkEndToEnd() = runBlocking {
+        val sampleDataUrl = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ=="
+        assertTrue(com.example.data.repository.ImageUploadHelper.isDataImageUrl(sampleDataUrl))
+        assertFalse(com.example.data.repository.ImageUploadHelper.isDataImageUrl("https://example.com/a.jpg"))
+        assertTrue(com.example.data.repository.ImageUploadHelper.isRemoteHttpsUrl("https://example.com/a.jpg"))
+        assertEquals("/9j/4AAQSkZJRgABAQ==", com.example.data.repository.ImageUploadHelper.stripDataUrlPrefix(sampleDataUrl))
+        assertEquals(sampleDataUrl, com.example.data.repository.ImageUploadHelper.sanitizeEmbeddedAvatar(sampleDataUrl))
+
+        val hugeDataUrl = "data:image/jpeg;base64," + "A".repeat(com.example.data.repository.ImageUploadHelper.AVATAR_MAX_BASE64_CHARS + 500)
+        assertEquals(null, com.example.data.repository.ImageUploadHelper.sanitizeEmbeddedAvatar(hugeDataUrl))
+
+        val store = GuestLocalStore()
+        store.updateUserAvatar(sampleDataUrl).getOrThrow()
+        assertEquals(sampleDataUrl, store.observeUserProfile().first()?.avatarUrl)
+
+        val imagePostId = store.publishReel(
+            videoUrl = "",
+            caption = "My uploaded photo",
+            soundTitle = "Original Sound",
+            hashtags = listOf("#photo"),
+            accentColorHex = "#00F0FF",
+            visibility = "public",
+            profile = store.observeUserProfile().first(),
+            mediaType = "IMAGE",
+            imageDataBase64 = "/9j/4AAQSkZJRgABAQ=="
+        ).getOrThrow()
+
+        val published = store.observePublicReels().first().first { it.id == imagePostId }
+        assertTrue(published.isImagePost)
+        assertEquals("IMAGE", published.mediaType)
+        assertEquals("", published.videoUrl)
+        assertEquals("/9j/4AAQSkZJRgABAQ==", published.resolvedImageSource)
+        assertEquals(sampleDataUrl, published.creatorAvatarUrl)
+
+        store.updateUserAvatar("").getOrThrow()
+        assertEquals(null, store.observeUserProfile().first()?.avatarUrl)
+    }
+
+    @Test
+    fun sellerShopStatsAndFiltersTrackInventoryAndOrdersAccurately() {
+        val activeHealthy = MarketItem(
+            id = "p1", sellerUid = "seller_1", title = "Samsung Galaxy A55",
+            category = "Phones", location = "Kampala", priceUgx = 1_200_000.0,
+            stock = 10, soldCount = 2, status = "ACTIVE"
+        )
+        val activeLow = MarketItem(
+            id = "p2", sellerUid = "seller_1", title = "Studio Condenser Mic",
+            category = "Studio", location = "Entebbe", priceUgx = 200_000.0,
+            stock = 2, soldCount = 3, status = "ACTIVE"
+        )
+        val paused = MarketItem(
+            id = "p3", sellerUid = "seller_1", title = "Leather Sneakers",
+            category = "Fashion", location = "Kampala", priceUgx = 150_000.0,
+            stock = 5, soldCount = 1, status = "PAUSED"
+        )
+        val soldOut = MarketItem(
+            id = "p4", sellerUid = "seller_1", title = "Solar Power Bank",
+            category = "Home", location = "Mbarara", priceUgx = 100_000.0,
+            stock = 0, soldCount = 4, status = "SOLD_OUT"
+        )
+        val listings = listOf(activeHealthy, activeLow, paused, soldOut)
+
+        val orders = listOf(
+            MarketOrder(id = "o1", sellerUid = "seller_1", paymentStatus = "AWAITING_PIN", deliveryStatus = "AWAITING_PAYMENT", totalUgx = 200_000.0),
+            MarketOrder(id = "o2", sellerUid = "seller_1", paymentStatus = "PAID", deliveryStatus = "PAID_CONFIRMED", totalUgx = 1_205_000.0),
+            MarketOrder(id = "o3", sellerUid = "seller_1", paymentStatus = "PAID", deliveryStatus = "PACKED", totalUgx = 205_000.0),
+            MarketOrder(id = "o4", sellerUid = "seller_1", paymentStatus = "PAID", deliveryStatus = "IN_TRANSIT", totalUgx = 155_000.0),
+            MarketOrder(id = "o5", sellerUid = "seller_1", paymentStatus = "PAID", deliveryStatus = "DELIVERED", totalUgx = 400_000.0)
+        )
+
+        val stats = MarketPricingHelper.computeSellerShopStats(listings, orders)
+        assertEquals(4, stats.totalProducts)
+        assertEquals(2, stats.activeCount)
+        assertEquals(1, stats.lowStockCount)
+        assertEquals(1, stats.pausedCount)
+        assertEquals(1, stats.soldOutCount)
+        assertEquals(17, stats.totalStockUnits)
+        assertEquals(10, stats.totalUnitsSold)
+        // Catalog revenue = 2*1.2M + 3*200k + 1*150k + 4*100k = 3,550,000 > paid orders 1,965,000
+        assertEquals(3_550_000.0, stats.grossRevenueUgx, 0.01)
+        assertEquals(5, stats.totalOrders)
+        assertEquals(1, stats.awaitingPaymentOrders)
+        assertEquals(2, stats.toShipOrders)
+        assertEquals(1, stats.inTransitOrders)
+        assertEquals(1, stats.deliveredOrders)
+
+        assertEquals(listOf("p1", "p2"), MarketPricingHelper.filterSellerListings(listings, com.example.data.model.SellerProductFilter.ACTIVE).map { it.id })
+        assertEquals(listOf("p2"), MarketPricingHelper.filterSellerListings(listings, com.example.data.model.SellerProductFilter.LOW_STOCK).map { it.id })
+        assertEquals(listOf("p3"), MarketPricingHelper.filterSellerListings(listings, com.example.data.model.SellerProductFilter.PAUSED).map { it.id })
+        assertEquals(listOf("p4"), MarketPricingHelper.filterSellerListings(listings, com.example.data.model.SellerProductFilter.SOLD_OUT).map { it.id })
+        assertEquals(listOf("p2"), MarketPricingHelper.filterSellerListings(listings, com.example.data.model.SellerProductFilter.ALL, "entebbe").map { it.id })
+    }
+
+    @Test
+    fun sellerCanUploadEditRestockPauseAndDeleteProducts() = runBlocking {
+        val repo = MarketplaceRepository(
+            db = null,
+            userId = GuestLocalStore.GUEST_USER_ID,
+            isGuestMode = true,
+            guestStore = GuestLocalStore()
+        )
+
+        val created = repo.createMarketListing(
+            title = "Wireless Studio Earbuds",
+            description = "Sealed box with charging case",
+            category = "Electronics",
+            condition = "Brand New",
+            location = "Kampala",
+            priceUgx = 180_000.0,
+            deliveryFeeUgx = 5_000.0,
+            estimatedDays = "1-2 days",
+            stock = 4,
+            emoji = "🎧",
+            sellerName = "Client Seller",
+            sellerHandle = "@client_seller",
+            sellerPhone = "+256732884216",
+            sellerWalletId = GuestLocalStore.GUEST_USER_ID,
+            imageUrl = "https://example.com/earbuds.jpg",
+            originCountryIso = "UG"
+        ).getOrThrow()
+
+        assertEquals("ACTIVE", created.status)
+        assertEquals(4, created.stock)
+        assertEquals(0, created.soldCount)
+        assertEquals("https://example.com/earbuds.jpg", created.imageUrl)
+
+        val edited = repo.editMarketListing(
+            item = created,
+            title = "Wireless Studio Earbuds Pro",
+            description = "Updated description",
+            category = "Electronics",
+            condition = "Brand New",
+            location = "Kampala",
+            priceUgx = 195_000.0,
+            deliveryFeeUgx = 0.0,
+            estimatedDays = "Same-day",
+            stock = 2,
+            emoji = "🎧",
+            imageUrl = created.imageUrl,
+            originCountryIso = "UG"
+        ).getOrThrow()
+
+        assertEquals("Wireless Studio Earbuds Pro", edited.title)
+        assertEquals(2, edited.stock)
+        assertTrue(MarketPricingHelper.isLowStock(edited))
+
+        // Pause -> Resume -> Stock 0 auto-SOLD_OUT -> Restock back to ACTIVE
+        repo.updateListingStockOrStatus(edited, 2, "PAUSED").getOrThrow()
+        assertEquals("PAUSED", repo.observeMarketItems().first().first { it.id == created.id }.status)
+
+        repo.updateListingStockOrStatus(edited, 0, "ACTIVE").getOrThrow()
+        val soldOutItem = repo.observeMarketItems().first().first { it.id == created.id }
+        assertEquals("SOLD_OUT", soldOutItem.status)
+        assertEquals(0, soldOutItem.stock)
+
+        repo.updateListingStockOrStatus(soldOutItem, 8, "ACTIVE").getOrThrow()
+        val restockedItem = repo.observeMarketItems().first().first { it.id == created.id }
+        assertEquals("ACTIVE", restockedItem.status)
+        assertEquals(8, restockedItem.stock)
+
+        repo.deleteMarketListing(created.id).getOrThrow()
+        assertTrue(repo.observeMarketItems().first().none { it.id == created.id })
     }
 }
 

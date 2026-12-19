@@ -13,6 +13,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -1130,14 +1131,12 @@ private fun ReelPageItem(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val density = LocalDensity.current
 
-        ReelVideoPlayer(
-            videoUrl = reel.videoUrl,
-            isActive = isActive,
-            isPausedByUser = isPausedByUser,
-            isMuted = isMuted,
-            accentColor = accent,
-            onProgressChanged = { progress = it },
-            modifier = Modifier
+        if (reel.isImagePost) {
+            val imageSource = reel.resolvedImageSource
+            val decodedPostBitmap = remember(imageSource) {
+                com.example.data.repository.ImageUploadHelper.decodeBitmapOrNull(imageSource)
+            }
+            val tapModifier = Modifier
                 .fillMaxSize()
                 .pointerInput(reel.id) {
                     detectTapGestures(
@@ -1149,7 +1148,48 @@ private fun ReelPageItem(
                         }
                     )
                 }
-        )
+            Box(
+                modifier = tapModifier.background(ObsidianBlack),
+                contentAlignment = Alignment.Center
+            ) {
+                if (decodedPostBitmap != null) {
+                    androidx.compose.foundation.Image(
+                        bitmap = decodedPostBitmap.asImageBitmap(),
+                        contentDescription = reel.caption.ifBlank { "Uploaded image post" },
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    coil.compose.AsyncImage(
+                        model = imageSource,
+                        contentDescription = reel.caption.ifBlank { "Uploaded image post" },
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        } else {
+            ReelVideoPlayer(
+                videoUrl = reel.videoUrl,
+                isActive = isActive,
+                isPausedByUser = isPausedByUser,
+                isMuted = isMuted,
+                accentColor = accent,
+                onProgressChanged = { progress = it },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(reel.id) {
+                        detectTapGestures(
+                            onTap = { isPausedByUser = !isPausedByUser },
+                            onDoubleTap = { offset ->
+                                heartTapOffset = offset
+                                heartBurstCounter++
+                                onToggleLike(true)
+                            }
+                        )
+                    }
+            )
+        }
 
         Box(
             modifier = Modifier
@@ -1227,13 +1267,35 @@ private fun ReelPageItem(
                         .border(2.dp, Color.White, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    val initial = reel.creatorName.firstOrNull()?.uppercaseChar() ?: 'V'
-                    Text(
-                        text = initial.toString(),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
-                    )
+                    val creatorAvatar = reel.creatorAvatarUrl.orEmpty()
+                    val decodedCreatorAvatar = remember(creatorAvatar) {
+                        if (com.example.data.repository.ImageUploadHelper.isDataImageUrl(creatorAvatar)) {
+                            com.example.data.repository.ImageUploadHelper.decodeBitmapOrNull(creatorAvatar)?.asImageBitmap()
+                        } else null
+                    }
+                    when {
+                        decodedCreatorAvatar != null -> androidx.compose.foundation.Image(
+                            bitmap = decodedCreatorAvatar,
+                            contentDescription = reel.creatorName,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        com.example.data.repository.ImageUploadHelper.isRemoteHttpsUrl(creatorAvatar) -> coil.compose.AsyncImage(
+                            model = creatorAvatar,
+                            contentDescription = reel.creatorName,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        else -> {
+                            val initial = reel.creatorName.firstOrNull()?.uppercaseChar() ?: 'V'
+                            Text(
+                                text = initial.toString(),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
                 Surface(
                     shape = CircleShape,

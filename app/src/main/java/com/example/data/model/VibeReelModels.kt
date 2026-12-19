@@ -80,6 +80,8 @@ data class Reel(
     val creatorName: String = "",
     val creatorAvatarUrl: String? = null,
     val videoUrl: String = "",
+    val mediaType: String = "VIDEO",
+    val imageDataBase64: String = "",
     val caption: String = "",
     val soundTitle: String = "",
     val hashtags: List<String> = emptyList(),
@@ -91,7 +93,19 @@ data class Reel(
     val sharesCount: Long = 0L,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L
-)
+) {
+    val isImagePost: Boolean
+        get() = mediaType.equals("IMAGE", ignoreCase = true) ||
+            imageDataBase64.isNotBlank() ||
+            videoUrl.startsWith("data:image/", ignoreCase = true)
+
+    val resolvedImageSource: String
+        get() = when {
+            imageDataBase64.isNotBlank() -> imageDataBase64
+            videoUrl.startsWith("data:image/", ignoreCase = true) -> videoUrl
+            else -> ""
+        }
+}
 
 data class ReelComment(
     val id: String = "",

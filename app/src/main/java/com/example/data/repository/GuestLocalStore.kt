@@ -301,6 +301,18 @@ class GuestLocalStore {
         return Result.success(Unit)
     }
 
+    fun updateUserAvatar(avatarDataUrl: String): Result<Unit> {
+        val clean = avatarDataUrl.trim()
+        val ts = System.currentTimeMillis()
+        _userProfile.update { cur ->
+            (cur ?: UserProfile(userId = GUEST_USER_ID)).copy(
+                avatarUrl = clean.ifBlank { null },
+                updatedAt = ts
+            )
+        }
+        return Result.success(Unit)
+    }
+
     fun publishReel(
         videoUrl: String,
         caption: String,
@@ -308,10 +320,15 @@ class GuestLocalStore {
         hashtags: List<String>,
         accentColorHex: String,
         visibility: String,
-        profile: UserProfile?
+        profile: UserProfile?,
+        mediaType: String = "VIDEO",
+        imageDataBase64: String = ""
     ): Result<String> {
-        val cleanUrl = videoUrl.trim().take(1000)
-        if (cleanUrl.isEmpty()) return Result.failure(IllegalArgumentException("Please choose a video first."))
+        val isImage = mediaType.equals("IMAGE", ignoreCase = true) || imageDataBase64.isNotBlank()
+        val cleanUrl = if (isImage) "" else videoUrl.trim().take(1000)
+        val cleanImage = if (isImage) imageDataBase64.trim() else ""
+        if (!isImage && cleanUrl.isEmpty()) return Result.failure(IllegalArgumentException("Please choose a video first."))
+        if (isImage && cleanImage.isEmpty()) return Result.failure(IllegalArgumentException("Please choose an image first."))
         val cleanTags = hashtags
             .map { tag ->
                 val trimmed = tag.trim().lowercase()
@@ -327,8 +344,10 @@ class GuestLocalStore {
             userId = GUEST_USER_ID,
             creatorHandle = profile?.handle?.takeIf { it.length in 2..32 } ?: "@elijah_guest",
             creatorName = profile?.displayName?.takeIf { it.isNotBlank() }?.take(50) ?: "Guest Creator",
-            creatorAvatarUrl = profile?.avatarUrl,
+            creatorAvatarUrl = ImageUploadHelper.sanitizeEmbeddedAvatar(profile?.avatarUrl),
             videoUrl = cleanUrl,
+            mediaType = if (isImage) "IMAGE" else "VIDEO",
+            imageDataBase64 = cleanImage,
             caption = caption.trim().take(300),
             soundTitle = soundTitle.trim().ifBlank { "Original Sound" }.take(100),
             hashtags = cleanTags,

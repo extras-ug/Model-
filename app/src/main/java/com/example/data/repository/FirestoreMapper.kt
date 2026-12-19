@@ -119,13 +119,19 @@ internal object FirestoreMapper {
             ?.mapNotNull { it as? String }
             ?.map { sanitizeBrand(it) }
             ?: emptyList()
+        val rawMediaType = doc.getString("mediaType")?.uppercase().orEmpty()
+        val rawImageData = doc.getString("imageDataBase64").orEmpty()
+        val rawVideoUrl = doc.getString("videoUrl").orEmpty()
+        val isImage = rawMediaType == "IMAGE" || rawImageData.isNotBlank() || rawVideoUrl.startsWith("data:image/", ignoreCase = true)
         return Reel(
             id = doc.id,
             userId = doc.getString("userId") ?: "",
             creatorHandle = sanitizeBrand(doc.getString("creatorHandle") ?: "@creator"),
             creatorName = sanitizeBrand(doc.getString("creatorName") ?: "Creator"),
             creatorAvatarUrl = doc.getString("creatorAvatarUrl"),
-            videoUrl = VibeReelCatalog.resolvePlayableVideoUrl(doc.getString("videoUrl").orEmpty()),
+            videoUrl = if (isImage) "" else VibeReelCatalog.resolvePlayableVideoUrl(rawVideoUrl),
+            mediaType = if (isImage) "IMAGE" else "VIDEO",
+            imageDataBase64 = rawImageData.ifBlank { if (rawVideoUrl.startsWith("data:image/", ignoreCase = true)) rawVideoUrl else "" },
             caption = sanitizeBrand(doc.getString("caption") ?: ""),
             soundTitle = sanitizeBrand(doc.getString("soundTitle") ?: "Original Sound"),
             hashtags = tags,

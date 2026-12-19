@@ -32,11 +32,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -94,7 +98,8 @@ fun CreateReelScreen(
         soundTitle: String,
         hashtags: List<String>,
         accentColorHex: String,
-        visibility: String
+        visibility: String,
+        pickedImageUri: Uri?
     ) -> Unit
 ) {
     BackHandler(onBack = onClose)
@@ -108,10 +113,12 @@ fun CreateReelScreen(
     var pickedLocalUri by remember(initialVideoUri) {
         mutableStateOf(if (initialVideoUri != null && !initialIsRemote) initialVideoUri else null)
     }
+    var pickedImageUri by remember { mutableStateOf<Uri?>(null) }
     var selectedClip by remember { mutableStateOf(activeClips.first()) }
     var useLocalVideo by remember(initialVideoUri) {
         mutableStateOf(initialVideoUri != null && !initialIsRemote)
     }
+    var useLocalImage by remember { mutableStateOf(false) }
 
     var caption by remember { mutableStateOf(selectedClip.defaultCaption) }
     var selectedSound by remember {
@@ -126,6 +133,18 @@ fun CreateReelScreen(
         if (uri != null) {
             pickedLocalUri = uri
             useLocalVideo = true
+            useLocalImage = false
+            pickedImageUri = null
+        }
+    }
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            pickedImageUri = uri
+            useLocalImage = true
+            useLocalVideo = false
         }
     }
 
@@ -175,7 +194,7 @@ fun CreateReelScreen(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                // Live Video Preview Card
+                // Live Video / Photo Preview Card
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(0.56f)
@@ -184,42 +203,84 @@ fun CreateReelScreen(
                         .clip(RoundedCornerShape(20.dp))
                         .border(1.dp, ObsidianOutline, RoundedCornerShape(20.dp))
                 ) {
-                    ReelVideoPlayer(
-                        videoUrl = previewUrl,
-                        isActive = true,
-                        isPausedByUser = false,
-                        isMuted = true,
-                        accentColor = parseHexColor(selectedClip.accentHex)
-                    )
+                    if (useLocalImage && pickedImageUri != null) {
+                        AsyncImage(
+                            model = remember(pickedImageUri) {
+                                ImageRequest.Builder(context)
+                                    .data(pickedImageUri)
+                                    .crossfade(true)
+                                    .build()
+                            },
+                            contentDescription = "Selected image preview",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        ReelVideoPlayer(
+                            videoUrl = previewUrl,
+                            isActive = true,
+                            isPausedByUser = false,
+                            isMuted = true,
+                            accentColor = parseHexColor(selectedClip.accentHex)
+                        )
+                    }
                 }
 
-                // Zero-permission Photo Picker button
-                OutlinedButton(
-                    onClick = {
-                        videoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                        )
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("pick_video_button"),
-                    shape = MaterialTheme.shapes.medium
+                // Zero-permission Photo Picker buttons (Video or Image)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.VideoLibrary,
-                        contentDescription = null,
-                        tint = NeonCyan
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (useLocalVideo && pickedLocalUri != null) {
-                            "Device Video Selected (Tap to Change)"
-                        } else {
-                            stringResource(R.string.create_pick_video)
+                    OutlinedButton(
+                        onClick = {
+                            videoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                            )
                         },
-                        color = Color.White
-                    )
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                            .testTag("pick_video_button"),
+                        shape = MaterialTheme.shapes.medium
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.VideoLibrary,
+                            contentDescription = null,
+                            tint = NeonCyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (useLocalVideo && pickedLocalUri != null) "Video Ready" else "Pick Video",
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            imagePickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                            .testTag("pick_image_button"),
+                        shape = MaterialTheme.shapes.medium
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AddPhotoAlternate,
+                            contentDescription = null,
+                            tint = PulseCoral,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (useLocalImage && pickedImageUri != null) "Image Ready" else "Upload Image",
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
                 }
 
                 // Elijah Media Library row
@@ -231,11 +292,13 @@ fun CreateReelScreen(
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(activeClips) { clip ->
-                            val isSelected = !useLocalVideo && selectedClip.id == clip.id
+                            val isSelected = !useLocalVideo && !useLocalImage && selectedClip.id == clip.id
                             FilterChip(
                                 selected = isSelected,
                                 onClick = {
                                     useLocalVideo = false
+                                    useLocalImage = false
+                                    pickedImageUri = null
                                     selectedClip = clip
                                     caption = clip.defaultCaption
                                     selectedSound = clip.defaultSound
@@ -366,12 +429,13 @@ fun CreateReelScreen(
                     onClick = {
                         onPublish(
                             if (useLocalVideo) pickedLocalUri else null,
-                            if (!useLocalVideo) selectedClip.videoUrl else null,
+                            if (!useLocalVideo && !useLocalImage) selectedClip.videoUrl else null,
                             caption,
                             selectedSound,
                             selectedTags,
                             selectedClip.accentHex,
-                            visibility
+                            visibility,
+                            if (useLocalImage) pickedImageUri else null
                         )
                     },
                     enabled = !isPublishing,

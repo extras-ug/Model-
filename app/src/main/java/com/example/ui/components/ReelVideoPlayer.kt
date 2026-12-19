@@ -113,6 +113,29 @@ internal fun buildSafeExoPlayer(context: Context): ExoPlayer {
     return ExoPlayer.Builder(context, buildSafeRenderersFactory(context)).build()
 }
 
+internal fun extractLocalFilePath(rawUri: String): String? {
+    val trimmed = rawUri.trim()
+    return when {
+        trimmed.startsWith("file:", ignoreCase = true) -> {
+            runCatching { java.net.URI(trimmed).path }.getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?: run {
+                    val afterScheme = trimmed.substring(5).removePrefix("//")
+                    afterScheme.substringBefore('?').substringBefore('#')
+                }
+        }
+        trimmed.startsWith("/") -> trimmed.substringBefore('?').substringBefore('#')
+        else -> null
+    }
+}
+
+internal fun isMissingLocalFileUri(rawUri: String): Boolean {
+    val path = extractLocalFilePath(rawUri) ?: return false
+    if (path.isBlank()) return true
+    val file = java.io.File(path)
+    return !file.exists() || !file.isFile || file.length() <= 0L
+}
+
 @OptIn(UnstableApi::class)
 @Composable
 fun ReelVideoPlayer(
@@ -127,15 +150,18 @@ fun ReelVideoPlayer(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    val resolvedPrimaryUrl = remember(videoUrl) {
-        VibeReelCatalog.resolvePlayableVideoUrl(videoUrl)
-    }
     val localFallbackUri = remember(context) {
         "android.resource://${context.packageName}/${R.raw.elijah_fallback_clip}"
     }
+    val resolvedPrimaryUrl = remember(videoUrl, localFallbackUri) {
+        val candidate = VibeReelCatalog.resolvePlayableVideoUrl(videoUrl)
+        if (isMissingLocalFileUri(candidate)) localFallbackUri else candidate
+    }
 
     var retryToken by remember(resolvedPrimaryUrl) { mutableIntStateOf(0) }
-    var useLocalFallback by remember(resolvedPrimaryUrl) { mutableStateOf(false) }
+    var useLocalFallback by remember(resolvedPrimaryUrl) {
+        mutableStateOf(resolvedPrimaryUrl == localFallbackUri)
+    }
     var isBuffering by remember(resolvedPrimaryUrl) { mutableStateOf(true) }
     var hasVideoError by remember(resolvedPrimaryUrl) { mutableStateOf(false) }
 

@@ -670,6 +670,40 @@ class VibeReelViewModel(
         }
     }
 
+    fun updateProfilePhoto(context: Context, imageUri: Uri) {
+        viewModelScope.launch {
+            _statusMessage.value = "Uploading profile photo..."
+            val encoded = com.example.data.repository.ImageUploadHelper.encodeCompressedDataUrl(
+                context = context,
+                uri = imageUri,
+                maxSide = com.example.data.repository.ImageUploadHelper.AVATAR_MAX_SIDE,
+                maxBase64Chars = com.example.data.repository.ImageUploadHelper.AVATAR_MAX_BASE64_CHARS
+            ).getOrElse { err ->
+                _statusMessage.value = err.localizedMessage ?: "Could not prepare selected photo"
+                return@launch
+            }
+            repository.updateUserAvatar(currentUserId, encoded)
+                .onSuccess {
+                    _statusMessage.value = "Profile photo updated!"
+                }
+                .onFailure { err ->
+                    _statusMessage.value = err.localizedMessage ?: "Could not upload profile photo"
+                }
+        }
+    }
+
+    fun removeProfilePhoto() {
+        viewModelScope.launch {
+            repository.updateUserAvatar(currentUserId, "")
+                .onSuccess {
+                    _statusMessage.value = "Profile photo removed"
+                }
+                .onFailure { err ->
+                    _statusMessage.value = err.localizedMessage ?: "Could not remove profile photo"
+                }
+        }
+    }
+
     fun deleteMyReel(reelId: String) {
         viewModelScope.launch {
             repository.deleteReel(reelId)
@@ -687,11 +721,44 @@ class VibeReelViewModel(
         hashtags: List<String>,
         accentColorHex: String,
         visibility: String,
-        onPublished: () -> Unit
+        onPublished: () -> Unit,
+        pickedImageUri: Uri? = null
     ) {
         viewModelScope.launch {
             _isPublishing.value = true
             try {
+                if (pickedImageUri != null) {
+                    val encodedImage = com.example.data.repository.ImageUploadHelper.encodeCompressedBase64(
+                        context = context,
+                        uri = pickedImageUri,
+                        maxSide = com.example.data.repository.ImageUploadHelper.POST_IMAGE_MAX_SIDE,
+                        maxBase64Chars = com.example.data.repository.ImageUploadHelper.POST_IMAGE_MAX_BASE64_CHARS
+                    ).getOrElse { err ->
+                        _statusMessage.value = err.localizedMessage ?: "Failed to prepare image"
+                        return@launch
+                    }
+                    repository.publishReel(
+                        videoUrl = "",
+                        caption = caption,
+                        soundTitle = soundTitle,
+                        hashtags = hashtags,
+                        accentColorHex = accentColorHex,
+                        visibility = visibility,
+                        profile = userProfile.value,
+                        mediaType = "IMAGE",
+                        imageDataBase64 = encodedImage
+                    ).onSuccess {
+                        _statusMessage.value = if (visibility == "public") "Photo published to For You!" else "Saved to your private posts"
+                        _showCreateSheet.value = false
+                        _selectedTab.value = if (visibility == "public") MainTab.FEED else MainTab.PROFILE
+                        _feedMode.value = FeedMode.FOR_YOU
+                        onPublished()
+                    }.onFailure { err ->
+                        _statusMessage.value = err.localizedMessage ?: "Failed to publish image"
+                    }
+                    return@launch
+                }
+
                 val resolvedUrl = if (pickedLocalUri != null) {
                     if (pickedLocalUri.scheme == "file") {
                         pickedLocalUri.toString()
@@ -705,7 +772,7 @@ class VibeReelViewModel(
                     remoteVideoUrl.orEmpty()
                 }
                 if (resolvedUrl.isBlank()) {
-                    _statusMessage.value = "Please select a video first."
+                    _statusMessage.value = "Please select a video or image first."
                     return@launch
                 }
                 repository.publishReel(
