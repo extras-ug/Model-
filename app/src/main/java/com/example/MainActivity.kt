@@ -295,7 +295,6 @@ fun AppContent(
                 onConsumeOpenConversation = onConsumeOpenConversation,
                 onSignOut = {
                     useGuestMode = false
-                    CloudflareAuthClient.setPendingOptionalGoogleStep(context, false)
                     pendingLoginPhone = ""
                     scope.launch {
                         AuthManager.signOut(context)
@@ -324,7 +323,6 @@ fun AppContent(
                 onConsumeOpenConversation = onConsumeOpenConversation,
                 onSignOut = {
                     useGuestMode = false
-                    CloudflareAuthClient.setPendingOptionalGoogleStep(context, false)
                     pendingLoginPhone = ""
                     scope.launch {
                         AuthManager.signOut(context)
@@ -352,7 +350,6 @@ fun AppContent(
                 initialCurrencyCode = resolvedCurrency,
                 onSignOut = {
                     useGuestMode = false
-                    CloudflareAuthClient.setPendingOptionalGoogleStep(context, false)
                     pendingLoginPhone = ""
                 },
                 onSignedInFromGuest = { useGuestMode = false }
@@ -1551,9 +1548,14 @@ fun ElijahMainShell(
                                             context = context,
                                             accountNumber = bankAccount?.accountNumber.orEmpty(),
                                             handle = userProfile?.handle.orEmpty(),
-                                            phone = myLookupPhone
-                                        )
-                                        onSignOut()
+                                            phone = registeredPhone
+                                        ).onSuccess {
+                                            localToastMessage = "Your account has been deleted."
+                                            onSignOut()
+                                        }.onFailure { err ->
+                                            localToastMessage = err.localizedMessage
+                                                ?: "Could not delete your account right now. Please try again."
+                                        }
                                     }
                                 },
                                 isGuestMode = isGuestMode,

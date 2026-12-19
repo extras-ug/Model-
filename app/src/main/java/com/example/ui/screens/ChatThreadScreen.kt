@@ -42,11 +42,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.automirrored.rounded.CallMade
 import androidx.compose.material.icons.automirrored.rounded.CallReceived
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Videocam
@@ -284,15 +286,35 @@ fun ChatThreadScreen(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(SuccessMint, NeonCyan))),
+                        .background(
+                            when {
+                                conversation.isGroup -> Brush.linearGradient(listOf(com.example.ui.theme.ElectricViolet, PulseCoral))
+                                conversation.isChannel -> Brush.linearGradient(listOf(NeonCyan, com.example.ui.theme.ElectricViolet))
+                                else -> Brush.linearGradient(listOf(SuccessMint, NeonCyan))
+                            }
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = otherName.firstOrNull()?.uppercaseChar()?.toString() ?: "M",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.Black,
-                        fontWeight = FontWeight.Bold
-                    )
+                    when {
+                        conversation.isGroup -> Icon(
+                            imageVector = Icons.Rounded.Groups,
+                            contentDescription = "Group chat",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        conversation.isChannel -> Icon(
+                            imageVector = Icons.Rounded.Campaign,
+                            contentDescription = "Broadcast channel",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        else -> Text(
+                            text = otherName.firstOrNull()?.uppercaseChar()?.toString() ?: "M",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.Black,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -321,7 +343,7 @@ fun ChatThreadScreen(
                         IconButton(
                             onClick = onSaveContact,
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(48.dp)
                                 .testTag("chat_save_contact_button")
                         ) {
                             Icon(
@@ -334,7 +356,7 @@ fun ChatThreadScreen(
                     IconButton(
                         onClick = onOpenGift,
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .testTag("chat_gift_button")
                     ) {
                         Icon(
@@ -576,7 +598,7 @@ fun ChatThreadScreen(
                     )
                     IconButton(
                         onClick = { replyQuote = "" },
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
@@ -651,7 +673,7 @@ fun ChatThreadScreen(
                     onClick = { showToneComposerSheet = true },
                     enabled = !uploadState.isUploading,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(48.dp)
                         .testTag("chat_tone_button")
                 ) {
                     Icon(

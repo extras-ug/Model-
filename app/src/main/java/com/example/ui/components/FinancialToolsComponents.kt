@@ -1533,7 +1533,7 @@ fun ObPayCollectDialog(
         mutableStateOf(defaultAmt)
     }
     var nameInput by remember(defaultCustomerName) { mutableStateOf(defaultCustomerName.ifBlank { "Elijah Member" }) }
-    var emailInput by remember(defaultCustomerEmail) { mutableStateOf(defaultCustomerEmail.ifBlank { "elijahnabimanya80@gmail.com" }) }
+    var emailInput by remember(defaultCustomerEmail) { mutableStateOf(defaultCustomerEmail.ifBlank { "payments@elijah.app" }) }
     var showCustomerDetails by remember { mutableStateOf(false) }
 
     val internalReference = remember { ObPayClient.generateReference() }

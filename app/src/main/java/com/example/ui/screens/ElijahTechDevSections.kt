@@ -280,7 +280,7 @@ fun TechDevWorkspaceSection(
                                     Text(proj.name, style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = FontWeight.Bold)
                                     Text("${proj.toolType.label} • ${proj.summary}", style = MaterialTheme.typography.bodySmall, color = NeonCyan, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
-                                IconButton(onClick = { onDeleteProject(proj.id) }, modifier = Modifier.size(36.dp)) {
+                                IconButton(onClick = { onDeleteProject(proj.id) }, modifier = Modifier.size(48.dp)) {
                                     Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = PulseCoral)
                                 }
                             }

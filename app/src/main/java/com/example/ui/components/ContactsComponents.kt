@@ -562,13 +562,13 @@ fun SavedContactRow(
             }
 
             if (contact.isOnVibeReel) {
-                IconButton(onClick = onChat, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = onChat, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Rounded.ChatBubble, contentDescription = "Message", tint = SuccessMint, modifier = Modifier.size(18.dp))
                 }
-                IconButton(onClick = onAudioCall, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = onAudioCall, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Rounded.Call, contentDescription = "Audio call", tint = NeonCyan, modifier = Modifier.size(19.dp))
                 }
-                IconButton(onClick = onVideoCall, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = onVideoCall, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Rounded.Videocam, contentDescription = "Video call", tint = NeonCyan, modifier = Modifier.size(20.dp))
                 }
             } else {
@@ -592,7 +592,7 @@ fun SavedContactRow(
             }
 
             Box {
-                IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Rounded.MoreVert, contentDescription = "Contact options", tint = MistGray, modifier = Modifier.size(18.dp))
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
