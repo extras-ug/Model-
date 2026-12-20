@@ -1431,6 +1431,85 @@ class ExampleUnitTest {
             ).map { it.id }
         )
     }
+
+    @Test
+    fun marketplaceHidesSellerIdentityAndSendsChangeNotifications() = runBlocking {
+        val store = GuestLocalStore()
+        store.applyLoginPhone("+256732884216")
+        val repo = MarketplaceRepository(
+            db = null,
+            userId = GuestLocalStore.GUEST_USER_ID,
+            isGuestMode = true,
+            guestStore = store
+        )
+
+        val initialNotifIds = store.observeNotifications().first().map { it.id }.toSet()
+        val secretSellerName = "PrivateHostPerson"
+        val created = repo.createMarketListing(
+            title = "Studio Condenser Mic",
+            description = "Crystal clear audio",
+            category = "Electronics",
+            condition = "Brand New",
+            location = "Kampala",
+            priceUgx = 180_000.0,
+            deliveryFeeUgx = 0.0,
+            estimatedDays = "Same-day",
+            stock = 5,
+            emoji = "🎙️",
+            sellerName = secretSellerName,
+            sellerHandle = "@secret_host",
+            sellerPhone = "+256700112233",
+            sellerWalletId = GuestLocalStore.GUEST_USER_ID,
+            originCountryIso = "UG"
+        ).getOrThrow()
+
+        val edited = repo.editMarketListing(
+            item = created,
+            title = "Studio Condenser Mic Pro",
+            description = "Includes pop filter",
+            category = "Electronics",
+            condition = "Brand New",
+            location = "Kampala",
+            priceUgx = 190_000.0,
+            deliveryFeeUgx = 0.0,
+            estimatedDays = "Same-day",
+            stock = 3,
+            emoji = "🎙️",
+            imageUrl = created.imageUrl,
+            originCountryIso = "UG"
+        ).getOrThrow()
+
+        repo.updateListingStockOrStatus(edited, 2, "PAUSED").getOrThrow()
+        repo.deleteMarketListing(created.id).getOrThrow()
+
+        val starterItem = repo.observeMarketItems().first().first()
+        repo.placePayFirstOrderWithWallet(
+            item = starterItem,
+            quantity = 1,
+            buyerName = "Buyer One",
+            buyerPhone = "+256732884216",
+            deliveryAddress = "Plot 12 Acacia Ave",
+            deliveryNote = "",
+            buyerWalletDocId = GuestLocalStore.GUEST_USER_ID
+        ).getOrThrow()
+
+        val marketNotifs = store.observeNotifications().first().filterNot { it.id in initialNotifIds }
+        val titles = marketNotifs.map { it.title }
+        assertTrue(titles.contains("Product Listed"))
+        assertTrue(titles.contains("Product Updated"))
+        assertTrue(titles.contains("Inventory Updated"))
+        assertTrue(titles.contains("Product Removed"))
+        assertTrue(titles.contains("Order Confirmed"))
+
+        // Buyer-facing notifications always use neutral sender identity
+        assertTrue(marketNotifs.all { it.senderName == "Elijah Market" })
+        assertTrue(marketNotifs.none { it.senderName.contains(secretSellerName, ignoreCase = true) })
+        assertTrue(marketNotifs.none { it.body.contains(secretSellerName, ignoreCase = true) })
+
+        // Guest ledger receipt hides seller personal name
+        val orderTx = store.observeTransactions().first().first()
+        assertEquals("Verified Seller", orderTx.toName)
+    }
 }
 
 

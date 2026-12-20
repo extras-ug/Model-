@@ -760,7 +760,7 @@ class GuestLocalStore {
             fromNum = guest.accountNumber,
             toNum = "MARKET",
             fromName = guest.name,
-            toName = sellerName.ifBlank { "Elijah Market" },
+            toName = "Verified Seller",
             title = "Market Order: $itemTitle".take(120),
             subtitle = "Paid first • Tracking $trackingCode".take(160),
             category = TransactionCategory.TRANSFER,
@@ -1316,6 +1316,30 @@ class GuestLocalStore {
     // --- Guest Notifications & Messaging ---
 
     fun observeNotifications(): Flow<List<AppNotification>> = _notifications.asStateFlow()
+
+    fun pushNotification(
+        title: String,
+        body: String,
+        type: NotificationType = NotificationType.SYSTEM,
+        targetId: String = "",
+        senderName: String = "Elijah Market",
+        senderHandle: String = "@market"
+    ) {
+        val notif = AppNotification(
+            id = "guest_notif_${UUID.randomUUID()}",
+            userId = GUEST_USER_ID,
+            senderId = "elijah_market",
+            senderName = senderName.take(60),
+            senderHandle = senderHandle.take(32),
+            type = type,
+            title = title.take(80),
+            body = body.take(240),
+            targetId = targetId.take(128),
+            isRead = false,
+            createdAt = System.currentTimeMillis()
+        )
+        _notifications.update { listOf(notif) + it }
+    }
 
     fun markNotificationRead(notifId: String): Result<Unit> {
         _notifications.update { list -> list.map { if (it.id == notifId) it.copy(isRead = true) else it } }

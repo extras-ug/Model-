@@ -298,7 +298,7 @@ fun PayFirstCheckoutDialog(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${item.sellerName} • ${item.condition}",
+                            text = "Verified Seller • ${item.condition}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MistGray
                         )
@@ -338,30 +338,17 @@ fun PayFirstCheckoutDialog(
                     )
                 }
 
-                if (!isSelfListing &&
-                    item.sellerUid != ElijahMarketCatalog.EXPRESS_SELLER_UID &&
-                    onMessageSeller != null
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = NeonCyan.copy(alpha = 0.1f),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    OutlinedButton(
-                        onClick = onMessageSeller,
-                        enabled = !isProcessing,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("market_message_seller_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Chat,
-                            contentDescription = "Message seller",
-                            tint = NeonCyan,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Message ${item.sellerName}",
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+                    Text(
+                        text = "Seller identity is kept private for fair shopping. Order updates & receipts arrive in your notifications.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NeonCyan,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
                 }
 
                 Surface(

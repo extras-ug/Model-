@@ -701,10 +701,10 @@ class LiveStageAndShopRepository(
                         "fromAccountNumber" to buyerAcct,
                         "toAccountNumber" to sellerAcct,
                         "fromName" to buyerDisplay,
-                        "toName" to sellerDisplay,
+                        "toName" to "Verified Seller",
                         "participantUids" to participants,
                         "title" to "LIVE Shop: ${qty}× ${item.title}".take(120),
-                        "subtitle" to "LIVE room order • ${stream.hostName}".take(140),
+                        "subtitle" to "LIVE room order • Verified Seller".take(140),
                         "category" to TransactionCategory.TRANSFER.name,
                         "amount" to serverTotal,
                         "createdAt" to FieldValue.serverTimestamp()

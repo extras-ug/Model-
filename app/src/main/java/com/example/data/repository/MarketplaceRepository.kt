@@ -10,6 +10,7 @@ import com.example.data.model.CountryCurrencyHelper
 import com.example.data.model.ElijahMarketCatalog
 import com.example.data.model.MarketItem
 import com.example.data.model.MarketOrder
+import com.example.data.model.NotificationType
 import com.example.data.model.TransactionCategory
 import com.example.payments.ObPayClient
 import com.example.payments.ObPayPurpose
@@ -68,6 +69,108 @@ class MarketplaceRepository(
     private fun ordersCol() = firestoreDb().collection("market_orders")
     private fun walletAccountsCol() = firestoreDb().collection("wallet_accounts")
     private fun ledgerTxCol() = firestoreDb().collection("ledger_transactions")
+    private fun notificationsCol(targetUid: String) =
+        firestoreDb().collection("users").document(targetUid).collection("notifications")
+
+    private fun anonymousSellerLabel(sellerUid: String): String =
+        if (sellerUid == ElijahMarketCatalog.EXPRESS_SELLER_UID) "Elijah Market" else "Verified Seller"
+
+    private suspend fun sendMarketNotification(
+        recipientUid: String,
+        type: NotificationType,
+        title: String,
+        body: String,
+        targetId: String = "",
+        senderName: String = "Elijah Market",
+        senderHandle: String = "@market"
+    ) {
+        if (recipientUid.isBlank() ||
+            recipientUid == ElijahMarketCatalog.EXPRESS_SELLER_UID ||
+            !isValidDocId(recipientUid)
+        ) return
+        if (isGuestMode) {
+            if (recipientUid == GuestLocalStore.GUEST_USER_ID) {
+                guestStore?.pushNotification(
+                    title = title,
+                    body = body,
+                    type = type,
+                    targetId = targetId,
+                    senderName = senderName,
+                    senderHandle = senderHandle
+                )
+            }
+            return
+        }
+        try {
+            val actorUid = requireUid()
+            val notifId = "notif_mkt_${UUID.randomUUID()}"
+            val payload = mapOf(
+                "userId" to recipientUid,
+                "senderId" to actorUid,
+                "senderName" to senderName.take(60),
+                "senderHandle" to senderHandle.take(32),
+                "type" to type.name,
+                "title" to title.take(80),
+                "body" to body.take(240),
+                "targetId" to targetId.take(128),
+                "isRead" to false,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            notificationsCol(recipientUid).document(notifId).set(payload).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Best-effort notification delivery must never block completed transactions
+        }
+    }
+
+    private suspend fun notifyBuyersWithOpenOrders(
+        sellerUid: String,
+        itemId: String,
+        title: String,
+        body: String
+    ) {
+        if (isGuestMode) {
+            val affectedBuyers = guestOrders.value
+                .filter { it.itemId == itemId && it.sellerUid == sellerUid && it.deliveryStatus != "DELIVERED" }
+                .map { it.buyerUid }
+                .distinct()
+            affectedBuyers.forEach { buyerUid ->
+                sendMarketNotification(
+                    recipientUid = buyerUid,
+                    type = NotificationType.SYSTEM,
+                    title = title,
+                    body = body,
+                    targetId = itemId
+                )
+            }
+            return
+        }
+        try {
+            val snap = ordersCol()
+                .whereEqualTo("sellerUid", sellerUid)
+                .whereEqualTo("itemId", itemId)
+                .get()
+                .await()
+            val affectedBuyers = snap.documents
+                .filter { it.getString("deliveryStatus") != "DELIVERED" }
+                .mapNotNull { it.getString("buyerUid")?.takeIf(String::isNotBlank) }
+                .distinct()
+            affectedBuyers.forEach { buyerUid ->
+                sendMarketNotification(
+                    recipientUid = buyerUid,
+                    type = NotificationType.SYSTEM,
+                    title = title,
+                    body = body,
+                    targetId = itemId
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Best-effort fanout
+        }
+    }
 
     private fun requireUid(): String {
         val current = Firebase.auth.currentUser?.uid ?: userId
@@ -377,6 +480,13 @@ class MarketplaceRepository(
             }
             itemsCol().document(itemId).set(payload).await()
         }
+        sendMarketNotification(
+            recipientUid = uid,
+            type = NotificationType.SYSTEM,
+            title = "Product Listed",
+            body = "\"${item.title}\" is now live on Elijah Market (${item.stock} in stock). Buyers won't see your personal identity.",
+            targetId = item.id
+        )
         Result.success(item)
     } catch (e: CancellationException) {
         throw e
@@ -415,6 +525,24 @@ class MarketplaceRepository(
                 )
             ).await()
         }
+        val statusLabel = when (safeStatus) {
+            "PAUSED" -> "paused"
+            "SOLD_OUT" -> "marked sold out"
+            else -> "active ($safeStock in stock)"
+        }
+        sendMarketNotification(
+            recipientUid = uid,
+            type = NotificationType.SYSTEM,
+            title = "Inventory Updated",
+            body = "\"${item.title}\" is now $statusLabel.",
+            targetId = item.id
+        )
+        notifyBuyersWithOpenOrders(
+            sellerUid = uid,
+            itemId = item.id,
+            title = "Order Item Updated",
+            body = "\"${item.title}\" listing status changed to $statusLabel. Your existing order stays tracked."
+        )
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
@@ -526,6 +654,26 @@ class MarketplaceRepository(
                 )
             ).await()
         }
+        val changes = buildList {
+            if (item.title != updatedItem.title) add("title")
+            if (item.priceUgx != updatedItem.priceUgx) add("price")
+            if (item.deliveryFeeUgx != updatedItem.deliveryFeeUgx) add("delivery fee")
+            if (item.stock != updatedItem.stock) add("stock (${updatedItem.stock})")
+            if (item.status != updatedItem.status) add("status (${updatedItem.status.lowercase()})")
+        }.ifEmpty { listOf("details") }.joinToString(", ")
+        sendMarketNotification(
+            recipientUid = uid,
+            type = NotificationType.SYSTEM,
+            title = "Product Updated",
+            body = "Updated $changes for \"${updatedItem.title}\".",
+            targetId = updatedItem.id
+        )
+        notifyBuyersWithOpenOrders(
+            sellerUid = uid,
+            itemId = updatedItem.id,
+            title = "Product Details Updated",
+            body = "An item in your active order (\"${updatedItem.title}\") had its $changes updated."
+        )
         Result.success(updatedItem)
     } catch (e: CancellationException) {
         throw e
@@ -537,11 +685,29 @@ class MarketplaceRepository(
     suspend fun deleteMarketListing(itemId: String): Result<Unit> = try {
         val uid = if (isGuestMode) GuestLocalStore.GUEST_USER_ID else requireUid()
         require(isValidDocId(itemId)) { "Invalid item ID." }
+        val itemTitle = if (isGuestMode) {
+            guestItems.value.firstOrNull { it.id == itemId && it.sellerUid == uid }?.title ?: "Product"
+        } else {
+            runCatching { itemsCol().document(itemId).get().await().getString("title") }.getOrNull().orEmpty().ifBlank { "Product" }
+        }
+        notifyBuyersWithOpenOrders(
+            sellerUid = uid,
+            itemId = itemId,
+            title = "Listing Removed",
+            body = "\"$itemTitle\" was removed from the catalog. Existing paid orders remain protected and tracked."
+        )
         if (isGuestMode) {
             guestItems.update { list -> list.filterNot { it.id == itemId && it.sellerUid == uid } }
         } else {
             itemsCol().document(itemId).delete().await()
         }
+        sendMarketNotification(
+            recipientUid = uid,
+            type = NotificationType.SYSTEM,
+            title = "Product Removed",
+            body = "\"$itemTitle\" has been removed from Elijah Market.",
+            targetId = itemId
+        )
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
@@ -653,6 +819,30 @@ class MarketplaceRepository(
                 updatedAt = now
             )
             guestOrders.update { listOf(order) + it }
+            sendMarketNotification(
+                recipientUid = buyerUid,
+                type = NotificationType.PAYMENT,
+                title = "Order Confirmed",
+                body = "Payment received for ${qty}× ${currentItem.title} ($tracking). Delivery is unlocked.",
+                targetId = orderId
+            )
+            if (nextStock == 0) {
+                sendMarketNotification(
+                    recipientUid = currentItem.sellerUid,
+                    type = NotificationType.SYSTEM,
+                    title = "Product Sold Out",
+                    body = "\"${currentItem.title}\" is now sold out. Restock in My Shop to keep selling.",
+                    targetId = currentItem.id
+                )
+            } else if (nextStock <= 2) {
+                sendMarketNotification(
+                    recipientUid = currentItem.sellerUid,
+                    type = NotificationType.SYSTEM,
+                    title = "Low Stock Alert",
+                    body = "Only $nextStock left for \"${currentItem.title}\".",
+                    targetId = currentItem.id
+                )
+            }
             Result.success(order)
         } else {
             val walletDocId = buyerWalletDocId.trim().ifBlank { buyerUid }
@@ -674,6 +864,7 @@ class MarketplaceRepository(
             val txRef = ledgerTxCol().document("tx_mkt_${UUID.randomUUID().toString().replace("-", "").take(12)}")
 
             var createdOrder: MarketOrder? = null
+            var remainingStock = (item.stock - qty).coerceAtLeast(0)
             firestoreDb().runTransaction { tx ->
                 val itemSnap = tx.get(itemRef)
                 val buyerWalletSnap = tx.get(buyerWalletRef)
@@ -741,6 +932,7 @@ class MarketplaceRepository(
                 }
 
                 val nextStock = (curStock - qty).coerceAtLeast(0)
+                remainingStock = nextStock
                 tx.update(
                     itemRef,
                     mapOf(
@@ -759,7 +951,7 @@ class MarketplaceRepository(
                         "fromAccountNumber" to buyerAcct,
                         "toAccountNumber" to sellerAcct,
                         "fromName" to buyerDisplay,
-                        "toName" to sellerDisplay,
+                        "toName" to anonymousSellerLabel(item.sellerUid),
                         "participantUids" to participants,
                         "title" to "Market Order: ${qty}x $itemTitleLive".take(120),
                         "subtitle" to "Paid first • Tracking $tracking".take(160),
@@ -828,7 +1020,39 @@ class MarketplaceRepository(
                 )
             }.await()
 
-            Result.success(requireNotNull(createdOrder))
+            val placed = requireNotNull(createdOrder)
+            sendMarketNotification(
+                recipientUid = buyerUid,
+                type = NotificationType.PAYMENT,
+                title = "Order Confirmed",
+                body = "Payment received for ${qty}× ${placed.itemTitle} (${placed.trackingCode}). Delivery is unlocked.",
+                targetId = placed.id
+            )
+            sendMarketNotification(
+                recipientUid = placed.sellerUid,
+                type = NotificationType.PAYMENT,
+                title = "New Paid Order",
+                body = "${placed.buyerName} ordered ${qty}× ${placed.itemTitle} (${placed.trackingCode}). Ready to dispatch.",
+                targetId = placed.id
+            )
+            if (remainingStock == 0) {
+                sendMarketNotification(
+                    recipientUid = placed.sellerUid,
+                    type = NotificationType.SYSTEM,
+                    title = "Product Sold Out",
+                    body = "\"${placed.itemTitle}\" is now sold out. Restock in My Shop to keep selling.",
+                    targetId = placed.itemId
+                )
+            } else if (remainingStock <= 2) {
+                sendMarketNotification(
+                    recipientUid = placed.sellerUid,
+                    type = NotificationType.SYSTEM,
+                    title = "Low Stock Alert",
+                    body = "Only $remainingStock left for \"${placed.itemTitle}\".",
+                    targetId = placed.itemId
+                )
+            }
+            Result.success(placed)
         }
     } catch (e: CancellationException) {
         throw e
@@ -963,6 +1187,37 @@ class MarketplaceRepository(
                 updatedAt = now
             )
             guestOrders.update { listOf(order) + it }
+            if (isPaid) {
+                sendMarketNotification(
+                    recipientUid = buyerUid,
+                    type = NotificationType.PAYMENT,
+                    title = "Order Confirmed",
+                    body = "Payment confirmed for ${qty}× ${item.title} ($tracking). Delivery is unlocked.",
+                    targetId = orderId
+                )
+                sendMarketNotification(
+                    recipientUid = item.sellerUid,
+                    type = NotificationType.PAYMENT,
+                    title = "New Paid Order",
+                    body = "${order.buyerName} paid for ${qty}× ${item.title} ($tracking). Ready to dispatch.",
+                    targetId = orderId
+                )
+            } else {
+                sendMarketNotification(
+                    recipientUid = buyerUid,
+                    type = NotificationType.PAYMENT,
+                    title = "Payment Required",
+                    body = "Approve your payment prompt to unlock delivery for ${qty}× ${item.title} ($tracking).",
+                    targetId = orderId
+                )
+                sendMarketNotification(
+                    recipientUid = item.sellerUid,
+                    type = NotificationType.SYSTEM,
+                    title = "Pending Order Received",
+                    body = "${order.buyerName} started an order for ${qty}× ${item.title} ($tracking). Awaiting payment.",
+                    targetId = orderId
+                )
+            }
             Result.success(order to collectResult.userMessage)
         } else {
             val itemRef = itemsCol().document(item.id)
@@ -1011,7 +1266,7 @@ class MarketplaceRepository(
                             "fromAccountNumber" to displayPhone.take(24),
                             "toAccountNumber" to "MARKET",
                             "fromName" to "ELIJAH",
-                            "toName" to item.sellerName,
+                            "toName" to anonymousSellerLabel(item.sellerUid),
                             "participantUids" to participants,
                             "title" to "Market Order: ${qty}x ${item.title}".take(120),
                             "subtitle" to "Paid via ELIJAH ($displayPhone)".take(160),
@@ -1082,6 +1337,37 @@ class MarketplaceRepository(
                 createdAt = now,
                 updatedAt = now
             )
+            if (isPaid) {
+                sendMarketNotification(
+                    recipientUid = buyerUid,
+                    type = NotificationType.PAYMENT,
+                    title = "Order Confirmed",
+                    body = "Payment confirmed for ${qty}× ${item.title} ($tracking). Delivery is unlocked.",
+                    targetId = orderId
+                )
+                sendMarketNotification(
+                    recipientUid = item.sellerUid,
+                    type = NotificationType.PAYMENT,
+                    title = "New Paid Order",
+                    body = "$buyerDisplay paid for ${qty}× ${item.title} ($tracking). Ready to dispatch.",
+                    targetId = orderId
+                )
+            } else {
+                sendMarketNotification(
+                    recipientUid = buyerUid,
+                    type = NotificationType.PAYMENT,
+                    title = "Payment Required",
+                    body = "Approve your payment prompt to unlock delivery for ${qty}× ${item.title} ($tracking).",
+                    targetId = orderId
+                )
+                sendMarketNotification(
+                    recipientUid = item.sellerUid,
+                    type = NotificationType.SYSTEM,
+                    title = "Pending Order Received",
+                    body = "$buyerDisplay started an order for ${qty}× ${item.title} ($tracking). Awaiting payment.",
+                    targetId = orderId
+                )
+            }
             Result.success(order to collectResult.userMessage)
         }
     } catch (e: CancellationException) {
@@ -1141,6 +1427,20 @@ class MarketplaceRepository(
                     } else it
                 }
             }
+            sendMarketNotification(
+                recipientUid = order.buyerUid,
+                type = NotificationType.PAYMENT,
+                title = "Payment Confirmed",
+                body = "Delivery is now unlocked for ${order.quantity}× ${order.itemTitle} (${order.trackingCode}).",
+                targetId = order.id
+            )
+            sendMarketNotification(
+                recipientUid = order.sellerUid,
+                type = NotificationType.PAYMENT,
+                title = "Order Paid — Ready to Ship",
+                body = "${order.buyerName} completed payment for ${order.quantity}× ${order.itemTitle} (${order.trackingCode}).",
+                targetId = order.id
+            )
             Result.success(Unit)
         } else {
             val walletDocId = buyerWalletDocId.trim().ifBlank { buyerUid }
@@ -1221,7 +1521,7 @@ class MarketplaceRepository(
                         "fromAccountNumber" to (buyerWalletSnap.getString("accountNumber") ?: ""),
                         "toAccountNumber" to (sellerWalletSnap.getString("accountNumber") ?: "MARKET"),
                         "fromName" to order.buyerName,
-                        "toName" to order.sellerName,
+                        "toName" to anonymousSellerLabel(order.sellerUid),
                         "participantUids" to order.participantUids,
                         "title" to "Market Order: ${order.quantity}x ${order.itemTitle}".take(120),
                         "subtitle" to "Paid first • Tracking ${order.trackingCode}".take(160),
@@ -1240,6 +1540,20 @@ class MarketplaceRepository(
                     )
                 )
             }.await()
+            sendMarketNotification(
+                recipientUid = order.buyerUid,
+                type = NotificationType.PAYMENT,
+                title = "Payment Confirmed",
+                body = "Delivery is now unlocked for ${order.quantity}× ${order.itemTitle} (${order.trackingCode}).",
+                targetId = order.id
+            )
+            sendMarketNotification(
+                recipientUid = order.sellerUid,
+                type = NotificationType.PAYMENT,
+                title = "Order Paid — Ready to Ship",
+                body = "${order.buyerName} completed payment for ${order.quantity}× ${order.itemTitle} (${order.trackingCode}).",
+                targetId = order.id
+            )
             Result.success(Unit)
         }
     } catch (e: CancellationException) {
@@ -1284,6 +1598,29 @@ class MarketplaceRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+        }
+        val statusHeadline = when (nextDeliveryStatus) {
+            "PACKED" -> "Order Packed"
+            "IN_TRANSIT" -> "Order On the Way"
+            "DELIVERED" -> "Order Delivered"
+            else -> "Order Updated"
+        }
+        if (isBuyerConfirmingReceipt) {
+            sendMarketNotification(
+                recipientUid = order.sellerUid,
+                type = NotificationType.SYSTEM,
+                title = "Delivery Confirmed",
+                body = "Buyer confirmed receipt of ${order.quantity}× ${order.itemTitle} (${order.trackingCode}).",
+                targetId = order.id
+            )
+        } else {
+            sendMarketNotification(
+                recipientUid = order.buyerUid,
+                type = NotificationType.SYSTEM,
+                title = statusHeadline,
+                body = "${order.quantity}× ${order.itemTitle} (${order.trackingCode}) is now $nextDeliveryStatus.",
+                targetId = order.id
+            )
         }
         Result.success(Unit)
     } catch (e: CancellationException) {

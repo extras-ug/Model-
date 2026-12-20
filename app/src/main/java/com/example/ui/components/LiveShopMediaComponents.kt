@@ -308,7 +308,7 @@ fun ShopItemShowcaseDialog(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Shared by ${item.sellerName}" + if (item.isPinned) " • Pinned on LIVE" else "",
+                        text = "Verified Seller" + if (item.isPinned) " • Pinned on LIVE" else "",
                         style = MaterialTheme.typography.labelSmall,
                         color = MistGray
                     )

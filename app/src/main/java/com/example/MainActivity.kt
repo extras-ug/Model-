@@ -1366,17 +1366,8 @@ fun ElijahMainShell(
                                 },
                                 onUpdateListingStockOrStatus = marketplaceViewModel::updateListingStockOrStatus,
                                 onDeleteListing = marketplaceViewModel::deleteListing,
-                                onMessageSeller = { item ->
-                                    if (item.sellerUid.isNotBlank() && item.sellerUid != currentUserId) {
-                                        val target = people.firstOrNull { it.ownerUid == item.sellerUid }
-                                            ?: PersonAccount(
-                                                id = item.sellerUid,
-                                                ownerUid = item.sellerUid,
-                                                name = item.sellerName.ifBlank { "Seller" },
-                                                handle = item.sellerHandle.ifBlank { "@seller" }
-                                            )
-                                        viewModel.startChatWithUser(target)
-                                    }
+                                onMessageSeller = { _ ->
+                                    // Seller identity is intentionally kept private; order updates arrive via notifications.
                                 },
                                 onPayFirstWithWallet = { item, qty, buyerName, buyerPhone, address, note, walletDocId, viewerCountryIso, onDone ->
                                     marketplaceViewModel.payFirstWithWallet(

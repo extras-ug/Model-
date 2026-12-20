@@ -252,8 +252,7 @@ fun MarketplaceScreen(
                 item.title.lowercase().contains(q) ||
                 item.description.lowercase().contains(q) ||
                 item.location.lowercase().contains(q) ||
-                item.category.lowercase().contains(q) ||
-                item.sellerName.lowercase().contains(q)
+                item.category.lowercase().contains(q)
             val filterOk = when (selectedShopFilter) {
                 MarketShopFilter.FREE_DELIVERY -> item.deliveryFeeUgx <= 0.0
                 MarketShopFilter.DEALS -> item.discountPercent > 0
@@ -1276,7 +1275,7 @@ private fun BuyerOrderTrackingCard(
                         ) {
                             Icon(Icons.Rounded.Verified, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(16.dp))
                             Text(
-                                text = "Payment Verified • Waiting for ${order.sellerName} to dispatch",
+                                text = "Payment Verified • Waiting for verified seller to dispatch",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = NeonCyan
                             )
