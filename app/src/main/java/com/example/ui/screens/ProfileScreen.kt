@@ -402,10 +402,13 @@ fun ProfileScreen(
                             color = Color.White,
                             fontWeight = FontWeight.Bold
                         )
+                        val formattedShownPhone = remember(shownPhone) {
+                            if (shownPhone.isNotBlank()) PhoneLoginHelper.formatPhoneDisplay(shownPhone) else ""
+                        }
                         Text(
                             text = when {
-                                shownPhone.isNotBlank() && localVerifiedPhone -> "Phone: $shownPhone • Verified"
-                                shownPhone.isNotBlank() -> "Phone: $shownPhone • Unverified"
+                                formattedShownPhone.isNotBlank() && localVerifiedPhone -> "Phone: $formattedShownPhone • Verified"
+                                formattedShownPhone.isNotBlank() -> "Phone: $formattedShownPhone • Unverified"
                                 else -> "No verified phone linked yet"
                             },
                             style = MaterialTheme.typography.labelSmall,
@@ -951,10 +954,35 @@ private fun VerifyPhoneDialog(
 
                 if (phoneValid) {
                     Text(
-                        text = "SMS Destination: $previewE164",
+                        text = "SMS Destination: ${PhoneLoginHelper.formatPhoneDisplay(previewE164, defaultDialDigits)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = SuccessMint
                     )
+                }
+
+                if (phoneInput.isNotBlank() || PhoneLoginHelper.getLastPhone(context).isNotBlank()) {
+                    TextButton(
+                        onClick = {
+                            PhoneLoginHelper.clearAllSavedPhones(context)
+                            phoneInput = ""
+                            otpInput = ""
+                            challengeToken = null
+                            activeE164 = ""
+                            errorText = null
+                            statusText = "Saved phone cleared from this device."
+                        },
+                        enabled = !isProcessing,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("profile_clear_saved_phone_button")
+                    ) {
+                        Text(
+                            text = "Clear saved phone on this device",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = PulseCoral,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
 
                 if (challengeToken != null) {

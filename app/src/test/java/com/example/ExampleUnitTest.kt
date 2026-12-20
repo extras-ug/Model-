@@ -1359,6 +1359,78 @@ class ExampleUnitTest {
         repo.deleteMarketListing(created.id).getOrThrow()
         assertTrue(repo.observeMarketItems().first().none { it.id == created.id })
     }
+
+    @Test
+    fun sellerProductSortingOrdersByNewestTopSellersLowStockAndHighestPrice() {
+        val newest = MarketItem(
+            id = "p_new",
+            title = "New Watch",
+            category = "Fashion",
+            priceUgx = 90_000.0,
+            stock = 10,
+            soldCount = 1,
+            createdAt = 100L,
+            updatedAt = 300L
+        )
+        val topSeller = MarketItem(
+            id = "p_top",
+            title = "Best Phone",
+            category = "Phones",
+            priceUgx = 500_000.0,
+            stock = 5,
+            soldCount = 12,
+            createdAt = 200L,
+            updatedAt = 200L
+        )
+        val lowStock = MarketItem(
+            id = "p_low",
+            title = "Last Laptop",
+            category = "Electronics",
+            priceUgx = 1_200_000.0,
+            stock = 1,
+            soldCount = 4,
+            createdAt = 150L,
+            updatedAt = 150L
+        )
+        val all = listOf(newest, topSeller, lowStock)
+
+        assertEquals(
+            listOf("p_new", "p_top", "p_low"),
+            MarketPricingHelper.filterSellerListings(
+                all,
+                com.example.data.model.SellerProductFilter.ALL,
+                "",
+                com.example.data.model.SellerProductSort.NEWEST
+            ).map { it.id }
+        )
+        assertEquals(
+            listOf("p_top", "p_low", "p_new"),
+            MarketPricingHelper.filterSellerListings(
+                all,
+                com.example.data.model.SellerProductFilter.ALL,
+                "",
+                com.example.data.model.SellerProductSort.TOP_SELLERS
+            ).map { it.id }
+        )
+        assertEquals(
+            listOf("p_low", "p_top", "p_new"),
+            MarketPricingHelper.filterSellerListings(
+                all,
+                com.example.data.model.SellerProductFilter.ALL,
+                "",
+                com.example.data.model.SellerProductSort.LOW_STOCK
+            ).map { it.id }
+        )
+        assertEquals(
+            listOf("p_low", "p_top", "p_new"),
+            MarketPricingHelper.filterSellerListings(
+                all,
+                com.example.data.model.SellerProductFilter.ALL,
+                "",
+                com.example.data.model.SellerProductSort.HIGHEST_PRICE
+            ).map { it.id }
+        )
+    }
 }
 
 

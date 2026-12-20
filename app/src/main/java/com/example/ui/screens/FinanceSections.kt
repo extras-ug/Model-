@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.RequestQuote
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -448,7 +449,10 @@ fun BankingSectionContent(
                                         val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                         cb?.setPrimaryClip(ClipData.newPlainText("Account ID", selectedPerson.accountNumber))
                                         Toast.makeText(context, "Copied ID ${selectedPerson.accountNumber}", Toast.LENGTH_SHORT).show()
-                                    }
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("copy_wallet_id_button")
                                 ) {
                                     Icon(
                                         Icons.Rounded.ContentCopy,
@@ -526,6 +530,86 @@ fun BankingSectionContent(
                                 onClick = { txFilter = code },
                                 label = { Text(label) }
                             )
+                        }
+                    }
+
+                    val isFilterActive = txQuery.isNotBlank() || txFilter != "ALL"
+                    if (isFilterActive && filteredTransactions.isNotEmpty()) {
+                        val filteredIn = filteredTransactions.filter { it.isCredit }.sumOf { it.amount }
+                        val filteredOut = filteredTransactions.filter { !it.isCredit }.sumOf { it.amount }
+                        val filteredNet = filteredIn - filteredOut
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = ObsidianSurface,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, NeonCyan.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                .testTag("ledger_filtered_summary_card")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "Filtered Subtotal (${filteredTransactions.size})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MistGray,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "+${formatWalletAmount(filteredIn, selectedCurrency)}  •  -${formatWalletAmount(filteredOut, selectedCurrency)}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Net: ${if (filteredNet >= 0) "+" else ""}${formatWalletAmount(filteredNet, selectedCurrency)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (filteredNet >= 0) SuccessMint else PulseCoral
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        val label = filters.firstOrNull { it.first == txFilter }?.second ?: "Filtered"
+                                        val summaryBody = buildString {
+                                            appendLine("Elijah Filtered Statement ($label)")
+                                            if (txQuery.isNotBlank()) appendLine("Search: ${txQuery.trim()}")
+                                            appendLine("Inflow: +${formatWalletAmount(filteredIn, selectedCurrency)}")
+                                            appendLine("Outflow: -${formatWalletAmount(filteredOut, selectedCurrency)}")
+                                            appendLine("Net: ${if (filteredNet >= 0) "+" else ""}${formatWalletAmount(filteredNet, selectedCurrency)}")
+                                            appendLine("------------------------------")
+                                            filteredTransactions.take(20).forEach { tx ->
+                                                val sign = if (tx.isCredit) "+" else "-"
+                                                appendLine("• ${tx.title}: $sign${formatWalletAmount(tx.amount, selectedCurrency)}")
+                                            }
+                                        }
+                                        StatementShareHelper.shareText(
+                                            context = context,
+                                            subject = "Elijah Statement — $label",
+                                            body = summaryBody
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("share_filtered_ledger_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Share,
+                                        contentDescription = "Share filtered statement",
+                                        tint = NeonCyan,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Share", color = NeonCyan, fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
                     }
                 }

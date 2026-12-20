@@ -118,6 +118,13 @@ enum class SellerProductFilter(val label: String) {
     SOLD_OUT("Sold Out")
 }
 
+enum class SellerProductSort(val label: String) {
+    NEWEST("Newest"),
+    TOP_SELLERS("Top Sellers"),
+    LOW_STOCK("Low Stock First"),
+    HIGHEST_PRICE("Price: High → Low")
+}
+
 data class SellerShopStats(
     val totalProducts: Int = 0,
     val activeCount: Int = 0,
@@ -554,10 +561,11 @@ object MarketPricingHelper {
     fun filterSellerListings(
         myListings: List<MarketItem>,
         filter: SellerProductFilter,
-        query: String = ""
+        query: String = "",
+        sort: SellerProductSort = SellerProductSort.NEWEST
     ): List<MarketItem> {
         val q = query.trim().lowercase()
-        return myListings.filter { item ->
+        val matched = myListings.filter { item ->
             val filterOk = when (filter) {
                 SellerProductFilter.ALL -> true
                 SellerProductFilter.ACTIVE -> item.status == "ACTIVE" && item.stock > 0
@@ -570,6 +578,18 @@ object MarketPricingHelper {
                 item.category.lowercase().contains(q) ||
                 item.location.lowercase().contains(q)
             filterOk && queryOk
+        }
+        return when (sort) {
+            SellerProductSort.NEWEST -> matched.sortedByDescending { it.updatedAt.takeIf { ts -> ts > 0L } ?: it.createdAt }
+            SellerProductSort.TOP_SELLERS -> matched.sortedWith(
+                compareByDescending<MarketItem> { it.soldCount }
+                    .thenByDescending { itemRevenueUgx(it) }
+            )
+            SellerProductSort.LOW_STOCK -> matched.sortedWith(
+                compareBy<MarketItem> { it.stock.coerceAtLeast(0) }
+                    .thenByDescending { it.soldCount }
+            )
+            SellerProductSort.HIGHEST_PRICE -> matched.sortedByDescending { it.priceUgx }
         }
     }
 }

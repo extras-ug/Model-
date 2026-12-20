@@ -86,6 +86,7 @@ import com.example.data.model.MarketOrder
 import com.example.data.model.MarketPricingHelper
 import com.example.data.model.PersonAccount
 import com.example.data.model.SellerProductFilter
+import com.example.data.model.SellerProductSort
 import com.example.data.model.SellerShopStats
 import com.example.ui.components.ConfirmDeleteListingDialog
 import com.example.ui.components.MarketCountryPickerDialog
@@ -206,6 +207,7 @@ fun MarketplaceScreen(
     var restockItem by remember { mutableStateOf<MarketItem?>(null) }
     var pendingDeleteItem by remember { mutableStateOf<MarketItem?>(null) }
     var sellerFilter by remember { mutableStateOf(SellerProductFilter.ALL) }
+    var sellerSort by remember { mutableStateOf(SellerProductSort.NEWEST) }
     var sellerSearchQuery by remember { mutableStateOf("") }
     var showSignInPrompt by remember { mutableStateOf(false) }
     var showCountryPicker by remember { mutableStateOf(false) }
@@ -278,8 +280,8 @@ fun MarketplaceScreen(
     val sellerStats = remember(myListings, sellerOrders) {
         MarketPricingHelper.computeSellerShopStats(myListings, sellerOrders)
     }
-    val filteredMyListings = remember(myListings, sellerFilter, sellerSearchQuery) {
-        MarketPricingHelper.filterSellerListings(myListings, sellerFilter, sellerSearchQuery)
+    val filteredMyListings = remember(myListings, sellerFilter, sellerSearchQuery, sellerSort) {
+        MarketPricingHelper.filterSellerListings(myListings, sellerFilter, sellerSearchQuery, sellerSort)
     }
 
     Column(
@@ -721,6 +723,30 @@ fun MarketplaceScreen(
                                         onClick = { sellerFilter = filter },
                                         label = { Text("${filter.label} ($count)") },
                                         modifier = Modifier.testTag("seller_filter_${filter.name.lowercase()}")
+                                    )
+                                }
+                            }
+                        }
+                        item {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                item {
+                                    Text(
+                                        text = "Sort:",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MistGray,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(end = 2.dp)
+                                    )
+                                }
+                                items(SellerProductSort.entries) { sortOption ->
+                                    FilterChip(
+                                        selected = sellerSort == sortOption,
+                                        onClick = { sellerSort = sortOption },
+                                        label = { Text(sortOption.label) },
+                                        modifier = Modifier.testTag("seller_sort_${sortOption.name.lowercase()}")
                                     )
                                 }
                             }
