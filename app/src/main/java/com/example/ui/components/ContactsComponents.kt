@@ -288,7 +288,7 @@ fun AddEditContactSheet(
                 value = aboutInput,
                 onValueChange = { if (it.length <= 120) aboutInput = it },
                 label = { Text("About / Note (optional)") },
-                placeholder = { Text("Hey there! I am using Elijah", color = MistGray) },
+                placeholder = { Text("Hey there! I am using ZR AH", color = MistGray) },
                 singleLine = true,
                 colors = fieldColors,
                 modifier = Modifier.fillMaxWidth()
@@ -377,8 +377,8 @@ fun AddEditContactSheet(
                         accountNumber = acctNum,
                         linkedUid = linkedUid,
                         about = aboutInput.trim().ifBlank {
-                            if (matchedEntry != null) "On Elijah • ${matchedEntry.handle.ifBlank { "Verified" }}"
-                            else "Hey there! I am using Elijah"
+                            if (matchedEntry != null) "On ZR AH • ${matchedEntry.handle.ifBlank { "Verified" }}"
+                            else "Hey there! I am using ZR AH"
                         },
                         isFavorite = isFavorite,
                         source = editingContact?.source ?: "MANUAL"

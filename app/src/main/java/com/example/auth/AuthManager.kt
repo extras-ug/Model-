@@ -562,7 +562,7 @@ object AuthManager {
             code == "ERROR_SESSION_EXPIRED" ->
                 "This verification code expired. Tap Resend code to receive a new SMS."
             code == "ERROR_CREDENTIAL_ALREADY_IN_USE" || code == "ERROR_ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL" ->
-                "This phone number is already linked to another Elijah account. Sign out and log in directly with that phone number."
+                "This phone number is already linked to another ZR account. Sign out and log in directly with that phone number."
             throwable is FirebaseTooManyRequestsException || code == "ERROR_TOO_MANY_REQUESTS" ->
                 "Too many SMS requests from this device right now. Wait a few minutes before requesting another code."
             code == "ERROR_APP_NOT_AUTHORIZED" || code == "ERROR_MISSING_CLIENT_IDENTIFIER" ->

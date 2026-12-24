@@ -309,7 +309,7 @@ fun AdsSectionContent(
         var selectedReelId by remember { mutableStateOf(availableReels.firstOrNull()?.id.orEmpty()) }
         var titleInput by remember { mutableStateOf("Spotlight Boost") }
         var selectedGoal by remember { mutableStateOf("Views") }
-        var audienceTag by remember { mutableStateOf("#elijah") }
+        var audienceTag by remember { mutableStateOf("#zr") }
         var dailyBudgetInput by remember { mutableStateOf("20") }
         var durationDays by remember { mutableIntStateOf(5) }
         var payWithMobileMoney by remember { mutableStateOf(false) }
@@ -406,7 +406,7 @@ fun AdsSectionContent(
                             FilterChip(
                                 selected = payWithMobileMoney,
                                 onClick = { payWithMobileMoney = true },
-                                label = { Text("ELIJAH") }
+                                label = { Text("ST") }
                             )
                         }
                         Text(
@@ -436,7 +436,7 @@ fun AdsSectionContent(
                         enabled = selectedReelId.isNotBlank() && totalCost > 0.0,
                         colors = ButtonDefaults.buttonColors(containerColor = SuccessMint)
                     ) {
-                        Text("Pay via ELIJAH", color = Color.Black, fontWeight = FontWeight.Bold)
+                        Text("Pay via ST", color = Color.Black, fontWeight = FontWeight.Bold)
                     }
                 } else {
                     Button(
@@ -560,8 +560,8 @@ fun MoreServicesSectionContent(
 
         item {
             ServiceActionRowCard(
-                title = "ELIJAH Mobile Money",
-                subtitle = "Pay bills, add wallet funds & settle goals via ELIJAH",
+                title = "ST Mobile Money",
+                subtitle = "Pay bills, add wallet funds & settle goals via ST",
                 icon = Icons.Rounded.PhoneAndroid,
                 accent = SuccessMint,
                 buttonLabel = "Pay",
@@ -586,7 +586,7 @@ fun MoreServicesSectionContent(
                     )
                     StatementShareHelper.shareText(
                         context = context,
-                        subject = "Elijah Account Statement",
+                        subject = "ZR AH Account Statement",
                         body = statement
                     )
                 },
@@ -608,7 +608,7 @@ fun MoreServicesSectionContent(
 
         item {
             ServiceActionRowCard(
-                title = "Promote Reels with Elijah Ads",
+                title = "Promote Reels with ZR AH Ads",
                 subtitle = "Launch targeted ad campaigns for the 10-reel feed break",
                 icon = Icons.Rounded.Campaign,
                 accent = PulseCoral,
@@ -763,12 +763,12 @@ fun MoreServicesSectionContent(
                         FilterChip(
                             selected = !payWithMobileMoney,
                             onClick = { payWithMobileMoney = false },
-                            label = { Text("Elijah Wallet") }
+                            label = { Text("ZR AH Wallet") }
                         )
                         FilterChip(
                             selected = payWithMobileMoney,
                             onClick = { payWithMobileMoney = true },
-                            label = { Text("ELIJAH") }
+                            label = { Text("ST") }
                         )
                     }
                 }
@@ -792,7 +792,7 @@ fun MoreServicesSectionContent(
                         enabled = referenceInput.isNotBlank() && parsed > 0.0,
                         colors = ButtonDefaults.buttonColors(containerColor = SuccessMint)
                     ) {
-                        Text("Pay via ELIJAH", color = Color.Black, fontWeight = FontWeight.Bold)
+                        Text("Pay via ST", color = Color.Black, fontWeight = FontWeight.Bold)
                     }
                 } else {
                     Button(

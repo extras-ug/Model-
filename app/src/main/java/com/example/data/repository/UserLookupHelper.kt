@@ -271,7 +271,7 @@ object UserLookupHelper {
             linkedUid = entry.ownerUid,
             handle = contact.handle.ifBlank { entry.handle },
             accountNumber = contact.accountNumber.ifBlank { entry.accountNumber },
-            about = if (contact.about.startsWith("Invite to")) "Hey there! I am using Elijah" else contact.about
+            about = if (contact.about.startsWith("Invite to")) "Hey there! I am using ZR" else contact.about
         )
     }
 }

@@ -15,33 +15,33 @@ enum class ObPayPurpose(
 ) {
     WALLET_TOPUP(
         label = "Wallet Top-Up",
-        ledgerTitle = "ELIJAH Deposit",
-        pendingLedgerTitle = "ELIJAH Deposit Request"
+        ledgerTitle = "ST Deposit",
+        pendingLedgerTitle = "ST Deposit Request"
     ),
     SAVINGS_DEPOSIT(
         label = "Savings Deposit",
-        ledgerTitle = "Savings ELIJAH Deposit",
-        pendingLedgerTitle = "Savings ELIJAH Request"
+        ledgerTitle = "Savings ST Deposit",
+        pendingLedgerTitle = "Savings ST Request"
     ),
     LOAN_REPAYMENT(
         label = "Loan Repayment",
-        ledgerTitle = "Loan ELIJAH Repayment",
-        pendingLedgerTitle = "Loan ELIJAH Request"
+        ledgerTitle = "Loan ST Repayment",
+        pendingLedgerTitle = "Loan ST Request"
     ),
     BILL_PAYMENT(
         label = "Bill Payment",
-        ledgerTitle = "ELIJAH Bill Payment",
-        pendingLedgerTitle = "Bill ELIJAH Request"
+        ledgerTitle = "ST Bill Payment",
+        pendingLedgerTitle = "Bill ST Request"
     ),
     AD_BOOST(
         label = "Ad Campaign",
-        ledgerTitle = "Ad Boost via ELIJAH",
-        pendingLedgerTitle = "Ad Boost ELIJAH Request"
+        ledgerTitle = "Ad Boost via ST",
+        pendingLedgerTitle = "Ad Boost ST Request"
     ),
     LAB_SERVICE(
         label = "Lab Service",
-        ledgerTitle = "Elijah Lab Service Pass",
-        pendingLedgerTitle = "Elijah Lab Service Request"
+        ledgerTitle = "ZR AH Lab Service Pass",
+        pendingLedgerTitle = "ZR AH Lab Service Request"
     )
 }
 
@@ -126,18 +126,22 @@ object ObPayClient {
         amount: Double,
         customerName: String,
         customerEmail: String,
-        reference: String
+        reference: String,
+        currency: String = "UGX"
     ): String? {
         val cleanPhone = sanitizePhoneInput(phone)
         val digitCount = cleanPhone.count { it.isDigit() }
         if (digitCount !in 9..15) {
-            return "Enter a valid ELIJAH phone number (9 to 15 digits)."
+            return "Enter a valid ST phone number (9 to 15 digits)."
         }
         if (amount.isNaN() || amount.isInfinite() || amount <= 0.0) {
             return "Enter an amount greater than zero."
         }
-        if (amount > MAX_UGX_AMOUNT) {
-            return "Amount exceeds single transaction limit (UGX 500,000,000)."
+        val cleanCurrency = currency.trim().uppercase().ifBlank { "UGX" }
+        val maxInCurrency = CountryCurrencyHelper.convertAmount(MAX_UGX_AMOUNT, "UGX", cleanCurrency)
+            .takeIf { it > 0.0 } ?: MAX_UGX_AMOUNT
+        if (amount > maxInCurrency) {
+            return "Amount exceeds single transaction limit (${CountryCurrencyHelper.formatAmount(maxInCurrency, cleanCurrency)})."
         }
         val cleanRef = reference.trim()
         if (cleanRef.isBlank() || cleanRef.length > 80) {
@@ -152,25 +156,60 @@ object ObPayClient {
         return null
     }
 
+    fun buildCollectPayloadJson(
+        internationalPhone: String,
+        amount: Double,
+        customerName: String,
+        customerEmail: String,
+        reference: String,
+        currency: String = "UGX"
+    ): JSONObject {
+        val cleanCurrency = currency.trim().uppercase().ifBlank { "UGX" }
+        val decimals = CountryCurrencyHelper.findByCurrency(cleanCurrency)?.decimals ?: 2
+        val normalizedAmount = if (decimals == 0) {
+            kotlin.math.round(amount)
+        } else {
+            kotlin.math.round(amount * 100.0) / 100.0
+        }
+        return JSONObject().apply {
+            put("amount", normalizedAmount)
+            put("currency", cleanCurrency)
+            put("currency_code", cleanCurrency)
+            put("amount_sent", normalizedAmount)
+            put("sent_currency", cleanCurrency)
+            if (cleanCurrency == "USD") {
+                put("is_usd", true)
+                put("amount_usd", normalizedAmount)
+            }
+            put("phone_number", internationalPhone)
+            put("customer_name", customerName)
+            put("customer_email", customerEmail)
+            put("reference", reference)
+        }
+    }
+
     suspend fun collectPayment(
         phone: String,
         amount: Double,
         customerName: String,
         customerEmail: String,
-        reference: String
+        reference: String,
+        currency: String = "UGX"
     ): String = withContext(Dispatchers.IO) {
         val cleanPhone = sanitizePhoneInput(phone)
         val internationalPhone = toInternationalPhone(cleanPhone)
-        val cleanName = customerName.trim().ifBlank { "Elijah Customer" }.take(100)
-        val cleanEmail = customerEmail.trim().ifBlank { "payments@elijah.app" }.take(120)
+        val cleanName = customerName.trim().ifBlank { "ZR AH Customer" }.take(100)
+        val cleanEmail = customerEmail.trim().ifBlank { "payments@zr.app" }.take(120)
         val cleanReference = reference.trim().ifBlank { generateReference() }.take(80)
+        val cleanCurrency = currency.trim().uppercase().ifBlank { "UGX" }
 
         val validationError = validateInputs(
             phone = cleanPhone,
             amount = amount,
             customerName = cleanName,
             customerEmail = cleanEmail,
-            reference = cleanReference
+            reference = cleanReference,
+            currency = cleanCurrency
         )
         if (validationError != null) {
             return@withContext JSONObject().apply {
@@ -197,14 +236,14 @@ object ObPayClient {
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("Accept", "application/json")
 
-            val body = JSONObject().apply {
-                put("amount", amount)
-                put("currency", "UGX")
-                put("phone_number", internationalPhone)
-                put("customer_name", cleanName)
-                put("customer_email", cleanEmail)
-                put("reference", cleanReference)
-            }
+            val body = buildCollectPayloadJson(
+                internationalPhone = internationalPhone,
+                amount = amount,
+                customerName = cleanName,
+                customerEmail = cleanEmail,
+                reference = cleanReference,
+                currency = cleanCurrency
+            )
 
             connection.outputStream.use {
                 it.write(body.toString().toByteArray(Charsets.UTF_8))
@@ -225,6 +264,8 @@ object ObPayClient {
             JSONObject().apply {
                 put("http_status", status)
                 put("reference", cleanReference)
+                put("currency", cleanCurrency)
+                put("amount", amount)
                 put("response", result)
             }.toString(4)
         } catch (e: Exception) {
@@ -243,16 +284,19 @@ object ObPayClient {
         customerEmail: String,
         reference: String,
         purpose: ObPayPurpose = ObPayPurpose.WALLET_TOPUP,
-        targetLabel: String = ""
+        targetLabel: String = "",
+        currency: String = "UGX"
     ): ObPayCollectResult {
         val cleanPhone = toInternationalPhone(sanitizePhoneInput(phone))
         val cleanRef = reference.trim().ifBlank { generateReference() }.take(80)
+        val cleanCurrency = currency.trim().uppercase().ifBlank { "UGX" }
         val rawJson = collectPayment(
             phone = cleanPhone,
             amount = amount,
             customerName = customerName,
             customerEmail = customerEmail,
-            reference = cleanRef
+            reference = cleanRef,
+            currency = cleanCurrency
         )
         return parseCollectResponse(
             formattedJson = rawJson,
@@ -260,7 +304,8 @@ object ObPayClient {
             phone = cleanPhone,
             amount = amount,
             purpose = purpose,
-            targetLabel = targetLabel
+            targetLabel = targetLabel,
+            currency = cleanCurrency
         )
     }
 
@@ -269,18 +314,18 @@ object ObPayClient {
         val lower = text.lowercase()
         return when {
             text.isBlank() ->
-                "We couldn't reach ELIJAH right now. Please try again in a moment."
+                "We couldn't reach ST right now. Please try again in a moment."
             lower.contains("timeout") || lower.contains("timed out") ->
                 "The payment request timed out. Please check your connection and try again."
             lower.contains("unknownhost") || lower.contains("unable to resolve") ||
                 lower.contains("network") || lower.contains("connect") || lower.contains("ssl") ->
-                "Unable to connect to ELIJAH. Check your internet connection and try again."
+                "Unable to connect to ST. Check your internet connection and try again."
             lower.contains("insufficient") ->
-                "Insufficient ELIJAH mobile balance on this phone number."
+                "Insufficient ST mobile balance on this phone number."
             lower.contains("invalid") && (lower.contains("phone") || lower.contains("number")) ->
-                "Please check your ELIJAH phone number and try again."
+                "Please check your ST phone number and try again."
             containsProgrammaticDetails(text) ->
-                "We couldn't complete this ELIJAH payment right now. Please try again."
+                "We couldn't complete this ST payment right now. Please try again."
             else -> text.take(140)
         }
     }
@@ -303,10 +348,13 @@ object ObPayClient {
         phone: String,
         amount: Double,
         purpose: ObPayPurpose = ObPayPurpose.WALLET_TOPUP,
-        targetLabel: String = ""
+        targetLabel: String = "",
+        currency: String = "UGX"
     ): ObPayCollectResult {
+        val cleanCurrency = currency.trim().uppercase().ifBlank { "UGX" }
         val displayPhone = formatPhoneForDisplay(phone)
-        val formattedUgx = CountryCurrencyHelper.formatAmount(amount, "UGX")
+        val formattedAmount = CountryCurrencyHelper.formatAmount(amount, cleanCurrency)
+        val currencyNote = if (cleanCurrency == "USD") " (USD / US Dollars)" else " ($cleanCurrency)"
         val targetPhrase = targetLabel.trim().takeIf { it.isNotBlank() }?.let { " for $it" }
             ?: " for ${purpose.label.lowercase()}"
 
@@ -321,6 +369,7 @@ object ObPayClient {
                     reference = fallbackReference,
                     phone = phone,
                     amount = amount,
+                    currency = cleanCurrency,
                     gatewayStatus = "UNAVAILABLE",
                     gatewayMessage = friendlyErr,
                     userTitle = "Payment Not Completed",
@@ -378,9 +427,9 @@ object ObPayClient {
 
             val friendlyMessage = when {
                 isSettled ->
-                    "Received $formattedUgx from $displayPhone$targetPhrase. Your balance has been updated."
+                    "Received $formattedAmount$currencyNote from $displayPhone$targetPhrase. Your balance has been updated."
                 isActuallyOk ->
-                    "An ELIJAH prompt for $formattedUgx has been sent to $displayPhone$targetPhrase. Enter your PIN on your phone to confirm."
+                    "An ST prompt for $formattedAmount$currencyNote has been sent to $displayPhone$targetPhrase. Enter your PIN on your phone to confirm."
                 else ->
                     sanitizeErrorMessage(rawMessage)
             }
@@ -392,6 +441,7 @@ object ObPayClient {
                 reference = ref,
                 phone = phone,
                 amount = amount,
+                currency = cleanCurrency,
                 gatewayStatus = rawStatus,
                 gatewayMessage = friendlyMessage,
                 userTitle = friendlyTitle,
@@ -411,6 +461,7 @@ object ObPayClient {
                 reference = fallbackReference,
                 phone = phone,
                 amount = amount,
+                currency = cleanCurrency,
                 gatewayStatus = "UNAVAILABLE",
                 gatewayMessage = friendly,
                 userTitle = "Payment Not Completed",

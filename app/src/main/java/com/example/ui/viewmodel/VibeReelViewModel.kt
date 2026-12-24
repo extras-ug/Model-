@@ -478,7 +478,7 @@ class VibeReelViewModel(
                 currencyHint = initialCurrencyCode
             ).onSuccess { assignedId ->
                 if (!initialPhoneNumber.isNullOrBlank() && assignedId.isNotBlank()) {
-                    _statusMessage.value = "Welcome! Your Elijah ID is $assignedId"
+                    _statusMessage.value = "Welcome! Your ZR ID is $assignedId"
                 }
             }.onFailure { err ->
                 Log.w(TAG, "Initial seed warning", err)
@@ -826,9 +826,11 @@ class VibeReelViewModel(
         reference: String = ObPayClient.generateReference(),
         purpose: ObPayPurpose = ObPayPurpose.WALLET_TOPUP,
         targetId: String = "",
-        targetLabel: String = ""
+        targetLabel: String = "",
+        currency: String = "UGX"
     ) {
         if (_obPayState.value.isProcessing) return
+        val cleanCurrency = currency.trim().uppercase().ifBlank { "UGX" }
         val registeredPhone = myLookupPhone.value.ifBlank { initialPhoneNumber.orEmpty() }.trim()
         val cleanRef = reference.trim().ifBlank { ObPayClient.generateReference() }.take(80)
         if (registeredPhone.isBlank()) {
@@ -842,6 +844,7 @@ class VibeReelViewModel(
                         reference = cleanRef,
                         phone = "",
                         amount = amount,
+                        currency = cleanCurrency,
                         gatewayStatus = "PHONE_REQUIRED",
                         gatewayMessage = msg,
                         userTitle = "Registered Phone Required",
@@ -870,6 +873,7 @@ class VibeReelViewModel(
                         reference = cleanRef,
                         phone = ObPayClient.toInternationalPhone(registeredPhone, activeDialDigits),
                         amount = amount,
+                        currency = cleanCurrency,
                         gatewayStatus = "PHONE_MISMATCH",
                         gatewayMessage = msg,
                         userTitle = "Phone Number Mismatch",
@@ -885,8 +889,8 @@ class VibeReelViewModel(
         }
         val cleanPhone = ObPayClient.sanitizePhoneInput(registeredPhone)
         val intlPhone = ObPayClient.toInternationalPhone(cleanPhone, activeDialDigits)
-        val cleanName = customerName.trim().ifBlank { "Elijah Customer" }.take(100)
-        val cleanEmail = customerEmail.trim().ifBlank { "payments@elijah.app" }.take(120)
+        val cleanName = customerName.trim().ifBlank { "ZR AH Customer" }.take(100)
+        val cleanEmail = customerEmail.trim().ifBlank { "payments@zr.app" }.take(120)
 
         viewModelScope.launch {
             _obPayState.update { it.copy(isProcessing = true, lastResult = null) }
@@ -897,7 +901,8 @@ class VibeReelViewModel(
                 customerEmail = cleanEmail,
                 reference = cleanRef,
                 purpose = purpose,
-                targetLabel = targetLabel
+                targetLabel = targetLabel,
+                currency = cleanCurrency
             )
             val record = ObPayCollectionRecord(
                 id = "${result.reference}_${System.currentTimeMillis()}",
@@ -906,6 +911,7 @@ class VibeReelViewModel(
                 customerName = cleanName,
                 customerEmail = cleanEmail,
                 amount = amount,
+                currency = cleanCurrency,
                 gatewayStatus = result.gatewayStatus,
                 userTitle = result.userTitle,
                 userMessage = result.userMessage,
@@ -931,12 +937,15 @@ class VibeReelViewModel(
                     isConfirmedSettled = result.isConfirmedSettled,
                     purpose = purpose,
                     targetId = targetId,
-                    targetLabel = targetLabel
+                    targetLabel = targetLabel,
+                    currency = cleanCurrency
                 )
+                val formattedSent = com.example.data.model.CountryCurrencyHelper.formatAmount(amount, cleanCurrency)
+                val currencyTag = if (cleanCurrency == "USD") "USD (US Dollars)" else cleanCurrency
                 _statusMessage.value = if (result.isConfirmedSettled) {
-                    "Payment confirmed for ${purpose.label}"
+                    "Payment confirmed: $formattedSent in $currencyTag for ${purpose.label}"
                 } else {
-                    "ELIJAH payment prompt sent to ${ObPayClient.formatPhoneForDisplay(intlPhone, activeDialDigits)}"
+                    "ST payment prompt ($formattedSent • $currencyTag) sent to ${ObPayClient.formatPhoneForDisplay(intlPhone, activeDialDigits)}"
                 }
             } else {
                 _statusMessage.value = result.userMessage
@@ -969,9 +978,14 @@ class VibeReelViewModel(
         viewModelScope.launch {
             repository.transferBetweenPeople(fromPersonId, toPersonId, amount, note)
                 .onSuccess {
+                    val cur = people.value.firstOrNull { it.id == fromPersonId }?.currency
+                        ?.takeIf { it.isNotBlank() }
+                        ?: initialCurrencyCode?.takeIf { it.isNotBlank() }
+                        ?: "UGX"
+                    val formattedAmt = com.example.data.model.CountryCurrencyHelper.formatAmount(amount, cur)
                     val fromName = people.value.firstOrNull { it.id == fromPersonId }?.name ?: "Sender"
                     val toName = people.value.firstOrNull { it.id == toPersonId }?.name ?: "Recipient"
-                    _statusMessage.value = "Transferred $${"%.2f".format(amount)} from $fromName to $toName"
+                    _statusMessage.value = "Transferred $formattedAmt from $fromName to $toName"
                 }
                 .onFailure { _statusMessage.value = it.localizedMessage ?: "Transfer failed" }
         }
@@ -986,8 +1000,13 @@ class VibeReelViewModel(
         viewModelScope.launch {
             repository.transferByAccountId(fromPersonId, recipientAccountId, amount, note)
                 .onSuccess { recipient ->
+                    val cur = people.value.firstOrNull { it.id == fromPersonId }?.currency
+                        ?.takeIf { it.isNotBlank() }
+                        ?: initialCurrencyCode?.takeIf { it.isNotBlank() }
+                        ?: "UGX"
+                    val formattedAmt = com.example.data.model.CountryCurrencyHelper.formatAmount(amount, cur)
                     val fromName = people.value.firstOrNull { it.id == fromPersonId }?.name ?: "Sender"
-                    _statusMessage.value = "Transferred $${"%.2f".format(amount)} from $fromName to ID ${recipient.accountNumber} (${recipient.name})"
+                    _statusMessage.value = "Transferred $formattedAmt from $fromName to ID ${recipient.accountNumber} (${recipient.name})"
                 }
                 .onFailure { _statusMessage.value = it.localizedMessage ?: "Transfer failed" }
         }
@@ -996,7 +1015,13 @@ class VibeReelViewModel(
     fun payServiceBill(serviceName: String, reference: String, amount: Double) {
         viewModelScope.launch {
             repository.payServiceBill(serviceName, reference, amount)
-                .onSuccess { _statusMessage.value = "$serviceName payment ($${"%.2f".format(amount)}) completed" }
+                .onSuccess {
+                    val cur = bankAccount.value?.currency?.takeIf { it.isNotBlank() }
+                        ?: initialCurrencyCode?.takeIf { it.isNotBlank() }
+                        ?: "UGX"
+                    val formattedAmt = com.example.data.model.CountryCurrencyHelper.formatAmount(amount, cur)
+                    _statusMessage.value = "$serviceName payment ($formattedAmt) completed"
+                }
                 .onFailure { _statusMessage.value = it.localizedMessage ?: "Payment failed" }
         }
     }
@@ -1007,7 +1032,11 @@ class VibeReelViewModel(
         viewModelScope.launch {
             repository.claimCreatorEarnings(totalLikes)
                 .onSuccess { payout ->
-                    _statusMessage.value = "Claimed $${"%.2f".format(payout)} creator payout!"
+                    val cur = bankAccount.value?.currency?.takeIf { it.isNotBlank() }
+                        ?: initialCurrencyCode?.takeIf { it.isNotBlank() }
+                        ?: "UGX"
+                    val formattedAmt = com.example.data.model.CountryCurrencyHelper.formatAmount(payout, cur)
+                    _statusMessage.value = "Claimed $formattedAmt creator payout!"
                 }
                 .onFailure { _statusMessage.value = it.localizedMessage ?: "Could not claim payout" }
         }
@@ -1646,7 +1675,7 @@ class VibeReelViewModel(
         }
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
+        val myHandle = profile?.handle?.ifBlank { "@zr" } ?: "@zr"
         viewModelScope.launch {
             repository.getOrCreateConversation(
                 otherUid = person.ownerUid,
@@ -1665,7 +1694,7 @@ class VibeReelViewModel(
     fun createGroup(title: String, description: String, members: List<PersonAccount>) {
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
+        val myHandle = profile?.handle?.ifBlank { "@zr" } ?: "@zr"
         viewModelScope.launch {
             repository.createGroup(
                 title = title,
@@ -1685,7 +1714,7 @@ class VibeReelViewModel(
     fun createChannel(title: String, description: String, isPublic: Boolean) {
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
+        val myHandle = profile?.handle?.ifBlank { "@zr" } ?: "@zr"
         viewModelScope.launch {
             repository.createChannel(
                 title = title,
@@ -1705,7 +1734,7 @@ class VibeReelViewModel(
     fun joinChannel(channel: ChatConversation) {
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
+        val myHandle = profile?.handle?.ifBlank { "@zr" } ?: "@zr"
         viewModelScope.launch {
             repository.joinChannel(
                 channel = channel,
@@ -1724,7 +1753,7 @@ class VibeReelViewModel(
         val conv = _activeConversation.value ?: return
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
+        val myHandle = profile?.handle?.ifBlank { "@zr" } ?: "@zr"
         viewModelScope.launch {
             repository.sendMessage(
                 conversation = conv,
@@ -1748,7 +1777,7 @@ class VibeReelViewModel(
         if (conversation.id.isBlank() || clean.isEmpty()) return
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
+        val myHandle = profile?.handle?.ifBlank { "@zr" } ?: "@zr"
         viewModelScope.launch {
             repository.sendMessage(
                 conversation = conversation,
@@ -1775,7 +1804,7 @@ class VibeReelViewModel(
         if (otherUid.isBlank() || otherUid == currentUserId || text.isBlank()) return
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
+        val myHandle = profile?.handle?.ifBlank { "@zr" } ?: "@zr"
         viewModelScope.launch {
             repository.getOrCreateConversation(
                 otherUid = otherUid,
@@ -1814,7 +1843,7 @@ class VibeReelViewModel(
         }
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
+        val myHandle = profile?.handle?.ifBlank { "@zr" } ?: "@zr"
         viewModelScope.launch {
             _chatUploadState.value = ChatUploadState(isUploading = true, progress = 0.05f, statusLabel = "Reading file…")
             val mediaResult = withContext(Dispatchers.IO) {
@@ -1868,7 +1897,7 @@ class VibeReelViewModel(
         }
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
+        val myHandle = profile?.handle?.ifBlank { "@zr" } ?: "@zr"
         viewModelScope.launch {
             _chatUploadState.value = ChatUploadState(isUploading = true, fileName = audioFile.name, progress = 0.1f, statusLabel = "Sending voice note…")
             val mediaResult = withContext(Dispatchers.IO) {
@@ -1913,7 +1942,7 @@ class VibeReelViewModel(
         val conv = _activeConversation.value ?: return
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
+        val myHandle = profile?.handle?.ifBlank { "@zr" } ?: "@zr"
         viewModelScope.launch {
             repository.sendVideoLinkMessage(
                 conversation = conv,
@@ -1992,7 +2021,7 @@ class VibeReelViewModel(
         }
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
+        val myHandle = profile?.handle?.ifBlank { "@zr" } ?: "@zr"
         viewModelScope.launch {
             _chatUploadState.value = ChatUploadState(
                 isUploading = true,
@@ -2043,7 +2072,7 @@ class VibeReelViewModel(
         if (conversation.id.isBlank()) return
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
+        val myHandle = profile?.handle?.ifBlank { "@zr" } ?: "@zr"
         viewModelScope.launch {
             repository.startCall(
                 conversation = conversation,
@@ -2148,7 +2177,7 @@ class VibeReelViewModel(
             repository.upsertContact(contact)
                 .onSuccess { saved ->
                     _statusMessage.value = if (saved.isOnVibeReel) {
-                        "Saved ${saved.displayName} (On Elijah)"
+                        "Saved ${saved.displayName} (On ZR)"
                     } else {
                         "Saved ${saved.displayName} to contacts"
                     }
@@ -2166,7 +2195,7 @@ class VibeReelViewModel(
             handle = person.handle,
             accountNumber = person.accountNumber,
             linkedUid = person.ownerUid,
-            about = "On Elijah • ${person.handle}",
+            about = "On ZR • ${person.handle}",
             source = "DIRECTORY"
         )
         saveContact(contact)
@@ -2182,7 +2211,7 @@ class VibeReelViewModel(
             handle = conv.otherHandle(currentUserId),
             accountNumber = matched?.accountNumber.orEmpty(),
             linkedUid = otherUid,
-            about = "On Elijah • ${conv.otherHandle(currentUserId)}",
+            about = "On ZR • ${conv.otherHandle(currentUserId)}",
             source = "MANUAL"
         )
         saveContact(contact)
@@ -2273,7 +2302,7 @@ class VibeReelViewModel(
                     }
                 }
                 _lastAutoSyncSummary.value = if (matchedTotal > 0) {
-                    "Auto-synced ${entries.size} contacts • $matchedTotal on Elijah"
+                    "Auto-synced ${entries.size} contacts • $matchedTotal on ZR"
                 } else {
                     "Auto-synced ${entries.size} phone contacts"
                 }
@@ -2323,9 +2352,9 @@ class VibeReelViewModel(
                 if (repository.upsertContact(u).isSuccess) updatedCount++
             }
             _statusMessage.value = if (updatedCount == 1) {
-                "1 contact is now registered on Elijah (green tick updated)"
+                "1 contact is now registered on ZR (green tick updated)"
             } else {
-                "$updatedCount contacts are now registered on Elijah (green ticks updated)"
+                "$updatedCount contacts are now registered on ZR (green ticks updated)"
             }
         }
     }
@@ -2361,7 +2390,7 @@ class VibeReelViewModel(
             handle = entry.handle,
             accountNumber = entry.accountNumber,
             linkedUid = entry.ownerUid,
-            about = "On Elijah • ${entry.handle.ifBlank { "Verified" }}",
+            about = "On ZR • ${entry.handle.ifBlank { "Verified" }}",
             source = "DIRECTORY"
         )
         saveContact(contact)
@@ -2374,7 +2403,7 @@ class VibeReelViewModel(
             id = entry.ownerUid,
             ownerUid = entry.ownerUid,
             name = entry.displayName,
-            handle = entry.handle.ifBlank { "@elijah" },
+            handle = entry.handle.ifBlank { "@zr" },
             accountNumber = entry.accountNumber
         )
         startChatWithUser(person)
@@ -2394,17 +2423,17 @@ class VibeReelViewModel(
 
     fun startChatWithContact(contact: SavedContact) {
         if (!contact.isOnVibeReel) {
-            _statusMessage.value = "${contact.displayName} isn't on Elijah yet — send an invite!"
+            _statusMessage.value = "${contact.displayName} isn't on ZR yet — send an invite!"
             return
         }
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
+        val myHandle = profile?.handle?.ifBlank { "@zr" } ?: "@zr"
         viewModelScope.launch {
             repository.getOrCreateConversation(
                 otherUid = contact.linkedUid,
                 otherName = contact.displayName,
-                otherHandle = contact.handle.ifBlank { "@elijah" },
+                otherHandle = contact.handle.ifBlank { "@zr" },
                 myName = myName,
                 myHandle = myHandle
             ).onSuccess { conv ->
@@ -2417,17 +2446,17 @@ class VibeReelViewModel(
 
     fun startCallWithContact(contact: SavedContact, callType: String) {
         if (!contact.isOnVibeReel) {
-            _statusMessage.value = "${contact.displayName} isn't on Elijah yet — send an invite!"
+            _statusMessage.value = "${contact.displayName} isn't on ZR yet — send an invite!"
             return
         }
         val profile = userProfile.value
         val myName = profile?.displayName?.ifBlank { "Member" } ?: "Member"
-        val myHandle = profile?.handle?.ifBlank { "@elijah" } ?: "@elijah"
+        val myHandle = profile?.handle?.ifBlank { "@zr" } ?: "@zr"
         viewModelScope.launch {
             repository.getOrCreateConversation(
                 otherUid = contact.linkedUid,
                 otherName = contact.displayName,
-                otherHandle = contact.handle.ifBlank { "@elijah" },
+                otherHandle = contact.handle.ifBlank { "@zr" },
                 myName = myName,
                 myHandle = myHandle
             ).onSuccess { conv ->

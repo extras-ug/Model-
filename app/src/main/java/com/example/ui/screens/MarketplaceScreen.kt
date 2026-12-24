@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddAPhoto
@@ -30,6 +31,8 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LocalShipping
@@ -45,6 +48,7 @@ import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -89,6 +93,11 @@ import com.example.data.model.SellerProductFilter
 import com.example.data.model.SellerProductSort
 import com.example.data.model.SellerShopStats
 import com.example.ui.components.ConfirmDeleteListingDialog
+import com.example.ui.components.JijiCategoryIconStrip
+import com.example.ui.components.JijiLocationAndConditionBar
+import com.example.ui.components.JumiaFlashDealsCarousel
+import com.example.ui.components.JumiaFlashSalesBanner
+import com.example.ui.components.JumiaRatingAndExpressRow
 import com.example.ui.components.MarketCountryPickerDialog
 import com.example.ui.components.MarketOrderThumbnail
 import com.example.ui.components.MarketProductThumbnail
@@ -201,6 +210,13 @@ fun MarketplaceScreen(
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("All") }
     var selectedShopFilter by remember { mutableStateOf(MarketShopFilter.ALL) }
+    var selectedLocation by remember { mutableStateOf("All") }
+    var selectedCondition by remember { mutableStateOf("All") }
+    var showSavedOnly by remember { mutableStateOf(false) }
+    var savedItemIds by remember { mutableStateOf(setOf<String>()) }
+    val toggleSaveItem: (String) -> Unit = { id ->
+        savedItemIds = if (id in savedItemIds) savedItemIds - id else savedItemIds + id
+    }
     var checkoutItem by remember { mutableStateOf<MarketItem?>(null) }
     var showSellDialog by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<MarketItem?>(null) }
@@ -244,10 +260,38 @@ fun MarketplaceScreen(
         }
     }
 
-    val filteredItems = remember(items, searchQuery, selectedCategory, selectedShopFilter, activeCountry.isoCode) {
+    val availableLocations = remember(items) {
+        val locs = items.filter { it.status != "PAUSED" }
+            .map { it.location.substringBefore("•").trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+        listOf("All") + locs
+    }
+
+    val flashDeals = remember(items) {
+        items.filter { it.status != "PAUSED" && it.discountPercent > 0 }
+            .sortedByDescending { it.discountPercent }
+            .take(8)
+    }
+
+    val filteredItems = remember(
+        items,
+        searchQuery,
+        selectedCategory,
+        selectedShopFilter,
+        selectedLocation,
+        selectedCondition,
+        showSavedOnly,
+        savedItemIds,
+        activeCountry.isoCode
+    ) {
         val q = searchQuery.trim().lowercase()
         val matched = items.filter { item ->
             val catOk = selectedCategory == "All" || item.category.equals(selectedCategory, ignoreCase = true)
+            val locOk = selectedLocation == "All" || item.location.contains(selectedLocation, ignoreCase = true)
+            val condOk = selectedCondition == "All" || item.condition.equals(selectedCondition, ignoreCase = true)
+            val savedOk = !showSavedOnly || item.id in savedItemIds
             val queryOk = q.isEmpty() ||
                 item.title.lowercase().contains(q) ||
                 item.description.lowercase().contains(q) ||
@@ -258,7 +302,7 @@ fun MarketplaceScreen(
                 MarketShopFilter.DEALS -> item.discountPercent > 0
                 else -> true
             }
-            catOk && queryOk && filterOk && item.status != "PAUSED"
+            catOk && locOk && condOk && savedOk && queryOk && filterOk && item.status != "PAUSED"
         }
         when (selectedShopFilter) {
             MarketShopFilter.PRICE_LOW -> matched.sortedBy { MarketPricingHelper.displayUnitPrice(it, activeCountry) }
@@ -442,138 +486,189 @@ fun MarketplaceScreen(
         when (selectedSubTab) {
             0 -> {
                 val rows = remember(filteredItems) { filteredItems.chunked(2) }
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("market_shop_list"),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    item {
-                        // Pay-First Express Delivery Banner
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(
-                                            WarningAmber.copy(alpha = 0.22f),
-                                            ObsidianSurface,
-                                            SuccessMint.copy(alpha = 0.16f)
-                                        )
-                                    )
-                                )
-                                .border(1.dp, WarningAmber.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
-                                .padding(14.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(CircleShape)
-                                        .background(WarningAmber.copy(alpha = 0.22f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.LocalShipping,
-                                        contentDescription = null,
-                                        tint = WarningAmber
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Pay First • Express Doorstep Delivery",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = "Checkout securely with Elijah Wallet or ELIJAH Mobile Money first, then track your courier to delivery.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MistGray
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text("Search phones, sneakers, Kampala deals...") },
-                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MistGray) },
-                            trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { searchQuery = "" }) {
-                                        Icon(Icons.Rounded.Clear, contentDescription = "Clear search", tint = MistGray)
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("market_shop_list"),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 92.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        item(key = "market_search_bar") {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                placeholder = { Text("Search phones, fashion, cars, local deals...") },
+                                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = WarningAmber) },
+                                trailingIcon = {
+                                    if (searchQuery.isNotEmpty()) {
+                                        IconButton(onClick = { searchQuery = "" }) {
+                                            Icon(Icons.Rounded.Clear, contentDescription = "Clear search", tint = MistGray)
+                                        }
                                     }
-                                }
-                            },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("market_search_input")
-                        )
-                    }
-
-                    item {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(ElijahMarketCatalog.categories) { cat ->
-                                FilterChip(
-                                    selected = selectedCategory == cat,
-                                    onClick = { selectedCategory = cat },
-                                    label = { Text(cat) }
-                                )
-                            }
-                        }
-                    }
-
-                    item {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(MarketShopFilter.entries) { filter ->
-                                FilterChip(
-                                    selected = selectedShopFilter == filter,
-                                    onClick = { selectedShopFilter = filter },
-                                    label = { Text(filter.label) },
-                                    modifier = Modifier.testTag("market_filter_${filter.name.lowercase()}")
-                                )
-                            }
-                        }
-                    }
-
-                    if (rows.isEmpty()) {
-                        item {
-                            EmptyFinanceCard(
-                                title = "No items match your search",
-                                subtitle = "Try another category or tap Sell Item to list a new product."
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("market_search_input")
                             )
                         }
-                    } else {
-                        items(rows) { pair ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                pair.forEach { item ->
-                                    MarketGridItemCard(
-                                        item = item,
-                                        activeCountry = activeCountry,
-                                        isOwnListing = item.sellerUid == currentUserId,
-                                        onClick = { checkoutItem = item },
-                                        modifier = Modifier.weight(1f)
+
+                        if (flashDeals.isNotEmpty() && !showSavedOnly && searchQuery.isBlank()) {
+                            item(key = "jumia_flash_banner") {
+                                JumiaFlashSalesBanner(
+                                    dealCount = flashDeals.size,
+                                    onSeeAllDeals = {
+                                        selectedCategory = "All"
+                                        selectedShopFilter = MarketShopFilter.DEALS
+                                    }
+                                )
+                            }
+                            item(key = "jumia_flash_carousel") {
+                                JumiaFlashDealsCarousel(
+                                    deals = flashDeals,
+                                    activeCountry = activeCountry,
+                                    savedIds = savedItemIds,
+                                    onToggleSave = toggleSaveItem,
+                                    onClickItem = { checkoutItem = it }
+                                )
+                            }
+                        }
+
+                        item(key = "jiji_categories") {
+                            JijiCategoryIconStrip(
+                                categories = ElijahMarketCatalog.categories,
+                                selectedCategory = selectedCategory,
+                                onSelectCategory = { selectedCategory = it }
+                            )
+                        }
+
+                        item(key = "jiji_loc_cond_filters") {
+                            JijiLocationAndConditionBar(
+                                locations = availableLocations,
+                                selectedLocation = selectedLocation,
+                                onSelectLocation = { selectedLocation = it },
+                                conditions = ElijahMarketCatalog.conditions,
+                                selectedCondition = selectedCondition,
+                                onSelectCondition = { selectedCondition = it },
+                                savedCount = savedItemIds.size,
+                                showSavedOnly = showSavedOnly,
+                                onToggleSavedOnly = { showSavedOnly = !showSavedOnly }
+                            )
+                        }
+
+                        item(key = "market_sort_filters") {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(MarketShopFilter.entries) { filter ->
+                                    FilterChip(
+                                        selected = selectedShopFilter == filter,
+                                        onClick = { selectedShopFilter = filter },
+                                        label = { Text(filter.label) },
+                                        modifier = Modifier.testTag("market_filter_${filter.name.lowercase()}")
                                     )
                                 }
-                                if (pair.size == 1) {
-                                    Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+
+                        item(key = "express_guarantee_banner") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(
+                                                SuccessMint.copy(alpha = 0.16f),
+                                                ObsidianSurface,
+                                                WarningAmber.copy(alpha = 0.14f)
+                                            )
+                                        )
+                                    )
+                                    .border(1.dp, SuccessMint.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(SuccessMint.copy(alpha = 0.18f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.LocalShipping,
+                                            contentDescription = null,
+                                            tint = SuccessMint,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Pay First • Express Doorstep Delivery",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "Secure checkout with ZR AH Wallet or ST Mobile Money with live courier tracking.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MistGray
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (rows.isEmpty()) {
+                            item(key = "market_empty") {
+                                EmptyFinanceCard(
+                                    title = if (showSavedOnly) "No saved items yet" else "No items match your search",
+                                    subtitle = if (showSavedOnly) "Tap the heart icon on any product to bookmark it here."
+                                    else "Try clearing filters or tap Post Ad to list a new product."
+                                )
+                            }
+                        } else {
+                            items(rows) { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    pair.forEach { item ->
+                                        MarketGridItemCard(
+                                            item = item,
+                                            activeCountry = activeCountry,
+                                            isOwnListing = item.sellerUid == currentUserId,
+                                            isSaved = item.id in savedItemIds,
+                                            onToggleSave = { toggleSaveItem(item.id) },
+                                            onClick = { checkoutItem = item },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    if (pair.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }
                     }
+
+                    // Jiji-style quick Post Ad FAB
+                    ExtendedFloatingActionButton(
+                        onClick = handleOpenSell,
+                        containerColor = WarningAmber,
+                        contentColor = Color.Black,
+                        icon = { Icon(Icons.Rounded.AddAPhoto, contentDescription = null, modifier = Modifier.size(19.dp)) },
+                        text = { Text(if (isGuestMode) "Sell" else "Post Ad", fontWeight = FontWeight.ExtraBold) },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .navigationBarsPadding()
+                            .padding(end = 16.dp, bottom = 14.dp)
+                            .testTag("market_fab_post_ad")
+                    )
                 }
             }
 
@@ -589,7 +684,7 @@ fun MarketplaceScreen(
                         item {
                             EmptyFinanceCard(
                                  title = "No orders placed yet",
-                                 subtitle = "Tap any item in Shop, pay first with Wallet or ELIJAH, and track your delivery here."
+                                 subtitle = "Tap any item in Shop, pay first with Wallet or ST, and track your delivery here."
                             )
                         }
                     } else {
@@ -941,35 +1036,37 @@ private fun MarketGridItemCard(
     item: MarketItem,
     activeCountry: CountryCurrency,
     isOwnListing: Boolean,
+    isSaved: Boolean,
+    onToggleSave: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val displayCurrency = activeCountry.currencyCode
     val displayPrice = MarketPricingHelper.displayUnitPrice(item, activeCountry)
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = ObsidianSurface,
         modifier = modifier
-            .border(1.dp, ObsidianOutline, RoundedCornerShape(18.dp))
-            .clip(RoundedCornerShape(18.dp))
+            .border(1.dp, ObsidianOutline, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .testTag("market_item_card_${item.id}")
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(9.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 MarketProductThumbnail(
                     item = item,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(132.dp)
+                        .height(136.dp)
                 )
                 if (item.discountPercent > 0) {
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = PulseCoral,
+                        shape = RoundedCornerShape(7.dp),
+                        color = Color(0xFFE53935),
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(6.dp)
@@ -978,39 +1075,58 @@ private fun MarketGridItemCard(
                             text = "-${item.discountPercent}%",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                 }
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = Color.Black.copy(alpha = 0.65f),
+                Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(6.dp)
+                        .minimumInteractiveComponentSize()
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.56f))
+                        .clickable(onClick = onToggleSave)
+                        .testTag("market_save_${item.id}"),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = item.condition,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    Icon(
+                        imageVector = if (isSaved) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = if (isSaved) "Remove bookmark" else "Save item",
+                        tint = if (isSaved) PulseCoral else Color.White,
+                        modifier = Modifier.size(17.dp)
                     )
                 }
-                if (item.deliveryFeeUgx <= 0.0) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (item.deliveryFeeUgx <= 0.0) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = SuccessMint
+                        ) {
+                            Text(
+                                text = "Free Ship",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.Black,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = SuccessMint,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(6.dp)
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color.Black.copy(alpha = 0.68f)
                     ) {
                         Text(
-                            text = "Free Delivery",
+                            text = item.condition,
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.Black,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -1031,7 +1147,7 @@ private fun MarketGridItemCard(
                     text = formatWalletAmount(displayPrice, displayCurrency),
                     style = MaterialTheme.typography.titleMedium,
                     color = WarningAmber,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1045,15 +1161,9 @@ private fun MarketGridItemCard(
                         maxLines = 1
                     )
                 }
-                Text(
-                    text = if (item.soldCount > 0) "${activeCountry.flagEmoji} Fair Price • ${item.soldCount} sold"
-                    else "${activeCountry.flagEmoji} Fair Price ✓",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = SuccessMint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
+
+            JumiaRatingAndExpressRow(item = item)
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1061,11 +1171,23 @@ private fun MarketGridItemCard(
             ) {
                 Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = MistGray, modifier = Modifier.size(13.dp))
                 Text(
-                    text = item.location,
+                    text = "${item.location} • ${activeCountry.flagEmoji}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MistGray,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (item.stock in 1..5) {
+                LinearProgressIndicator(
+                    progress = { (item.stock / 5f).coerceIn(0.18f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(CircleShape),
+                    color = if (item.stock <= 2) PulseCoral else WarningAmber,
+                    trackColor = ObsidianElevated
                 )
             }
 
@@ -1082,15 +1204,19 @@ private fun MarketGridItemCard(
                     text = when {
                         isOwnListing -> "Your Listing"
                         item.stock <= 0 -> "Sold Out"
-                        else -> "Pay & Buy • ${item.stock} left"
+                        item.stock <= 3 -> "Buy Now • Only ${item.stock} left"
+                        else -> "Buy Now • ${item.stock} in stock"
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = when {
                         isOwnListing -> NeonCyan
                         item.stock <= 0 -> MistGray
+                        item.stock <= 3 -> PulseCoral
                         else -> WarningAmber
                     },
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                 )
             }
@@ -1217,7 +1343,7 @@ private fun BuyerOrderTrackingCard(
                     ) {
                         Icon(Icons.Rounded.Lock, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(18.dp))
                         Text(
-                            text = "Delivery locked until ELIJAH PIN payment clears, or pay instantly with your Wallet below.",
+                            text = "Delivery locked until ST PIN payment clears, or pay instantly with your Wallet below.",
                             style = MaterialTheme.typography.labelSmall,
                             color = WarningAmber
                         )
@@ -1495,7 +1621,7 @@ private fun SellerEmptyStateCard(
                 )
             }
             Text(
-                text = if (isGuestMode) "Sign in to sell on Elijah Market" else "Upload your first product",
+                text = if (isGuestMode) "Sign in to sell on ZR AH Market" else "Upload your first product",
                 style = MaterialTheme.typography.titleMedium,
                 color = Color.White,
                 fontWeight = FontWeight.Bold

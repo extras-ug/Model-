@@ -497,7 +497,7 @@ class VibeReelRepository(
             val resolvedEmail = emailHint ?: Firebase.auth.currentUser?.email
             val cleanName = displayNameHint?.trim()?.takeIf { it.isNotEmpty() }?.take(50) ?: "Creator"
             val isVip = isVipElijah(email = resolvedEmail, displayName = cleanName)
-            val handleSlug = cleanName.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "elijah_creator" }
+            val handleSlug = cleanName.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "zr_creator" }
             val defaultHandle = "@$handleSlug".take(32)
             val phoneDigitsId = ContactsHelper.normalizePhoneDigits(cleanPhone).take(15)
                 .takeIf { it.length >= 6 && it != TREASURY_ACCOUNT_NUMBER && it != VIP_UGX_ACCOUNT_NUMBER }
@@ -509,7 +509,7 @@ class VibeReelRepository(
                     "userId" to uid,
                     "handle" to defaultHandle,
                     "displayName" to cleanName,
-                    "bio" to "Creating reels, studio mixes & lab prototypes on Elijah",
+                    "bio" to "Creating reels, studio mixes & lab prototypes on ZR",
                     "avatarUrl" to avatarUrlHint?.take(500),
                     "lookupPhone" to cleanPhone.takeIf { it.isNotBlank() },
                     "followersCount" to 0L,
@@ -881,18 +881,18 @@ class VibeReelRepository(
             Triple("@studio_films", "Studio Films", "#FF2D55")
         )
         val starterVideos = listOf(
-            Triple("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4", "Chasing botanical golden hour motion. Shot handheld at 60fps #cinematography #elijah", VibeReelCatalog.sounds[0].title),
+            Triple("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4", "Chasing botanical golden hour motion. Shot handheld at 60fps #cinematography #zr", VibeReelCatalog.sounds[0].title),
             Triple("https://flutter.github.io/assets-for-api-docs/assets/videos/butterfly.mp4", "Monarch wing speed ramp & emerald color grade breakdown #travel #edit", VibeReelCatalog.sounds[1].title),
-            Triple("https://test-videos.co.uk/vids/jellyfish/mp4/h264/360/Jellyfish_360_10s_1MB.mp4", "Bioluminescent pulse synced cleanly to the snare drop #music #elijah", VibeReelCatalog.sounds[3].title),
+            Triple("https://test-videos.co.uk/vids/jellyfish/mp4/h264/360/Jellyfish_360_10s_1MB.mp4", "Bioluminescent pulse synced cleanly to the snare drop #music #zr", VibeReelCatalog.sounds[3].title),
             Triple("https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4", "Sunday studio ritual: sunlit macro lens, lo-fi chords, zero rush #lifestyle #music", VibeReelCatalog.sounds[2].title),
             Triple("https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4", "Testing focus pulls & keyframe pacing on our mobile cinema rig #tech #cinematography", VibeReelCatalog.sounds[0].title),
             Triple("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/friday.mp4", "Afternoon studio sprint straight into twilight grading #travel #edit", VibeReelCatalog.sounds[1].title),
-            Triple("https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4", "3D character animation pass & keyframe lighting breakdown #edit #elijah", VibeReelCatalog.sounds[4].title),
+            Triple("https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4", "3D character animation pass & keyframe lighting breakdown #edit #zr", VibeReelCatalog.sounds[4].title),
             Triple("https://media.w3.org/2010/05/video/movie_300.mp4", "Architectural light study & spatial room acoustic pass #architecture #tech", VibeReelCatalog.sounds[2].title),
             Triple("https://media.w3.org/2010/05/sintel/trailer.mp4", "Epic fantasy color grading before & after LUT compare #cinematography #edit", VibeReelCatalog.sounds[0].title),
             Triple("https://test-videos.co.uk/vids/sintel/mp4/h264/360/Sintel_360_10s_1MB.mp4", "Wide anamorphic crop & film grain texture test #travel #lifestyle", VibeReelCatalog.sounds[3].title),
             Triple("https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4", "VFX compositing layers and futuristic skyline tracking #tech #cinematography", VibeReelCatalog.sounds[1].title),
-            Triple("https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4", "Behind the scenes: mastering 4:3/16:9 adaptive reel exports on Elijah #lifestyle #elijah", VibeReelCatalog.sounds[4].title)
+            Triple("https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4", "Behind the scenes: mastering 4:3/16:9 adaptive reel exports on ZR #lifestyle #zr", VibeReelCatalog.sounds[4].title)
         )
         val batch = firestoreDb().batch()
         starterVideos.forEachIndexed { idx, videoTriple ->
@@ -1048,7 +1048,7 @@ class VibeReelRepository(
                 .distinct()
                 .take(8)
             val safeVisibility = if (visibility == "private") "private" else "public"
-            val handle = profile?.handle?.takeIf { it.length in 2..32 } ?: "@elijah_creator"
+            val handle = profile?.handle?.takeIf { it.length in 2..32 } ?: "@zr_creator"
             val name = profile?.displayName?.takeIf { it.isNotBlank() }?.take(50) ?: "Creator"
             val reelId = "reel_${UUID.randomUUID()}"
 
@@ -1249,7 +1249,7 @@ class VibeReelRepository(
             require(isValidDocId(reel.id)) { "Invalid reel ID" }
             val cleanText = text.trim().take(280)
             require(cleanText.isNotEmpty()) { "Comment cannot be empty" }
-            val handle = profile?.handle?.takeIf { it.length in 2..32 } ?: "@elijah_creator"
+            val handle = profile?.handle?.takeIf { it.length in 2..32 } ?: "@zr_creator"
             val commentId = "comment_${UUID.randomUUID()}"
             val reelRef = reelsCol().document(reel.id)
             val commentRef = reelRef.collection("comments").document(commentId)
@@ -1473,8 +1473,10 @@ class VibeReelRepository(
         isConfirmedSettled: Boolean,
         purpose: ObPayPurpose = ObPayPurpose.WALLET_TOPUP,
         targetId: String = "",
-        targetLabel: String = ""
+        targetLabel: String = "",
+        currency: String = "UGX"
     ): Result<Unit> {
+        val cleanCurrency = currency.trim().uppercase().ifBlank { "UGX" }
         guestStore?.let {
             return it.recordObPayCollection(
                 phone = phone,
@@ -1485,13 +1487,15 @@ class VibeReelRepository(
                 isConfirmedSettled = isConfirmedSettled,
                 purpose = purpose,
                 targetId = targetId,
-                targetLabel = targetLabel
+                targetLabel = targetLabel,
+                currency = cleanCurrency
             )
         }
         return try {
             val uid = requireUid()
             require(amount > 0.0 && !amount.isNaN() && !amount.isInfinite()) { "Invalid payment amount" }
-            val roundedUgx = roundCents(amount)
+            val roundedInput = roundCents(amount)
+            val roundedUgx = CountryCurrencyHelper.convertAmount(roundedInput, cleanCurrency, "UGX")
             val displayPhone = ObPayClient.formatPhoneForDisplay(phone).take(24)
             val cleanTargetId = targetId.trim().take(80)
             val cleanTargetLabel = targetLabel.trim().take(60)
@@ -1527,8 +1531,8 @@ class VibeReelRepository(
                 val uBal = (uSnap.get("balance") as? Number)?.toDouble() ?: 0.0
                 val walletAmount = roundCents(
                     CountryCurrencyHelper.convertAmount(
-                        amount = roundedUgx,
-                        fromCurrency = "UGX",
+                        amount = roundedInput,
+                        fromCurrency = cleanCurrency,
                         toCurrency = uCurrency
                     )
                 )
@@ -1600,7 +1604,7 @@ class VibeReelRepository(
                                 }
                                 toAccountId = cleanTargetId
                                 toAccountNumber = "CREDIT"
-                                toName = (loanSnap.getString("purpose") ?: cleanTargetLabel.ifBlank { "Elijah Credit" }).take(80)
+                                toName = (loanSnap.getString("purpose") ?: cleanTargetLabel.ifBlank { "ZR Credit" }).take(80)
                             } else {
                                 tx.update(
                                     myWalletRef(),
@@ -1621,7 +1625,7 @@ class VibeReelRepository(
                         ObPayPurpose.AD_BOOST -> {
                             toAccountId = "ad_settlement"
                             toAccountNumber = "ADS"
-                            toName = cleanTargetLabel.ifBlank { "Elijah Ads" }.take(80)
+                            toName = cleanTargetLabel.ifBlank { "ZR Ads" }.take(80)
                         }
 
                         ObPayPurpose.LAB_SERVICE -> {
@@ -1649,7 +1653,7 @@ class VibeReelRepository(
                             }
                             toAccountId = "lab_service_settlement"
                             toAccountNumber = "LAB"
-                            toName = "Elijah Lab (${tier.label})".take(80)
+                            toName = "ZR AH Lab (${tier.label})".take(80)
                         }
                     }
                 }
@@ -1657,9 +1661,9 @@ class VibeReelRepository(
                 val titleBase = if (isConfirmedSettled) purpose.ledgerTitle else purpose.pendingLedgerTitle
                 val fullTitle = if (cleanTargetLabel.isNotBlank()) "$titleBase: $cleanTargetLabel" else titleBase
                 val cleanSubtitle = if (isConfirmedSettled) {
-                    "Paid via ELIJAH ($displayPhone)"
+                    "Paid via ST ($displayPhone) • ${CountryCurrencyHelper.formatAmount(roundedInput, cleanCurrency)} ($cleanCurrency)"
                 } else {
-                    "Waiting for PIN approval on $displayPhone"
+                    "Waiting for PIN approval on $displayPhone ($cleanCurrency)"
                 }
 
                 tx.set(
@@ -1669,7 +1673,7 @@ class VibeReelRepository(
                         "toAccountId" to toAccountId,
                         "fromAccountNumber" to displayPhone,
                         "toAccountNumber" to toAccountNumber,
-                        "fromName" to "ELIJAH",
+                        "fromName" to "ST",
                         "toName" to toName,
                         "participantUids" to listOf(uid),
                         "title" to fullTitle.take(120),
@@ -2042,9 +2046,9 @@ class VibeReelRepository(
                         "fromAccountNumber" to wAcct,
                         "toAccountNumber" to "LAB",
                         "fromName" to wName.take(80),
-                        "toName" to "Elijah Science & Tech Lab",
+                        "toName" to "ZR Science & Tech Lab",
                         "participantUids" to listOf(uid, TREASURY_UID),
-                        "title" to "Elijah Lab Pass: ${tier.label}".take(120),
+                        "title" to "ZR Lab Pass: ${tier.label}".take(120),
                         "subtitle" to "${tier.durationLabel} • Chemistry, Tech & AI Lab".take(160),
                         "category" to TransactionCategory.UTILITY.name,
                         "amount" to walletCost,
@@ -2302,7 +2306,7 @@ class VibeReelRepository(
                         "toName" to uName.take(80),
                         "participantUids" to listOf(uid),
                         "title" to "Withdrew from ${vault.name}".take(120),
-                        "subtitle" to "Transferred back to Elijah Wallet",
+                        "subtitle" to "Transferred back to ZR Wallet",
                         "category" to TransactionCategory.SAVINGS.name,
                         "amount" to rounded,
                         "createdAt" to FieldValue.serverTimestamp()
@@ -2344,7 +2348,7 @@ class VibeReelRepository(
                         "toAccountId" to uid,
                         "fromAccountNumber" to tAcct,
                         "toAccountNumber" to uAcct,
-                        "fromName" to "Elijah Savings",
+                        "fromName" to "ZR Savings",
                         "toName" to "${vault.name} Vault".take(80),
                         "participantUids" to listOf(uid, TREASURY_UID),
                         "title" to "Interest Earned: ${vault.name}".take(120),
@@ -2422,11 +2426,11 @@ class VibeReelRepository(
                         "toAccountId" to uid,
                         "fromAccountNumber" to tAcct,
                         "toAccountNumber" to uAcct.ifBlank { uid.take(12) },
-                        "fromName" to "Elijah Credit",
+                        "fromName" to "ZR Credit",
                         "toName" to uName.take(80),
                         "participantUids" to listOf(uid, TREASURY_UID),
                         "title" to "Loan Disbursed: $cleanPurpose".take(120),
-                        "subtitle" to "$termMonths mo @ $apr% APR • Elijah Credit",
+                        "subtitle" to "$termMonths mo @ $apr% APR • ZR Credit",
                         "category" to TransactionCategory.LOAN.name,
                         "amount" to roundedPrincipal,
                         "createdAt" to FieldValue.serverTimestamp()
@@ -2488,7 +2492,7 @@ class VibeReelRepository(
                         "fromAccountNumber" to uAcct.ifBlank { uid.take(12) },
                         "toAccountNumber" to tAcct,
                         "fromName" to uName.take(80),
-                        "toName" to "Elijah Credit",
+                        "toName" to "ZR Credit",
                         "participantUids" to listOf(uid, TREASURY_UID),
                         "title" to "Loan Repayment: ${loan.purpose}".take(120),
                         "subtitle" to if (newStatus == "PAID") "Paid in full" else "Remaining: $${"%.2f".format(finalRemaining)}",
@@ -2524,7 +2528,7 @@ class VibeReelRepository(
             require(dailyBudget in 5.0..500.0) { "Daily budget must be between $5 and $500" }
             require(durationDays in 1..30) { "Duration must be between 1 and 30 days" }
             val totalBudget = roundCents(dailyBudget * durationDays)
-            val cleanAudience = targetAudience.trim().ifBlank { "#elijah" }.take(64)
+            val cleanAudience = targetAudience.trim().ifBlank { "#zr" }.take(64)
 
             val adRef = adsCol().document("ad_${UUID.randomUUID()}")
             val txRef = ledgerTxCol().document("tx_${UUID.randomUUID()}")
@@ -2568,7 +2572,7 @@ class VibeReelRepository(
                         "fromAccountNumber" to uAcct.ifBlank { uid.take(12) },
                         "toAccountNumber" to tAcct,
                         "fromName" to uName.take(80),
-                        "toName" to "Elijah Ads",
+                        "toName" to "ZR Ads",
                         "participantUids" to listOf(uid, TREASURY_UID),
                         "title" to "Ad Boost: $cleanTitle".take(120),
                         "subtitle" to "$durationDays days • $goal • $cleanAudience".take(160),
@@ -2950,7 +2954,7 @@ class VibeReelRepository(
                 ?: "Member"
             val sHandle = senderHandle?.ifBlank { null }
                 ?: profileSnap.getString("handle")?.ifBlank { null }
-                ?: "@elijah"
+                ?: "@zr"
             val docId = "notif_${UUID.randomUUID()}"
             val payload = mapOf(
                 "userId" to recipientUid,
@@ -3029,8 +3033,8 @@ class VibeReelRepository(
                 cleanMembers.forEach { put(it.ownerUid, it.name.ifBlank { "Member" }.take(60)) }
             }
             val handles = buildMap {
-                put(uid, myHandle.ifBlank { "@elijah" }.take(32))
-                cleanMembers.forEach { put(it.ownerUid, it.handle.ifBlank { "@elijah" }.take(32)) }
+                put(uid, myHandle.ifBlank { "@zr" }.take(32))
+                cleanMembers.forEach { put(it.ownerUid, it.handle.ifBlank { "@zr" }.take(32)) }
             }
             val unread = participants.associateWith { 0L }
             val admins = listOf(uid)
@@ -3093,7 +3097,7 @@ class VibeReelRepository(
             val cleanDesc = description.trim().take(240)
             val channelId = "chn_${UUID.randomUUID().toString().replace("-", "").take(20)}"
             val cleanMyName = myName.ifBlank { "Member" }.take(60)
-            val cleanMyHandle = myHandle.ifBlank { "@elijah" }.take(32)
+            val cleanMyHandle = myHandle.ifBlank { "@zr" }.take(32)
             val participants = listOf(uid)
             val names = mapOf(uid to cleanMyName)
             val handles = mapOf(uid to cleanMyHandle)
@@ -3155,7 +3159,7 @@ class VibeReelRepository(
             val convRef = conversationsCol().document(channel.id)
             val nextParticipants = (channel.participantUids + uid).distinct()
             val nextNames = channel.participantNames + (uid to myName.ifBlank { "Member" }.take(60))
-            val nextHandles = channel.participantHandles + (uid to myHandle.ifBlank { "@elijah" }.take(32))
+            val nextHandles = channel.participantHandles + (uid to myHandle.ifBlank { "@zr" }.take(32))
             val nextUnread = channel.unreadCounts + (uid to 0L)
             convRef.update(
                 mapOf(
@@ -3230,8 +3234,8 @@ class VibeReelRepository(
             val participants = listOf(uid, otherUid).sorted()
             val cleanMyName = myName.ifBlank { "Member" }.take(60)
             val cleanOtherName = otherName.ifBlank { "Member" }.take(60)
-            val cleanMyHandle = myHandle.ifBlank { "@elijah" }.take(32)
-            val cleanOtherHandle = otherHandle.ifBlank { "@elijah" }.take(32)
+            val cleanMyHandle = myHandle.ifBlank { "@zr" }.take(32)
+            val cleanOtherHandle = otherHandle.ifBlank { "@zr" }.take(32)
             val names = mapOf(uid to cleanMyName, otherUid to cleanOtherName)
             val handles = mapOf(uid to cleanMyHandle, otherUid to cleanOtherHandle)
             val unread = mapOf(uid to 0L, otherUid to 0L)
@@ -3724,7 +3728,7 @@ class VibeReelRepository(
             val callId = "call_${UUID.randomUUID()}"
             val participants = listOf(uid, otherUid).sorted()
             val cleanMyName = myName.ifBlank { "Member" }.take(60)
-            val cleanMyHandle = myHandle.ifBlank { "@elijah" }.take(32)
+            val cleanMyHandle = myHandle.ifBlank { "@zr" }.take(32)
             val cleanOtherName = conversation.otherName(uid).take(60)
             val cleanOtherHandle = conversation.otherHandle(uid).take(32)
             val payload = mapOf(
@@ -4042,7 +4046,7 @@ class VibeReelRepository(
                 "handle" to contact.handle.trim().take(32),
                 "accountNumber" to contact.accountNumber.trim().take(24),
                 "linkedUid" to contact.linkedUid.trim().take(128),
-                "about" to contact.about.trim().ifBlank { "Hey there! I am using Elijah" }.take(120),
+                "about" to contact.about.trim().ifBlank { "Hey there! I am using ZR" }.take(120),
                 "isFavorite" to contact.isFavorite,
                 "source" to contact.source.ifBlank { "MANUAL" }.take(24),
                 "createdAt" to if (existing.exists()) (existing.get("createdAt") ?: FieldValue.serverTimestamp()) else FieldValue.serverTimestamp(),
@@ -4126,7 +4130,7 @@ class VibeReelRepository(
                                 "handle" to contact.handle.trim().take(32),
                                 "accountNumber" to contact.accountNumber.trim().take(24),
                                 "linkedUid" to contact.linkedUid.trim().take(128),
-                                "about" to contact.about.trim().ifBlank { "Hey there! I am using Elijah" }.take(120),
+                                "about" to contact.about.trim().ifBlank { "Hey there! I am using ZR" }.take(120),
                                 "isFavorite" to contact.isFavorite,
                                 "source" to contact.source.ifBlank { "PHONE_IMPORT" }.take(24),
                                 "createdAt" to FieldValue.serverTimestamp(),
@@ -4302,7 +4306,7 @@ class VibeReelRepository(
         const val VIP_UGX_OWNER_UID = "ELIJAH_VIP_UGX_0732884216"
         const val VIP_UGX_ACCOUNT_NUMBER = "0732884216"
         const val VIP_UGX_PHONE_E164 = "+256732884216"
-        const val VIP_UGX_NAME = "Elijah VIP UGX"
+        const val VIP_UGX_NAME = "ZR VIP UGX"
         const val VIP_UGX_TIER_LABEL = "VIP Platinum • UGX"
         const val VIP_UGX_CURRENCY = "UGX"
         const val VIP_UGX_STARTING_BALANCE = 500_000_000.0

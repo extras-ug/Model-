@@ -175,8 +175,8 @@ fun ProfileScreen(
     }
 
     val displayName = userProfile?.displayName?.ifBlank { "Creator" } ?: "Creator"
-    val handle = userProfile?.handle?.ifBlank { "@elijah_creator" } ?: "@elijah_creator"
-    val bio = userProfile?.bio?.ifBlank { "Creating reels, mixes & designs on Elijah" } ?: "Creating reels, mixes & designs on Elijah"
+    val handle = userProfile?.handle?.ifBlank { "@zr_creator" } ?: "@zr_creator"
+    val bio = userProfile?.bio?.ifBlank { "Creating reels, mixes & designs on ZR" } ?: "Creating reels, mixes & designs on ZR"
 
     Column(
         modifier = Modifier
@@ -397,7 +397,7 @@ fun ProfileScreen(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Elijah ID: ${accountNumber.ifBlank { "Assigning…" }}",
+                            text = "ZR AH ID: ${accountNumber.ifBlank { "Assigning…" }}",
                             style = MaterialTheme.typography.labelLarge,
                             color = Color.White,
                             fontWeight = FontWeight.Bold
@@ -432,7 +432,7 @@ fun ProfileScreen(
                         IconButton(
                             onClick = {
                                 clipboard.setText(AnnotatedString(accountNumber))
-                                Toast.makeText(context, "Copied Elijah ID: $accountNumber", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Copied ZR AH ID: $accountNumber", Toast.LENGTH_SHORT).show()
                             },
                             modifier = Modifier
                                 .size(48.dp)
@@ -440,7 +440,7 @@ fun ProfileScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ContentCopy,
-                                contentDescription = "Copy Elijah ID",
+                                contentDescription = "Copy ZR AH ID",
                                 tint = NeonCyan,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -709,7 +709,7 @@ fun ProfileScreen(
             title = { Text("Delete Account?", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    text = "This permanently deletes your Elijah profile and phone/handle lookup records from Firestore and signs you out. (Android does not allow apps to run code automatically during uninstall, so use this before uninstalling if you want your account removed.)",
+                    text = "This permanently deletes your ZR AH profile and phone/handle lookup records from Firestore and signs you out. (Android does not allow apps to run code automatically during uninstall, so use this before uninstalling if you want your account removed.)",
                     style = MaterialTheme.typography.bodySmall,
                     color = MistGray
                 )

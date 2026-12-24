@@ -187,7 +187,7 @@ object StatementShareHelper {
         val netWorth = checking + totalSaved - activeDebt
         val dateStr = SimpleDateFormat("MMM d, yyyy HH:mm", Locale.getDefault()).format(Date())
         return buildString {
-            appendLine("Elijah Account Statement")
+            appendLine("ZR Account Statement")
             appendLine("Generated: $dateStr")
             appendLine("Account Holder: ${bankAccount?.accountHolder ?: "Member"}")
             appendLine("Account ID: ${bankAccount?.accountNumber?.ifBlank { "Pending" } ?: "Pending"}")
@@ -208,7 +208,7 @@ object StatementShareHelper {
     }
 
     fun buildReceiptText(tx: BankTransaction, currency: String = "USD"): String = buildString {
-        appendLine("Elijah Payment Receipt")
+        appendLine("ZR Payment Receipt")
         appendLine("------------------------------")
         appendLine("Status: Completed")
         appendLine("Activity: ${tx.title}")
@@ -477,24 +477,60 @@ private fun ReceiptDetailRow(label: String, value: String) {
 }
 
 @Composable
+fun CurrencySelectorRow(
+    selectedCurrency: String,
+    onSelectCurrency: (String) -> Unit,
+    enabled: Boolean = true,
+    testTagPrefix: String = "currency_chip"
+) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        items(CountryCurrencyHelper.selectableCurrencies, key = { it.currencyCode }) { spec ->
+            val selected = spec.currencyCode.equals(selectedCurrency, ignoreCase = true)
+            FilterChip(
+                selected = selected,
+                enabled = enabled,
+                onClick = { onSelectCurrency(spec.currencyCode) },
+                label = {
+                    Text(
+                        text = "${spec.flagEmoji} ${spec.currencyCode}",
+                        maxLines = 1
+                    )
+                },
+                modifier = Modifier.testTag("${testTagPrefix}_${spec.currencyCode.lowercase()}")
+            )
+        }
+    }
+}
+
+@Composable
 fun TopUpDepositDialog(
     walletName: String,
     accountNumber: String,
-    currency: String = "USD",
+    currency: String = "UGX",
     onConfirm: (amount: Double, reason: String) -> Unit,
-    onOpenObPay: ((Double?) -> Unit)? = null,
+    onOpenObPay: ((Double?, String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
-    val isUgx = currency.equals("UGX", ignoreCase = true)
-    var amountInput by remember { mutableStateOf(if (isUgx) "25000" else "100") }
-    var selectedSource by remember { mutableStateOf("ELIJAH") }
-    val sources = listOf("ELIJAH", "Card Top-Up", "Bank Deposit", "Creator Advance")
-    val presets = if (isUgx) {
+    val walletCurrency = currency.trim().uppercase().ifBlank { "UGX" }
+    var selectedCurrency by remember(walletCurrency) { mutableStateOf(walletCurrency) }
+    val isZeroDec = (CountryCurrencyHelper.findByCurrency(selectedCurrency)?.decimals ?: 2) == 0
+    var amountInput by remember {
+        mutableStateOf(if (isZeroDec) "25000" else "25")
+    }
+    var selectedSource by remember { mutableStateOf("ST") }
+    val sources = listOf("ST", "Card Top-Up", "Bank Deposit", "Creator Advance")
+    val presets = if (selectedCurrency == "UGX") {
         listOf(5000, 10000, 25000, 50000, 100000)
+    } else if (isZeroDec) {
+        listOf(500, 1000, 2500, 5000, 10000)
     } else {
-        listOf(25, 50, 100, 250, 500, 1000)
+        listOf(5, 10, 25, 50, 100, 250)
     }
     val parsed = amountInput.toDoubleOrNull() ?: 0.0
+    val amountInWalletCurrency = CountryCurrencyHelper.convertAmount(parsed, selectedCurrency, walletCurrency)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -517,19 +553,36 @@ fun TopUpDepositDialog(
                     style = MaterialTheme.typography.labelMedium,
                     color = NeonCyan
                 )
+                Text("Choose Currency", style = MaterialTheme.typography.labelSmall, color = MistGray)
+                CurrencySelectorRow(
+                    selectedCurrency = selectedCurrency,
+                    onSelectCurrency = { next ->
+                        if (next != selectedCurrency) {
+                            val currentVal = amountInput.toDoubleOrNull() ?: 0.0
+                            if (currentVal > 0.0) {
+                                val converted = CountryCurrencyHelper.convertAmount(currentVal, selectedCurrency, next)
+                                val nextZero = (CountryCurrencyHelper.findByCurrency(next)?.decimals ?: 2) == 0
+                                amountInput = if (nextZero) kotlin.math.round(converted).toLong().toString()
+                                else "%.2f".format(converted)
+                            }
+                            selectedCurrency = next
+                        }
+                    },
+                    testTagPrefix = "topup_currency"
+                )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(presets) { preset ->
                         FilterChip(
                             selected = amountInput == preset.toString(),
                             onClick = { amountInput = preset.toString() },
-                            label = { Text(formatWalletAmount(preset.toDouble(), currency, compact = true)) }
+                            label = { Text(formatWalletAmount(preset.toDouble(), selectedCurrency, compact = true)) }
                         )
                     }
                 }
                 OutlinedTextField(
                     value = amountInput,
                     onValueChange = { amountInput = it.filter { ch -> ch.isDigit() || ch == '.' }.take(14) },
-                    label = { Text("Amount ($currency)") },
+                    label = { Text("Amount ($selectedCurrency)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier
@@ -546,7 +599,7 @@ fun TopUpDepositDialog(
                         )
                     }
                 }
-                if (selectedSource == "ELIJAH" && onOpenObPay != null) {
+                if (selectedSource == "ST" && onOpenObPay != null) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = SuccessMint.copy(alpha = 0.14f),
@@ -563,13 +616,13 @@ fun TopUpDepositDialog(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "ELIJAH Mobile Money",
+                                    text = "ST Mobile Money",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = Color.White,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Sends an instant ELIJAH PIN prompt to your phone",
+                                    text = "Sends an instant ST PIN prompt to your phone",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MistGray
                                 )
@@ -587,29 +640,31 @@ fun TopUpDepositDialog(
             }
         },
         confirmButton = {
-            if (selectedSource == "ELIJAH" && onOpenObPay != null) {
+            if (selectedSource == "ST" && onOpenObPay != null) {
                 Button(
                     onClick = {
-                        val ugxAmount = CountryCurrencyHelper.convertAmount(parsed, currency, "UGX")
-                            .takeIf { it > 0.0 }
                         onDismiss()
-                        onOpenObPay(ugxAmount)
+                        onOpenObPay(parsed.takeIf { it > 0.0 }, selectedCurrency)
                     },
                     enabled = parsed > 0.0,
                     colors = ButtonDefaults.buttonColors(containerColor = SuccessMint),
                     modifier = Modifier.testTag("topup_switch_obpay_button")
                 ) {
-                    Text("Pay with ELIJAH", color = Color.Black, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (selectedCurrency == "USD") "Pay in USD via ST" else "Pay with ST",
+                        color = Color.Black,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             } else {
                 Button(
-                    onClick = { onConfirm(parsed, selectedSource) },
-                    enabled = parsed in 1.0..10000.0,
+                    onClick = { onConfirm(amountInWalletCurrency, selectedSource) },
+                    enabled = parsed > 0.0,
                     colors = ButtonDefaults.buttonColors(containerColor = SuccessMint),
                     modifier = Modifier.testTag("confirm_topup_button")
                 ) {
                     Text(
-                        text = if (parsed > 0.0) "Add ${formatWalletAmount(parsed, currency)}" else "Add Funds",
+                        text = if (parsed > 0.0) "Add ${formatWalletAmount(parsed, selectedCurrency)}" else "Add Funds",
                         color = Color.Black,
                         fontWeight = FontWeight.Bold
                     )
@@ -637,7 +692,7 @@ fun VirtualBankCardView(
     val last4 = bankAccount?.virtualCardLast4?.takeLast(4)?.ifBlank { "8419" } ?: "8419"
     val limit = (bankAccount?.monthlySpendLimit ?: 5000.0).coerceAtLeast(100.0)
     val usedFraction = (totalSpentThisMonth / limit).toFloat().coerceIn(0f, 1f)
-    val holderName = bankAccount?.accountHolder?.ifBlank { "ELIJAH MEMBER" }?.uppercase() ?: "ELIJAH MEMBER"
+    val holderName = bankAccount?.accountHolder?.ifBlank { "ZR AH MEMBER" }?.uppercase() ?: "ZR AH MEMBER"
     val accountId = bankAccount?.accountNumber?.ifBlank { "PENDING" } ?: "PENDING"
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -699,7 +754,7 @@ fun VirtualBankCardView(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "ELIJAH",
+                            text = "ZR AH",
                             style = MaterialTheme.typography.titleMedium,
                             color = Color.White,
                             fontWeight = FontWeight.ExtraBold,
@@ -1382,7 +1437,7 @@ fun ObPayCollectionsCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PhoneAndroid,
-                            contentDescription = "ELIJAH Mobile Money",
+                            contentDescription = "ST Mobile Money",
                             tint = SuccessMint,
                             modifier = Modifier.size(22.dp)
                         )
@@ -1393,7 +1448,7 @@ fun ObPayCollectionsCard(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "ELIJAH Mobile Money",
+                                text = "ST Mobile Money",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold
@@ -1482,6 +1537,7 @@ fun ObPayCollectDialog(
     initialTargetId: String = "",
     initialTargetLabel: String = "",
     initialUgxAmount: Double? = null,
+    initialCurrency: String = "UGX",
     savingsVaults: List<SavingsVault> = emptyList(),
     loans: List<LoanRecord> = emptyList(),
     onCollect: (
@@ -1492,7 +1548,8 @@ fun ObPayCollectDialog(
         reference: String,
         purpose: ObPayPurpose,
         targetId: String,
-        targetLabel: String
+        targetLabel: String,
+        currency: String
     ) -> Unit,
     onClearResult: () -> Unit,
     onDismiss: () -> Unit
@@ -1500,6 +1557,9 @@ fun ObPayCollectDialog(
     val activeLoans = remember(loans) { loans.filter { it.status == "ACTIVE" && it.remainingAmount > 0.0 } }
 
     var selectedPurpose by remember(initialPurpose) { mutableStateOf(initialPurpose) }
+    var selectedCurrency by remember(initialCurrency) {
+        mutableStateOf(initialCurrency.trim().uppercase().ifBlank { "UGX" })
+    }
     var selectedVaultId by remember(initialTargetId, savingsVaults) {
         mutableStateOf(
             initialTargetId.takeIf { id -> savingsVaults.any { it.id == id } }
@@ -1528,12 +1588,16 @@ fun ObPayCollectDialog(
     val displayRegisteredPhone = remember(registeredPhone) {
         if (registeredPhone.isNotBlank()) ObPayClient.formatPhoneForDisplay(registeredPhone) else ""
     }
-    var amountInput by remember(initialUgxAmount) {
-        val defaultAmt = initialUgxAmount?.takeIf { it > 0.0 }?.toLong()?.toString() ?: "10000"
+    var amountInput by remember(initialUgxAmount, initialCurrency) {
+        val initCur = initialCurrency.trim().uppercase().ifBlank { "UGX" }
+        val baseUgx = initialUgxAmount?.takeIf { it > 0.0 } ?: 10000.0
+        val converted = CountryCurrencyHelper.convertAmount(baseUgx, "UGX", initCur)
+        val isZero = (CountryCurrencyHelper.findByCurrency(initCur)?.decimals ?: 2) == 0
+        val defaultAmt = if (isZero) kotlin.math.round(converted).toLong().toString() else "%.2f".format(converted)
         mutableStateOf(defaultAmt)
     }
-    var nameInput by remember(defaultCustomerName) { mutableStateOf(defaultCustomerName.ifBlank { "Elijah Member" }) }
-    var emailInput by remember(defaultCustomerEmail) { mutableStateOf(defaultCustomerEmail.ifBlank { "payments@elijah.app" }) }
+    var nameInput by remember(defaultCustomerName) { mutableStateOf(defaultCustomerName.ifBlank { "ZR AH Member" }) }
+    var emailInput by remember(defaultCustomerEmail) { mutableStateOf(defaultCustomerEmail.ifBlank { "payments@zr.app" }) }
     var showCustomerDetails by remember { mutableStateOf(false) }
 
     val internalReference = remember { ObPayClient.generateReference() }
@@ -1546,10 +1610,18 @@ fun ObPayCollectDialog(
             amount = parsedAmount,
             customerName = nameInput,
             customerEmail = emailInput,
-            reference = internalReference
+            reference = internalReference,
+            currency = selectedCurrency
         )
     }
-    val ugxPresets = listOf(1000, 5000, 10000, 25000, 50000, 100000)
+    val isCurZeroDec = (CountryCurrencyHelper.findByCurrency(selectedCurrency)?.decimals ?: 2) == 0
+    val amountPresets = if (selectedCurrency == "UGX") {
+        listOf(1000, 5000, 10000, 25000, 50000, 100000)
+    } else if (isCurZeroDec) {
+        listOf(100, 500, 1000, 2500, 5000, 10000)
+    } else {
+        listOf(1, 5, 10, 25, 50, 100)
+    }
 
     val resolvedTargetId = when (selectedPurpose) {
         ObPayPurpose.SAVINGS_DEPOSIT -> selectedVaultId
@@ -1560,11 +1632,11 @@ fun ObPayCollectDialog(
         ObPayPurpose.SAVINGS_DEPOSIT -> savingsVaults.firstOrNull { it.id == selectedVaultId }?.name
             ?: initialTargetLabel.ifBlank { "Savings Vault" }
         ObPayPurpose.LOAN_REPAYMENT -> activeLoans.firstOrNull { it.id == selectedLoanId }?.purpose
-            ?: initialTargetLabel.ifBlank { "Elijah Credit" }
+            ?: initialTargetLabel.ifBlank { "ZR AH Credit" }
         ObPayPurpose.BILL_PAYMENT -> billTargetInput.trim().ifBlank { "Utility Bill" }
         ObPayPurpose.AD_BOOST -> billTargetInput.trim().ifBlank { initialTargetLabel.ifBlank { "Reel Boost" } }
-        ObPayPurpose.LAB_SERVICE -> initialTargetLabel.ifBlank { "Elijah Lab Pass" }
-        ObPayPurpose.WALLET_TOPUP -> "Elijah Wallet"
+        ObPayPurpose.LAB_SERVICE -> initialTargetLabel.ifBlank { "ZR AH Lab Pass" }
+        ObPayPurpose.WALLET_TOPUP -> "ZR AH Wallet"
     }
 
     AlertDialog(
@@ -1592,8 +1664,8 @@ fun ObPayCollectDialog(
                     Icon(Icons.Rounded.PhoneAndroid, contentDescription = null, tint = SuccessMint, modifier = Modifier.size(20.dp))
                 }
                 Column {
-                    Text("ELIJAH Payment", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Text("Instant ELIJAH Mobile Money", style = MaterialTheme.typography.labelSmall, color = SuccessMint)
+                    Text("ST Payment", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text("Instant ST Mobile Money", style = MaterialTheme.typography.labelSmall, color = SuccessMint)
                 }
             }
         },
@@ -1703,12 +1775,38 @@ fun ObPayCollectDialog(
                         .testTag("obpay_phone_input")
                 )
 
+                Text("Choose Currency", style = MaterialTheme.typography.labelSmall, color = MistGray)
+                CurrencySelectorRow(
+                    selectedCurrency = selectedCurrency,
+                    enabled = !obPayState.isProcessing,
+                    onSelectCurrency = { next ->
+                        if (next != selectedCurrency) {
+                            val currentVal = amountInput.toDoubleOrNull() ?: 0.0
+                            if (currentVal > 0.0) {
+                                val converted = CountryCurrencyHelper.convertAmount(currentVal, selectedCurrency, next)
+                                val nextZero = (CountryCurrencyHelper.findByCurrency(next)?.decimals ?: 2) == 0
+                                amountInput = if (nextZero) kotlin.math.round(converted).toLong().toString()
+                                else "%.2f".format(converted)
+                            }
+                            selectedCurrency = next
+                        }
+                    },
+                    testTagPrefix = "obpay_currency"
+                )
+                if (selectedCurrency == "USD") {
+                    Text(
+                        text = "OBPay will receive this transfer tagged in US Dollars (USD).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SuccessMint
+                    )
+                }
+
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(ugxPresets) { preset ->
+                    items(amountPresets) { preset ->
                         FilterChip(
                             selected = amountInput == preset.toString(),
                             onClick = { if (!obPayState.isProcessing) amountInput = preset.toString() },
-                            label = { Text(formatWalletAmount(preset.toDouble(), "UGX")) }
+                            label = { Text(formatWalletAmount(preset.toDouble(), selectedCurrency)) }
                         )
                     }
                 }
@@ -1716,7 +1814,7 @@ fun ObPayCollectDialog(
                 OutlinedTextField(
                     value = amountInput,
                     onValueChange = { amountInput = it.filter { ch -> ch.isDigit() || ch == '.' }.take(14) },
-                    label = { Text("Amount (UGX)") },
+                    label = { Text("Amount ($selectedCurrency)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     enabled = !obPayState.isProcessing,
@@ -1826,7 +1924,7 @@ fun ObPayCollectDialog(
                                     color = ObsidianBlack.copy(alpha = 0.4f)
                                 ) {
                                     Text(
-                                        text = "${result.purpose.label} • ${formatWalletAmount(result.amount, "UGX")}",
+                                        text = "${result.purpose.label} • ${formatWalletAmount(result.amount, result.currency)} (${result.currency})",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MistGray,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -1849,7 +1947,8 @@ fun ObPayCollectDialog(
                         internalReference,
                         selectedPurpose,
                         resolvedTargetId,
-                        resolvedTargetLabel
+                        resolvedTargetLabel,
+                        selectedCurrency
                     )
                 },
                 enabled = !obPayState.isProcessing && validationError == null,
@@ -1867,7 +1966,7 @@ fun ObPayCollectDialog(
                 } else {
                     Text(
                         text = if (parsedAmount > 0.0) {
-                            "Pay ${formatWalletAmount(parsedAmount, "UGX")}"
+                            "Pay ${formatWalletAmount(parsedAmount, selectedCurrency)} ($selectedCurrency)"
                         } else {
                             "Send Payment Prompt"
                         },

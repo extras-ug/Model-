@@ -216,7 +216,7 @@ data class AdCampaign(
     val reelId: String = "",
     val campaignTitle: String = "",
     val goal: String = "Views",
-    val targetAudience: String = "#elijah",
+    val targetAudience: String = "#zr",
     val dailyBudget: Double = 25.0,
     val totalBudget: Double = 100.0,
     val impressions: Long = 0L,
@@ -317,7 +317,7 @@ data class ChatConversation(
     fun otherHandle(myUid: String): String = when {
         isGroup -> "${participantUids.size} members"
         isChannel -> "${participantUids.size} subscribers"
-        else -> participantHandles[otherUid(myUid)].orEmpty().ifBlank { "@elijah" }
+        else -> participantHandles[otherUid(myUid)].orEmpty().ifBlank { "@zr" }
     }
 
     fun unreadCountFor(myUid: String): Long =
@@ -374,7 +374,7 @@ data class CallSession(
     fun isIncomingFor(myUid: String): Boolean = calleeUid == myUid && status == "RINGING"
     fun otherUid(myUid: String): String = if (callerUid == myUid) calleeUid else callerUid
     fun otherName(myUid: String): String = (if (callerUid == myUid) calleeName else callerName).ifBlank { "Member" }
-    fun otherHandle(myUid: String): String = (if (callerUid == myUid) calleeHandle else callerHandle).ifBlank { "@elijah" }
+    fun otherHandle(myUid: String): String = (if (callerUid == myUid) calleeHandle else callerHandle).ifBlank { "@zr" }
 }
 
 data class CallAudioClip(
@@ -526,7 +526,7 @@ object VibeReelCatalog {
             videoUrl = "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
             defaultSound = "Midnight Synthwave",
             defaultCaption = "Golden hour macro blossoms moving in slow breeze.",
-            defaultHashtags = listOf("#cinematography", "#elijah", "#nightshift"),
+            defaultHashtags = listOf("#cinematography", "#zr", "#nightshift"),
             accentHex = "#FF2D55"
         ),
         LibraryVideoClip(
@@ -569,7 +569,7 @@ object VibeReelCatalog {
 
     val trendingHashtags = listOf(
         "All",
-        "#elijah",
+        "#zr",
         "#cinematography",
         "#music",
         "#travel",

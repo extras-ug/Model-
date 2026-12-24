@@ -366,7 +366,7 @@ fun AuthScreen(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.elijah_launcher_fg),
-                    contentDescription = "Elijah app icon",
+                    contentDescription = "ZR AH app icon",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
@@ -390,7 +390,7 @@ fun AuthScreen(
                     text = when (authMethod) {
                         AuthMethodTab.PHONE -> "Continue with your phone number (no SMS needed) or choose Google right beside it."
                         AuthMethodTab.GOOGLE -> "Sign in quickly with your Google account."
-                        AuthMethodTab.EMAIL -> "Sign in securely with your Elijah email account."
+                        AuthMethodTab.EMAIL -> "Sign in securely with your ZR AH email account."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MistGray,
@@ -837,7 +837,7 @@ fun AuthScreen(
                                 )
                             }
                             Text(
-                                text = "Elijah ID: $previewId • Currency: ${resolvedCountry.currencyCode}",
+                                text = "ZR AH ID: $previewId • Currency: ${resolvedCountry.currencyCode}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MistGray
                             )

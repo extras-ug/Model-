@@ -73,7 +73,7 @@ class MarketplaceRepository(
         firestoreDb().collection("users").document(targetUid).collection("notifications")
 
     private fun anonymousSellerLabel(sellerUid: String): String =
-        if (sellerUid == ElijahMarketCatalog.EXPRESS_SELLER_UID) "Elijah Market" else "Verified Seller"
+        if (sellerUid == ElijahMarketCatalog.EXPRESS_SELLER_UID) "ZR AH Market" else "Verified Seller"
 
     private suspend fun sendMarketNotification(
         recipientUid: String,
@@ -81,7 +81,7 @@ class MarketplaceRepository(
         title: String,
         body: String,
         targetId: String = "",
-        senderName: String = "Elijah Market",
+        senderName: String = "ZR AH Market",
         senderHandle: String = "@market"
     ) {
         if (recipientUid.isBlank() ||
@@ -261,7 +261,7 @@ class MarketplaceRepository(
             paymentStatus = doc.getString("paymentStatus").orEmpty().ifBlank { "PAID" },
             deliveryStatus = doc.getString("deliveryStatus").orEmpty().ifBlank { "PAID_CONFIRMED" },
             trackingCode = doc.getString("trackingCode").orEmpty(),
-            courierName = doc.getString("courierName").orEmpty().ifBlank { "Elijah Express" },
+            courierName = doc.getString("courierName").orEmpty().ifBlank { "ZR AH Express" },
             createdAt = doc.millis("createdAt"),
             updatedAt = doc.millis("updatedAt")
         )
@@ -420,7 +420,7 @@ class MarketplaceRepository(
             sellerUid = uid,
             sellerWalletId = cleanWalletId,
             sellerName = sellerName.trim().ifBlank { "Seller" }.take(60),
-            sellerHandle = sellerHandle.trim().ifBlank { "@elijah_seller" }.take(32),
+            sellerHandle = sellerHandle.trim().ifBlank { "@zr_seller" }.take(32),
             sellerPhone = sellerPhone.trim().take(25),
             title = cleanTitle,
             description = cleanDesc,
@@ -484,7 +484,7 @@ class MarketplaceRepository(
             recipientUid = uid,
             type = NotificationType.SYSTEM,
             title = "Product Listed",
-            body = "\"${item.title}\" is now live on Elijah Market (${item.stock} in stock). Buyers won't see your personal identity.",
+            body = "\"${item.title}\" is now live on ZR AH Market (${item.stock} in stock). Buyers won't see your personal identity.",
             targetId = item.id
         )
         Result.success(item)
@@ -705,7 +705,7 @@ class MarketplaceRepository(
             recipientUid = uid,
             type = NotificationType.SYSTEM,
             title = "Product Removed",
-            body = "\"$itemTitle\" has been removed from Elijah Market.",
+            body = "\"$itemTitle\" has been removed from ZR AH Market.",
             targetId = itemId
         )
         Result.success(Unit)
@@ -814,7 +814,7 @@ class MarketplaceRepository(
                 paymentStatus = "PAID",
                 deliveryStatus = "PAID_CONFIRMED",
                 trackingCode = tracking,
-                courierName = "Elijah Express",
+                courierName = "ZR AH Express",
                 createdAt = now,
                 updatedAt = now
             )
@@ -984,7 +984,7 @@ class MarketplaceRepository(
                     "paymentStatus" to "PAID",
                     "deliveryStatus" to "PAID_CONFIRMED",
                     "trackingCode" to tracking,
-                    "courierName" to "Elijah Express",
+                    "courierName" to "ZR AH Express",
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -1014,7 +1014,7 @@ class MarketplaceRepository(
                     paymentStatus = "PAID",
                     deliveryStatus = "PAID_CONFIRMED",
                     trackingCode = tracking,
-                    courierName = "Elijah Express",
+                    courierName = "ZR AH Express",
                     createdAt = now,
                     updatedAt = now
                 )
@@ -1086,7 +1086,7 @@ class MarketplaceRepository(
         val dialDigits = viewerCountry.dialCode.filter { it.isDigit() }.ifBlank { "256" }
         val enforcedRegPhone = registeredPhone.trim()
         require(enforcedRegPhone.isNotBlank()) {
-            "Register and verify your phone number in Profile before paying with ELIJAH."
+            "Register and verify your phone number in Profile before paying with ST."
         }
         if (paymentPhone.isNotBlank()) {
             require(com.example.auth.PhoneLoginHelper.matchesRegisteredPhone(enforcedRegPhone, paymentPhone)) {
@@ -1094,7 +1094,7 @@ class MarketplaceRepository(
             }
         }
         val intlPhone = ObPayClient.toInternationalPhone(enforcedRegPhone, dialDigits).take(25)
-        require(intlPhone.count { it.isDigit() } in 9..15) { "Enter a valid ELIJAH phone number." }
+        require(intlPhone.count { it.isDigit() } in 9..15) { "Enter a valid ST phone number." }
         val cleanNote = deliveryNote.trim().take(160)
 
         val unitUgx = com.example.data.model.MarketPricingHelper.countryAdjustedUgx(
@@ -1108,16 +1108,24 @@ class MarketplaceRepository(
             viewerCountry = viewerCountry
         )
         val totalUgx = roundUgx((unitUgx * qty) + feeUgx)
+        val sendCurrency = viewerCountry.currencyCode.trim().uppercase().ifBlank { "UGX" }
+        val sendAmount = if (sendCurrency == "UGX") {
+            totalUgx
+        } else {
+            val converted = CountryCurrencyHelper.convertAmount(totalUgx, "UGX", sendCurrency)
+            kotlin.math.round(converted * 100.0) / 100.0
+        }
         val ref = ObPayClient.generateReference()
 
         val collectResult = ObPayClient.collectPaymentParsed(
             phone = intlPhone,
-            amount = totalUgx,
-            customerName = buyerName.ifBlank { "Elijah Buyer" },
-            customerEmail = buyerEmail.ifBlank { "buyer@elijah.app" },
+            amount = sendAmount,
+            customerName = buyerName.ifBlank { "ZR AH Buyer" },
+            customerEmail = buyerEmail.ifBlank { "buyer@zr.app" },
             reference = ref,
             purpose = ObPayPurpose.BILL_PAYMENT,
-            targetLabel = "${qty}x ${item.title}"
+            targetLabel = "${qty}x ${item.title}",
+            currency = sendCurrency
         )
 
         if (!collectResult.isHttpSuccess) {
@@ -1150,13 +1158,14 @@ class MarketplaceRepository(
             }
             guestStore?.recordObPayCollection(
                 phone = intlPhone,
-                amount = totalUgx,
+                amount = sendAmount,
                 reference = ref,
                 gatewayStatus = collectResult.gatewayStatus,
                 gatewayMessage = collectResult.userMessage,
                 isConfirmedSettled = isPaid,
                 purpose = ObPayPurpose.BILL_PAYMENT,
-                targetLabel = "${qty}x ${item.title}"
+                targetLabel = "${qty}x ${item.title}",
+                currency = sendCurrency
             )
             val order = MarketOrder(
                 id = orderId,
@@ -1182,7 +1191,7 @@ class MarketplaceRepository(
                 paymentStatus = paymentStatus,
                 deliveryStatus = deliveryStatus,
                 trackingCode = tracking,
-                courierName = "Elijah Express",
+                courierName = "ZR AH Express",
                 createdAt = now,
                 updatedAt = now
             )
@@ -1265,11 +1274,11 @@ class MarketplaceRepository(
                             "toAccountId" to sellerWalletDocId,
                             "fromAccountNumber" to displayPhone.take(24),
                             "toAccountNumber" to "MARKET",
-                            "fromName" to "ELIJAH",
+                            "fromName" to "ST",
                             "toName" to anonymousSellerLabel(item.sellerUid),
                             "participantUids" to participants,
                             "title" to "Market Order: ${qty}x ${item.title}".take(120),
-                            "subtitle" to "Paid via ELIJAH ($displayPhone)".take(160),
+                            "subtitle" to "Paid via ST ($displayPhone)".take(160),
                             "category" to TransactionCategory.TRANSFER.name,
                             "amount" to totalUgx,
                             "createdAt" to FieldValue.serverTimestamp()
@@ -1302,7 +1311,7 @@ class MarketplaceRepository(
                         "paymentStatus" to paymentStatus,
                         "deliveryStatus" to deliveryStatus,
                         "trackingCode" to tracking,
-                        "courierName" to "Elijah Express",
+                        "courierName" to "ZR AH Express",
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -1333,7 +1342,7 @@ class MarketplaceRepository(
                 paymentStatus = paymentStatus,
                 deliveryStatus = deliveryStatus,
                 trackingCode = tracking,
-                courierName = "Elijah Express",
+                courierName = "ZR AH Express",
                 createdAt = now,
                 updatedAt = now
             )
@@ -1594,7 +1603,7 @@ class MarketplaceRepository(
                     "paymentMethod" to order.paymentMethod,
                     "paymentStatus" to "PAID",
                     "deliveryStatus" to nextDeliveryStatus,
-                    "courierName" to order.courierName.ifBlank { "Elijah Express" },
+                    "courierName" to order.courierName.ifBlank { "ZR AH Express" },
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()

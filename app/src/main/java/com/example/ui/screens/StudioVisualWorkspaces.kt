@@ -88,7 +88,7 @@ fun PdfWorkspaceCard(
     var subtitle by remember { mutableStateOf("Media Kit • Architecture Schedule • Rate Card") }
     var body by remember {
         mutableStateOf(
-            "Creator Overview: Producing 60fps vertical reels, spatial audio stems, and CAD studio floor plans inside Elijah.\n\nProduction Deliverables:\n1. Trimmed 9:16 cinema reels with color grading.\n2. Mastered 44.1kHz WAV voice & soundtrack mixes.\n3. Multi-page PDF proposals and BIM material takeoffs."
+            "Creator Overview: Producing 60fps vertical reels, spatial audio stems, and CAD studio floor plans inside ZR.\n\nProduction Deliverables:\n1. Trimmed 9:16 cinema reels with color grading.\n2. Mastered 44.1kHz WAV voice & soundtrack mixes.\n3. Multi-page PDF proposals and BIM material takeoffs."
         )
     }
 

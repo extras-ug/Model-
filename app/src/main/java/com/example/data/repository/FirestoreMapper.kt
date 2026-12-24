@@ -82,16 +82,16 @@ internal object FirestoreMapper {
             .replace(Regex("Elijah\\s+Creator\\s+Fund", RegexOption.IGNORE_CASE), "Creator Fund")
             .replace(Regex("Elijah\\s+Creator", RegexOption.IGNORE_CASE), "Creator")
             .replace(Regex("Elijah\\s+Checking", RegexOption.IGNORE_CASE), "Checking")
-            .replace(Regex("Elijah\\s+Credit", RegexOption.IGNORE_CASE), "Elijah Credit")
-            .replace(Regex("Elijah\\s+Ads", RegexOption.IGNORE_CASE), "Elijah Ads")
+            .replace(Regex("Elijah\\s+Credit", RegexOption.IGNORE_CASE), "ZR Credit")
+            .replace(Regex("Elijah\\s+Ads", RegexOption.IGNORE_CASE), "ZR Ads")
             .replace(Regex("Elijah\\s+ID", RegexOption.IGNORE_CASE), "Account ID")
             .replace(Regex("Elijah\\s+Account\\s+ID", RegexOption.IGNORE_CASE), "Account ID")
             .replace(Regex("@elijah_treasury", RegexOption.IGNORE_CASE), "@platform")
             .replace(Regex("@elijah_studio", RegexOption.IGNORE_CASE), "@studio_films")
-            .replace(Regex("@elijah_creator", RegexOption.IGNORE_CASE), "@elijah_creator")
-            .replace(Regex("@elijah", RegexOption.IGNORE_CASE), "@elijah")
-            .replace(Regex("#elijah", RegexOption.IGNORE_CASE), "#elijah")
-            .replace(Regex("Elijah", RegexOption.IGNORE_CASE), "Elijah")
+            .replace(Regex("@elijah_creator", RegexOption.IGNORE_CASE), "@zr_creator")
+            .replace(Regex("@elijah", RegexOption.IGNORE_CASE), "@zr")
+            .replace(Regex("#elijah", RegexOption.IGNORE_CASE), "#zr")
+            .replace(Regex("\\bElijah\\b", RegexOption.IGNORE_CASE), "ZR")
     }
 
     fun toUserProfile(doc: DocumentSnapshot): UserProfile? {
@@ -99,7 +99,7 @@ internal object FirestoreMapper {
         return UserProfile(
             id = doc.id,
             userId = doc.getString("userId") ?: doc.id,
-            handle = sanitizeBrand(doc.getString("handle") ?: "@elijah_creator"),
+            handle = sanitizeBrand(doc.getString("handle") ?: "@zr_creator"),
             displayName = sanitizeBrand(doc.getString("displayName") ?: "Creator"),
             bio = sanitizeBrand(doc.getString("bio") ?: ""),
             avatarUrl = doc.getString("avatarUrl"),
@@ -200,7 +200,7 @@ internal object FirestoreMapper {
         return PersonAccount(
             id = doc.id,
             ownerUid = ownerUid,
-            name = sanitizeBrand(doc.getString("name") ?: "Elijah Wallet"),
+            name = sanitizeBrand(doc.getString("name") ?: "ZR Wallet"),
             handle = sanitizeBrand(doc.getString("handle") ?: "@user"),
             accountNumber = doc.getString("accountNumber") ?: "",
             balance = doc.doubleVal("balance", 0.0),
@@ -286,7 +286,7 @@ internal object FirestoreMapper {
             reelId = doc.getString("reelId") ?: "",
             campaignTitle = sanitizeBrand(doc.getString("campaignTitle") ?: ""),
             goal = doc.getString("goal") ?: "Views",
-            targetAudience = sanitizeBrand(doc.getString("targetAudience") ?: "#elijah"),
+            targetAudience = sanitizeBrand(doc.getString("targetAudience") ?: "#zr"),
             dailyBudget = doc.doubleVal("dailyBudget", 25.0),
             totalBudget = doc.doubleVal("totalBudget", 100.0),
             impressions = doc.longVal("impressions", 0L),
@@ -486,8 +486,8 @@ internal object FirestoreMapper {
             id = doc.id,
             userId = doc.getString("userId") ?: "",
             senderId = doc.getString("senderId") ?: "",
-            senderName = sanitizeBrand(doc.getString("senderName") ?: "Elijah"),
-            senderHandle = sanitizeBrand(doc.getString("senderHandle") ?: "@elijah"),
+            senderName = sanitizeBrand(doc.getString("senderName") ?: "ZR"),
+            senderHandle = sanitizeBrand(doc.getString("senderHandle") ?: "@zr"),
             type = type,
             title = sanitizeBrand(doc.getString("title") ?: "Notification"),
             body = sanitizeBrand(doc.getString("body") ?: ""),
@@ -576,10 +576,10 @@ internal object FirestoreMapper {
             status = doc.getString("status") ?: "RINGING",
             callerUid = doc.getString("callerUid") ?: "",
             callerName = sanitizeBrand(doc.getString("callerName") ?: "Member"),
-            callerHandle = sanitizeBrand(doc.getString("callerHandle") ?: "@elijah"),
+            callerHandle = sanitizeBrand(doc.getString("callerHandle") ?: "@zr"),
             calleeUid = doc.getString("calleeUid") ?: "",
             calleeName = sanitizeBrand(doc.getString("calleeName") ?: "Member"),
-            calleeHandle = sanitizeBrand(doc.getString("calleeHandle") ?: "@elijah"),
+            calleeHandle = sanitizeBrand(doc.getString("calleeHandle") ?: "@zr"),
             participantUids = participants,
             callerMuted = doc.getBoolean("callerMuted") ?: false,
             calleeMuted = doc.getBoolean("calleeMuted") ?: false,

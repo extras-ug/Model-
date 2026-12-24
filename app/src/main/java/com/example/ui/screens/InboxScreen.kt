@@ -54,7 +54,9 @@ import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -195,7 +197,7 @@ fun InboxScreen(
     var searchQuery by remember { mutableStateOf("") }
     var addUserQuery by remember { mutableStateOf("") }
     var contactFilterMode by remember { mutableIntStateOf(0) } // 0=All, 1=Registered, 2=Not registered, 3=Favorites
-    var chatCategory by remember { mutableIntStateOf(0) } // 0=All, 1=Chats, 2=Groups, 3=Channels
+    var chatCategory by remember { mutableIntStateOf(0) } // 0=All, 1=Direct, 2=Groups, 3=Channels, 4=Unread
     var showCreateGroupDialog by remember { mutableStateOf(false) }
     var showCreateChannelDialog by remember { mutableStateOf(false) }
     var showNewChatPicker by remember { mutableStateOf(false) }
@@ -249,6 +251,7 @@ fun InboxScreen(
                     1 -> !conv.isGroup && !conv.isChannel
                     2 -> conv.isGroup
                     3 -> conv.isChannel
+                    4 -> conv.unreadCountFor(currentUserId) > 0
                     else -> true
                 }
             }
@@ -304,7 +307,7 @@ fun InboxScreen(
                     id = entry.ownerUid,
                     ownerUid = entry.ownerUid,
                     name = entry.displayName.ifBlank { entry.handle.ifBlank { "Member" } },
-                    handle = entry.handle.ifBlank { "@elijah" },
+                    handle = entry.handle.ifBlank { "@zr" },
                     accountNumber = entry.accountNumber
                 )
             }
@@ -602,6 +605,22 @@ fun InboxScreen(
                                 }
                                 item {
                                     FilterChip(
+                                        selected = chatCategory == 4,
+                                        onClick = { chatCategory = 4 },
+                                        label = {
+                                            Text(if (unreadChats > 0) "Unread ($unreadChats)" else "Unread")
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = Color(0xFF00A884).copy(alpha = 0.28f),
+                                            selectedLabelColor = Color.White,
+                                            containerColor = ObsidianSurface,
+                                            labelColor = if (unreadChats > 0) SuccessMint else MistGray
+                                        ),
+                                        modifier = Modifier.testTag("chats_filter_unread")
+                                    )
+                                }
+                                item {
+                                    FilterChip(
                                         selected = chatCategory == 1,
                                         onClick = { chatCategory = 1 },
                                         label = { Text("Direct") },
@@ -750,8 +769,8 @@ fun InboxScreen(
                                 }
                             } else {
                                 LazyColumn(
-                                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 96.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
+                                    verticalArrangement = Arrangement.spacedBy(0.dp)
                                 ) {
                                     items(filteredConversations, key = { "conv_${it.id}" }) { conv ->
                                         ConversationRow(
@@ -985,7 +1004,7 @@ fun InboxScreen(
                                         QuickContactActionRow(
                                             icon = Icons.Rounded.VerifiedUser,
                                             tint = SuccessMint,
-                                            title = if (myAccountNumber.isNotBlank()) "My ID: $myAccountNumber" else "My Elijah ID & phone",
+                                            title = if (myAccountNumber.isNotBlank()) "My ID: $myAccountNumber" else "My ZR AH ID & phone",
                                             subtitle = if (myLookupPhone.isNotBlank()) {
                                                 "Phone: $myLookupPhone • Friends see green tick"
                                             } else {
@@ -1021,7 +1040,7 @@ fun InboxScreen(
                             if (savedOnApp.isNotEmpty()) {
                                 item(key = "section_saved_on_app") {
                                     Text(
-                                        text = "Contacts on Elijah (${savedOnApp.size})",
+                                        text = "Contacts on ZR AH (${savedOnApp.size})",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = SuccessMint,
                                         fontWeight = FontWeight.Bold,
@@ -1222,23 +1241,25 @@ fun InboxScreen(
             }
         }
 
-        // Add User FAB (opens registered/unregistered list to start chatting or invite)
+        // WhatsApp-style New Chat FAB
         if (selectedTab == 0 && !showAddUserDirectory) {
             FloatingActionButton(
                 onClick = {
                     contactFilterMode = 0
                     onShowAddUserDirectoryChange(true)
                 },
-                containerColor = SuccessMint,
+                shape = RoundedCornerShape(16.dp),
+                containerColor = Color(0xFF00A884),
                 contentColor = Color.Black,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
                     .padding(20.dp)
                     .testTag("new_chat_fab")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.PersonAdd,
-                    contentDescription = "Add user"
+                    imageVector = Icons.Rounded.ChatBubble,
+                    contentDescription = "New chat"
                 )
             }
         }
@@ -1345,7 +1366,7 @@ fun InboxScreen(
                     }
                     if (matchingSaved.isEmpty() && filteredUsers.isEmpty() && pickerLookupResult == null) {
                         Text(
-                            text = "No contacts on Elijah yet. Search by phone, @handle, or ID above.",
+                            text = "No contacts on ZR AH yet. Search by phone, @handle, or ID above.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MistGray,
                             modifier = Modifier.padding(vertical = 8.dp)
@@ -1529,32 +1550,27 @@ private fun ConversationRow(
     val isLastMine = conversation.lastMessageSenderId == currentUserId
     val timeLabel = remember(conversation.lastMessageAt) { formatShortTime(conversation.lastMessageAt) }
 
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = ObsidianSurface,
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .border(
-                width = 1.dp,
-                color = if (unread > 0) SuccessMint.copy(alpha = 0.5f) else ObsidianOutline,
-                shape = RoundedCornerShape(16.dp)
-            )
-            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
+            .background(if (unread > 0) Color(0xFF0D1B18) else Color.Transparent)
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(52.dp)
                     .clip(CircleShape)
                     .background(
                         when {
                             conversation.isGroup -> Brush.linearGradient(listOf(ElectricViolet, PulseCoral))
                             conversation.isChannel -> Brush.linearGradient(listOf(NeonCyan, ElectricViolet))
-                            else -> Brush.linearGradient(listOf(SuccessMint, NeonCyan))
+                            else -> Brush.linearGradient(listOf(Color(0xFF00A884), NeonCyan))
                         }
                     ),
                 contentAlignment = Alignment.Center
@@ -1564,23 +1580,23 @@ private fun ConversationRow(
                         imageVector = Icons.Rounded.Groups,
                         contentDescription = "Group",
                         tint = Color.White,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(25.dp)
                     )
                     conversation.isChannel -> Icon(
                         imageVector = Icons.Rounded.Campaign,
                         contentDescription = "Channel",
                         tint = Color.White,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(25.dp)
                     )
                     else -> Text(
-                        text = name.firstOrNull()?.uppercaseChar()?.toString() ?: "E",
+                        text = name.firstOrNull()?.uppercaseChar()?.toString() ?: "Z",
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.Black,
                         fontWeight = FontWeight.Bold
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(13.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1589,22 +1605,23 @@ private fun ConversationRow(
                 ) {
                     Text(
                         text = when {
-                            conversation.isGroup -> "$name • Group"
-                            conversation.isChannel -> "$name • Channel"
+                            conversation.isGroup -> name
+                            conversation.isChannel -> name
                             else -> name
                         },
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleMedium,
                         color = Color.White,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = if (unread > 0) FontWeight.Bold else FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = timeLabel,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (unread > 0) SuccessMint else MistGray
+                        color = if (unread > 0) Color(0xFF00D084) else MistGray,
+                        fontWeight = if (unread > 0) FontWeight.Bold else FontWeight.Normal
                     )
                 }
                 Spacer(modifier = Modifier.height(3.dp))
@@ -1615,29 +1632,38 @@ private fun ConversationRow(
                     if (isLastMine && conversation.lastMessage.isNotBlank()) {
                         Icon(
                             imageVector = Icons.Rounded.DoneAll,
-                            contentDescription = null,
-                            tint = NeonCyan,
+                            contentDescription = "Read",
+                            tint = Color(0xFF53BDEB),
                             modifier = Modifier
-                                .size(14.dp)
+                                .size(16.dp)
                                 .padding(end = 3.dp)
                         )
                     }
                     Text(
-                        text = conversation.lastMessage.ifBlank { "Tap to say hello" },
-                        style = MaterialTheme.typography.bodySmall,
+                        text = buildString {
+                            if (conversation.isGroup) append("Group • ")
+                            else if (conversation.isChannel) append("Channel • ")
+                            append(conversation.lastMessage.ifBlank { "Tap to start chatting" })
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
                         color = if (unread > 0) Color.White else MistGray,
-                        fontWeight = if (unread > 0) FontWeight.SemiBold else FontWeight.Normal,
+                        fontWeight = if (unread > 0) FontWeight.Medium else FontWeight.Normal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
                     if (unread > 0) {
                         Spacer(modifier = Modifier.width(8.dp))
-                        UnreadBadgePill(unread.toInt(), SuccessMint, Color.Black)
+                        UnreadBadgePill(unread.toInt(), Color(0xFF00A884), Color.Black)
                     }
                 }
             }
         }
+        HorizontalDivider(
+            modifier = Modifier.padding(start = 81.dp, end = 16.dp),
+            thickness = 0.5.dp,
+            color = ObsidianOutline.copy(alpha = 0.55f)
+        )
     }
 }
 

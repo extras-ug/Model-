@@ -476,7 +476,7 @@ fun PayFirstCheckoutDialog(
                         selected = paymentMethod == "MOBILE_MONEY",
                         onClick = { paymentMethod = "MOBILE_MONEY" },
                         leadingIcon = { Icon(Icons.Rounded.PhoneAndroid, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text("ELIJAH") },
+                        label = { Text("ST") },
                         modifier = Modifier.testTag("market_pay_momo_chip")
                     )
                 }
@@ -502,10 +502,10 @@ fun PayFirstCheckoutDialog(
                     ) {
                         Text(
                             text = when {
-                                selectedWallet == null -> "No wallet ready yet. Use ELIJAH instead."
-                                selectedWallet.cardFrozen -> "Your wallet card is frozen. Unfreeze it or use ELIJAH."
+                                selectedWallet == null -> "No wallet ready yet. Use ST instead."
+                                selectedWallet.cardFrozen -> "Your wallet card is frozen. Unfreeze it or use ST."
                                 hasEnoughWalletBalance -> "Available: ${formatWalletAmount(selectedWallet.balance, walletCurrency)} • Instant dispatch after payment."
-                                else -> "Need ${formatWalletAmount(walletNeeded, walletCurrency)} in wallet (Available: ${formatWalletAmount(selectedWallet.balance, walletCurrency)}). Top up or use ELIJAH."
+                                else -> "Need ${formatWalletAmount(walletNeeded, walletCurrency)} in wallet (Available: ${formatWalletAmount(selectedWallet.balance, walletCurrency)}). Top up or use ST."
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = if (hasEnoughWalletBalance) SuccessMint else PulseCoral,
@@ -524,7 +524,7 @@ fun PayFirstCheckoutDialog(
                             "${formatWalletAmount(totalDisplay, displayCurrency)} (${CountryCurrencyHelper.formatAmount(totalUgx, "UGX")})"
                         }
                         Text(
-                            text = "ELIJAH prompt for $promptAmountText will be sent first. Delivery dispatches once payment clears.",
+                            text = "ST prompt for $promptAmountText will be sent first. Delivery dispatches once payment clears.",
                             style = MaterialTheme.typography.labelSmall,
                             color = SuccessMint,
                             modifier = Modifier.padding(10.dp)
@@ -624,7 +624,7 @@ fun PayFirstCheckoutDialog(
                         Icon(Icons.Rounded.Lock, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                     }
-                    Text("Pay with ELIJAH", color = Color.Black, fontWeight = FontWeight.Bold)
+                    Text("Pay with ST", color = Color.Black, fontWeight = FontWeight.Bold)
                 }
             }
         },
@@ -750,7 +750,7 @@ fun SellMarketItemDialog(
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = if (isEditing) "Edit Product Listing" else "Post Product on Elijah Market",
+                    text = if (isEditing) "Edit Product Listing" else "Post Product on ZR AH Market",
                     fontWeight = FontWeight.Bold
                 )
                 Text(
@@ -1327,7 +1327,7 @@ fun SignInToSellDialog(
         title = { Text("Sign In to Post Products", fontWeight = FontWeight.Bold) },
         text = {
             Text(
-                text = "Only logged-in users can upload product photos, set fair country prices, and publish live listings on Elijah Market.",
+                text = "Only logged-in users can upload product photos, set fair country prices, and publish live listings on ZR AH Market.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MistGray
             )
@@ -1471,7 +1471,7 @@ fun ConfirmDeleteListingDialog(
         title = { Text("Remove Product?", fontWeight = FontWeight.Bold) },
         text = {
             Text(
-                text = "Delete \"${item.title}\" from Elijah Market? Buyers will no longer see this listing (${item.stock} in stock, ${item.soldCount} sold). You can pause it instead to keep your sales tracking history.",
+                text = "Delete \"${item.title}\" from ZR AH Market? Buyers will no longer see this listing (${item.stock} in stock, ${item.soldCount} sold). You can pause it instead to keep your sales tracking history.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MistGray
             )

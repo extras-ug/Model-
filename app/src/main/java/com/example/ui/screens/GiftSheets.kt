@@ -553,7 +553,7 @@ fun CoinTopUpBottomSheet(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Converts from your in-app Elijah Wallet",
+                        text = "Converts from your in-app ZR AH Wallet",
                         style = MaterialTheme.typography.bodySmall,
                         color = MistGray
                     )
@@ -675,7 +675,7 @@ fun CoinTopUpBottomSheet(
             ) {
                 Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, tint = NeonCyan)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Open Elijah Wallet", color = Color.White)
+                Text("Open ZR AH Wallet", color = Color.White)
             }
             Spacer(modifier = Modifier.height(10.dp))
         }
@@ -845,7 +845,7 @@ fun CreatorGiftsHubSheet(
                     ) {
                         Column {
                             Text(
-                                text = "Cash Out to Elijah Wallet",
+                                text = "Cash Out to ZR AH Wallet",
                                 color = SuccessMint,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold

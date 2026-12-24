@@ -66,7 +66,7 @@ data class MarketOrder(
     val paymentStatus: String = "PAID",
     val deliveryStatus: String = "PAID_CONFIRMED",
     val trackingCode: String = "",
-    val courierName: String = "Elijah Express",
+    val courierName: String = "ZR AH Express",
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L
 ) {
@@ -616,8 +616,8 @@ object ElijahMarketCatalog {
     )
 
     val paymentMethods = listOf(
-        "ELIJAH_WALLET" to "Elijah Wallet",
-        "MOBILE_MONEY" to "ELIJAH Mobile Money"
+        "ELIJAH_WALLET" to "ZR AH Wallet",
+        "MOBILE_MONEY" to "ST Mobile Money"
     )
 
     fun starterItems(now: Long): List<MarketItem> = listOf(
@@ -625,8 +625,8 @@ object ElijahMarketCatalog {
             id = "mkt_express_iphone_13",
             sellerUid = EXPRESS_SELLER_UID,
             sellerWalletId = EXPRESS_WALLET_ID,
-            sellerName = "Elijah Official Store",
-            sellerHandle = "@elijah_mall",
+            sellerName = "ZR Official Store",
+            sellerHandle = "@zr_mall",
             sellerPhone = "+256700000001",
             title = "Apple iPhone 13 128GB (Factory Unlocked)",
             description = "6.1-inch Super Retina XDR OLED, A15 Bionic chip, dual 12MP cinema camera, Face ID & clean battery health.",
@@ -652,8 +652,8 @@ object ElijahMarketCatalog {
             id = "mkt_express_iphone_12",
             sellerUid = EXPRESS_SELLER_UID,
             sellerWalletId = EXPRESS_WALLET_ID,
-            sellerName = "Elijah Official Store",
-            sellerHandle = "@elijah_mall",
+            sellerName = "ZR Official Store",
+            sellerHandle = "@zr_mall",
             sellerPhone = "+256700000001",
             title = "Apple iPhone 12 128GB (Factory Unlocked)",
             description = "6.1-inch Super Retina XDR OLED, A14 Bionic 5G, Ceramic Shield glass, dual 12MP Night Mode camera & clean battery health.",
@@ -679,8 +679,8 @@ object ElijahMarketCatalog {
             id = "mkt_express_phone_s24",
             sellerUid = EXPRESS_SELLER_UID,
             sellerWalletId = EXPRESS_WALLET_ID,
-            sellerName = "Elijah Official Store",
-            sellerHandle = "@elijah_mall",
+            sellerName = "ZR Official Store",
+            sellerHandle = "@zr_mall",
             sellerPhone = "+256700000001",
             title = "Galaxy S24 Ultra 256GB (Sealed Box)",
             description = "Brand new factory-unlocked flagship with 200MP camera, S-Pen, and 1-year local warranty.",
@@ -705,8 +705,8 @@ object ElijahMarketCatalog {
             id = "mkt_express_audio_xm5",
             sellerUid = EXPRESS_SELLER_UID,
             sellerWalletId = EXPRESS_WALLET_ID,
-            sellerName = "Elijah Audio Express",
-            sellerHandle = "@elijah_audio",
+            sellerName = "ZR Audio Express",
+            sellerHandle = "@zr_audio",
             sellerPhone = "+256700000001",
             title = "Studio ANC Wireless Headphones Pro",
             description = "30-hour battery, crystal call mics, and USB-C fast charging. Tested and sealed.",
@@ -809,8 +809,8 @@ object ElijahMarketCatalog {
             id = "mkt_express_smartwatch",
             sellerUid = EXPRESS_SELLER_UID,
             sellerWalletId = EXPRESS_WALLET_ID,
-            sellerName = "Elijah Official Store",
-            sellerHandle = "@elijah_mall",
+            sellerName = "ZR Official Store",
+            sellerHandle = "@zr_mall",
             sellerPhone = "+256700000001",
             title = "AMOLED Titanium Smartwatch Series 9",
             description = "Water-resistant fitness & Bluetooth call watch with 10-day battery and extra sport strap.",

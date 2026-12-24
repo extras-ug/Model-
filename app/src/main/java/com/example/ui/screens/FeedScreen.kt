@@ -971,7 +971,7 @@ private fun AdBreakPageItem(
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    val creatorText = "${linkedReel.creatorHandle} • ${linkedReel.caption.ifBlank { "Featured on Elijah Ads" }}"
+                    val creatorText = "${linkedReel.creatorHandle} • ${linkedReel.caption.ifBlank { "Featured on Elijah AH Ads" }}"
                     Text(
                         text = creatorText,
                         style = MaterialTheme.typography.bodySmall,
@@ -1362,7 +1362,7 @@ private fun ReelPageItem(
                         type = "text/plain"
                         putExtra(
                             Intent.EXTRA_TEXT,
-                            "Watch ${reel.creatorHandle}'s reel on Elijah: ${reel.caption}"
+                            "Watch ${reel.creatorHandle}'s reel on ZR AH: ${reel.caption}"
                         )
                     }
                     context.startActivity(Intent.createChooser(shareIntent, "Share Reel"))

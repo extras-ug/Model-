@@ -83,7 +83,7 @@ object StudioEngine {
         bodyText: String
     ): Result<StudioExportRecord> = withContext(Dispatchers.IO) {
         runCatching {
-            val cleanTitle = title.trim().ifBlank { "Elijah Document" }
+            val cleanTitle = title.trim().ifBlank { "ZR Document" }
             val cleanSubtitle = subtitle.trim().ifBlank { "Studio Export" }
             val cleanBody = bodyText.trim().ifBlank { "Generated inside PDF Studio." }
 
@@ -181,7 +181,7 @@ object StudioEngine {
                 document.finishPage(page)
             }
 
-            val safeName = cleanTitle.lowercase().replace(Regex("[^a-z0-9]+"), "_").take(30).ifBlank { "elijah_doc" }
+            val safeName = cleanTitle.lowercase().replace(Regex("[^a-z0-9]+"), "_").take(30).ifBlank { "zr_doc" }
             val file = File(exportDir(context), "${safeName}_${System.currentTimeMillis()}.pdf")
             file.outputStream().use { out -> document.writeTo(out) }
             document.close()

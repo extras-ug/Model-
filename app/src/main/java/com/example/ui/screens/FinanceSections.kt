@@ -138,9 +138,9 @@ fun BankingSectionContent(
     val selectedPerson = remember(visiblePeople, selectedPersonId, ownerWallet) {
         visiblePeople.firstOrNull { it.id == selectedPersonId } ?: ownerWallet ?: visiblePeople.firstOrNull()
     }
-    val selectedCurrency = selectedPerson?.currency?.ifBlank { "USD" }
-        ?: bankAccount?.currency?.ifBlank { "USD" }
-        ?: "USD"
+    val selectedCurrency = selectedPerson?.currency?.ifBlank { "UGX" }
+        ?: bankAccount?.currency?.ifBlank { "UGX" }
+        ?: "UGX"
     val displayedTransactions = if (selectedPerson != null) {
         selectedPersonTransactions
     } else {
@@ -208,7 +208,7 @@ fun BankingSectionContent(
                         .testTag("bank_topup_button")
                 )
                 QuickActionTile(
-                    label = "ELIJAH",
+                    label = "ST",
                     icon = Icons.Rounded.PhoneAndroid,
                     accent = SuccessMint,
                     onClick = { onOpenMobileMoney(ObPaySheetRequest(purpose = ObPayPurpose.WALLET_TOPUP)) },
@@ -579,7 +579,7 @@ fun BankingSectionContent(
                                     onClick = {
                                         val label = filters.firstOrNull { it.first == txFilter }?.second ?: "Filtered"
                                         val summaryBody = buildString {
-                                            appendLine("Elijah Filtered Statement ($label)")
+                                            appendLine("ZR AH Filtered Statement ($label)")
                                             if (txQuery.isNotBlank()) appendLine("Search: ${txQuery.trim()}")
                                             appendLine("Inflow: +${formatWalletAmount(filteredIn, selectedCurrency)}")
                                             appendLine("Outflow: -${formatWalletAmount(filteredOut, selectedCurrency)}")
@@ -592,7 +592,7 @@ fun BankingSectionContent(
                                         }
                                         StatementShareHelper.shareText(
                                             context = context,
-                                            subject = "Elijah Statement — $label",
+                                            subject = "ZR AH Statement — $label",
                                             body = summaryBody
                                         )
                                     },
@@ -860,12 +860,15 @@ fun BankingSectionContent(
                 }
                 showTopUpDialog = false
             },
-            onOpenObPay = { ugxAmt ->
+            onOpenObPay = { amountInChosen, chosenCurrency ->
+                val ugxEquivalent = CountryCurrencyHelper.convertAmount(amountInChosen ?: 0.0, chosenCurrency, "UGX")
+                    .takeIf { it > 0.0 }
                 onOpenMobileMoney(
                     ObPaySheetRequest(
                         purpose = ObPayPurpose.WALLET_TOPUP,
                         targetLabel = targetName,
-                        ugxAmount = ugxAmt
+                        ugxAmount = ugxEquivalent,
+                        currency = chosenCurrency
                     )
                 )
             },
@@ -880,7 +883,7 @@ fun BankingSectionContent(
             onShare = {
                 StatementShareHelper.shareText(
                     context = context,
-                    subject = "Elijah Receipt — ${tx.title}",
+                    subject = "ZR AH Receipt — ${tx.title}",
                     body = StatementShareHelper.buildReceiptText(tx, selectedCurrency)
                 )
             },
@@ -1137,7 +1140,7 @@ fun SavingsSectionContent(
                         FilterChip(
                             selected = fundWithMobileMoney,
                             onClick = { fundWithMobileMoney = true },
-                            label = { Text("ELIJAH") }
+                            label = { Text("ST") }
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1299,7 +1302,7 @@ fun LoansSectionContent(
                     ) {
                         Column {
                             Text(
-                                text = "Pre-Approved Elijah Credit",
+                                text = "Pre-Approved ZR AH Credit",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = WarningAmber
                             )
@@ -1450,7 +1453,7 @@ fun LoansSectionContent(
                                     },
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text("ELIJAH", color = SuccessMint, maxLines = 1)
+                                    Text("ST", color = SuccessMint, maxLines = 1)
                                 }
                                 OutlinedButton(
                                     onClick = { activeRepayLoan = loan },
@@ -1806,7 +1809,7 @@ fun AmountPromptDialog(
                         FilterChip(
                             selected = useMobileMoney,
                             onClick = { useMobileMoney = true },
-                            label = { Text("ELIJAH") }
+                            label = { Text("ST") }
                         )
                     }
                 }
@@ -1819,7 +1822,7 @@ fun AmountPromptDialog(
                     enabled = parsed > 0.0,
                     colors = ButtonDefaults.buttonColors(containerColor = SuccessMint)
                 ) {
-                    Text("Pay via ELIJAH", color = Color.Black, fontWeight = FontWeight.Bold)
+                    Text("Pay via ST", color = Color.Black, fontWeight = FontWeight.Bold)
                 }
             } else {
                 Button(

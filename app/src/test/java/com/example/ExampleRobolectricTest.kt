@@ -21,7 +21,7 @@ class ExampleRobolectricTest {
   fun `read string from context`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
-    assertEquals("Elijah", appName)
+    assertEquals("ZR AH", appName)
   }
 
   @Test
@@ -235,6 +235,47 @@ class ExampleRobolectricTest {
 
     val duplicatePhone = com.example.auth.CloudflareAuthClient.sanitizeErrorMessage(409, "")
     assertTrue(duplicatePhone.contains("another phone number", ignoreCase = true))
+  }
+
+  @Test
+  fun `obpay payload builder and response parser explicitly tag USD transfers`() {
+    val usdPayload = com.example.payments.ObPayClient.buildCollectPayloadJson(
+      internationalPhone = "+15551234567",
+      amount = 25.5,
+      customerName = "Test Sender",
+      customerEmail = "sender@elijah.app",
+      reference = "ELJ-USD-TEST",
+      currency = "USD"
+    )
+    assertEquals("USD", usdPayload.getString("currency"))
+    assertEquals("USD", usdPayload.getString("currency_code"))
+    assertEquals("USD", usdPayload.getString("sent_currency"))
+    assertEquals(25.5, usdPayload.getDouble("amount_sent"), 0.001)
+    assertTrue(usdPayload.getBoolean("is_usd"))
+    assertEquals(25.5, usdPayload.getDouble("amount_usd"), 0.001)
+
+    val ugxPayload = com.example.payments.ObPayClient.buildCollectPayloadJson(
+      internationalPhone = "+256700112233",
+      amount = 10000.0,
+      customerName = "Test Sender",
+      customerEmail = "sender@elijah.app",
+      reference = "ELJ-UGX-TEST",
+      currency = "UGX"
+    )
+    assertEquals("UGX", ugxPayload.getString("currency"))
+    assertFalse(ugxPayload.has("is_usd"))
+
+    val parsedUsd = com.example.payments.ObPayClient.parseCollectResponse(
+      formattedJson = """{"http_status":200,"reference":"ELJ-USD-OK","currency":"USD","amount":10.0,"response":"{\"status\":\"SUCCESSFUL\"}"}""",
+      fallbackReference = "ELJ-USD-OK",
+      phone = "+15551234567",
+      amount = 10.0,
+      purpose = com.example.payments.ObPayPurpose.WALLET_TOPUP,
+      targetLabel = "My Wallet",
+      currency = "USD"
+    )
+    assertEquals("USD", parsedUsd.currency)
+    assertTrue(parsedUsd.userMessage.contains("USD / US Dollars"))
   }
 }
 

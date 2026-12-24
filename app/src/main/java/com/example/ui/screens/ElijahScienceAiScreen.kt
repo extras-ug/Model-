@@ -1557,8 +1557,8 @@ private fun UnlockLabServiceDialog(
     val displayRegisteredPhone = remember(registeredPhone) {
         if (registeredPhone.isNotBlank()) ObPayClient.formatPhoneForDisplay(registeredPhone) else ""
     }
-    var customerName by remember(defaultCustomerName) { mutableStateOf(defaultCustomerName.ifBlank { "Elijah Researcher" }) }
-    var customerEmail by remember(defaultCustomerEmail) { mutableStateOf(defaultCustomerEmail.ifBlank { "lab@elijah.app" }) }
+    var customerName by remember(defaultCustomerName) { mutableStateOf(defaultCustomerName.ifBlank { "ZR AH Researcher" }) }
+    var customerEmail by remember(defaultCustomerEmail) { mutableStateOf(defaultCustomerEmail.ifBlank { "lab@zr.app" }) }
     var isWalletSubmitting by remember { mutableStateOf(false) }
 
     val wasAlreadyActiveOnOpen = remember { hasActiveLabAccess }
@@ -1681,14 +1681,14 @@ private fun UnlockLabServiceDialog(
                         selected = paymentMethod == "WALLET",
                         onClick = { paymentMethod = "WALLET" },
                         leadingIcon = { Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text("Elijah Wallet") },
+                        label = { Text("ZR AH Wallet") },
                         modifier = Modifier.weight(1f).testTag("lab_pay_method_wallet")
                     )
                     FilterChip(
-                        selected = paymentMethod == "ELIJAH",
-                        onClick = { paymentMethod = "ELIJAH" },
+                        selected = paymentMethod == "ZR",
+                        onClick = { paymentMethod = "ZR" },
                         leadingIcon = { Icon(Icons.Rounded.PhoneAndroid, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text("ELIJAH") },
+                        label = { Text("ST") },
                         modifier = Modifier.weight(1f).testTag("lab_pay_method_elijah")
                     )
                 }
@@ -1696,7 +1696,7 @@ private fun UnlockLabServiceDialog(
                 if (paymentMethod == "WALLET") {
                     if (ownerWallets.isEmpty()) {
                         Text(
-                            text = "No Elijah Wallet loaded yet. Top up or pay via ELIJAH Mobile Money.",
+                            text = "No ZR AH Wallet loaded yet. Top up or pay via ST Mobile Money.",
                             style = MaterialTheme.typography.bodySmall,
                             color = PulseCoral
                         )
@@ -1726,7 +1726,7 @@ private fun UnlockLabServiceDialog(
                                 Text("This wallet card is frozen.", style = MaterialTheme.typography.labelSmall, color = PulseCoral)
                             } else if (!hasEnoughWalletBalance) {
                                 Text(
-                                    text = "Insufficient wallet balance. Deposit via ELIJAH Mobile Money or switch wallet.",
+                                    text = "Insufficient wallet balance. Deposit via ST Mobile Money or switch wallet.",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = PulseCoral
                                 )
@@ -1777,7 +1777,7 @@ private fun UnlockLabServiceDialog(
                     )
                     if (phoneValid) {
                         Text(
-                            text = "ELIJAH Charge: ${formatWalletAmount(selectedTier.priceUgx, "UGX", compact = true)} -> $formattedPhone",
+                            text = "ST Charge: ${formatWalletAmount(selectedTier.priceUgx, "UGX", compact = true)} -> $formattedPhone",
                             style = MaterialTheme.typography.labelSmall,
                             color = NeonCyan
                         )
@@ -1797,7 +1797,7 @@ private fun UnlockLabServiceDialog(
                         ) {
                             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = res.userTitle.ifBlank { "ELIJAH Status" },
+                                    text = res.userTitle.ifBlank { "ST Status" },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = accent,
                                     fontWeight = FontWeight.Bold
@@ -1847,7 +1847,7 @@ private fun UnlockLabServiceDialog(
                         CircularProgressIndicator(color = Color.Black, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(6.dp))
                     }
-                    Text("Pay with ELIJAH", fontWeight = FontWeight.Bold)
+                    Text("Pay with ST", fontWeight = FontWeight.Bold)
                 }
             }
         },

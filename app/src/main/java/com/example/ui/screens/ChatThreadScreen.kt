@@ -21,11 +21,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -113,6 +119,7 @@ import com.example.ui.theme.SuccessMint
 import com.example.ui.theme.WarningAmber
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -253,16 +260,16 @@ fun ChatThreadScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(Color(0xFF0B141A))
             .statusBarsPadding()
+            .navigationBarsPadding()
             .imePadding()
     ) {
         // WhatsApp-style Thread Top Bar
         Surface(
-            color = ObsidianSurface,
+            color = Color(0xFF1F2C34),
             modifier = Modifier
                 .fillMaxWidth()
-                .border(0.5.dp, ObsidianOutline)
         ) {
             Row(
                 modifier = Modifier
@@ -506,24 +513,70 @@ fun ChatThreadScreen(
                 state = listState,
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .drawBehind {
+                        // Subtle WhatsApp-inspired dark doodle motif background
+                        val ink = Color(0xFF18262E)
+                        val step = 112.dp.toPx()
+                        var rowIdx = 0
+                        var y = step * 0.4f
+                        while (y < size.height + step) {
+                            var colIdx = 0
+                            var x = if (rowIdx % 2 == 0) step * 0.35f else step * 0.85f
+                            while (x < size.width + step) {
+                                when ((rowIdx + colIdx) % 4) {
+                                    0 -> drawCircle(color = ink, radius = 9.dp.toPx(), center = Offset(x, y), style = Stroke(width = 1.3.dp.toPx()))
+                                    1 -> drawRoundRect(color = ink, topLeft = Offset(x - 10.dp.toPx(), y - 7.dp.toPx()), size = Size(20.dp.toPx(), 13.dp.toPx()), cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()), style = Stroke(width = 1.2.dp.toPx()))
+                                    2 -> drawLine(color = ink, start = Offset(x - 8.dp.toPx(), y + 6.dp.toPx()), end = Offset(x + 8.dp.toPx(), y - 6.dp.toPx()), strokeWidth = 1.3.dp.toPx())
+                                    else -> drawCircle(color = ink, radius = 3.dp.toPx(), center = Offset(x, y))
+                                }
+                                x += step
+                                colIdx++
+                            }
+                            y += step * 0.88f
+                            rowIdx++
+                        }
+                    },
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 itemsIndexed(displayedMessages, key = { _, it -> it.id }) { index, msg ->
                     val isMine = msg.senderId == currentUserId
                     val prevMsg = displayedMessages.getOrNull(index - 1)
+                    val dateLabel = remember(msg.createdAt) { formatWhatsAppDateLabel(msg.createdAt) }
+                    val showDateHeader = prevMsg == null || formatWhatsAppDateLabel(prevMsg.createdAt) != dateLabel
                     val switchedSender = prevMsg != null && prevMsg.senderId != msg.senderId
                     val isReadByOther = msg.readBy.contains(otherUid)
                     val resolvedPath = resolvedMediaPaths[msg.id]
                     val isCached = !resolvedPath.isNullOrBlank() && File(resolvedPath).exists() ||
                         ChatMediaHelper.getCachedMediaFile(context, msg.id, msg.mediaName) != null ||
                         msg.mediaUrl.startsWith("file://")
+                    if (showDateHeader) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFF182229)
+                            ) {
+                                Text(
+                                    text = dateLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF8FA3AD),
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
                     ChatBubbleItem(
                         message = msg,
                         isMine = isMine,
-                        senderLabel = if (isMine) "You • Sent" else "${msg.senderName.ifBlank { otherName }} • Received",
-                        showSenderHeader = prevMsg == null || switchedSender,
+                        senderLabel = if (isMine) "You" else msg.senderName.ifBlank { otherName },
+                        showSenderHeader = (conversation.isGroup || conversation.isChannel) && (prevMsg == null || switchedSender || showDateHeader),
                         topSpacing = if (switchedSender) 10.dp else 0.dp,
                         isReadByOther = isReadByOther,
                         resolvedPath = resolvedPath ?: ChatMediaHelper.getCachedMediaFile(context, msg.id, msg.mediaName)?.absolutePath,
@@ -825,8 +878,8 @@ private fun ChatBubbleItem(
     } else {
         RoundedCornerShape(topStart = 4.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
     }
-    val bubbleColor = if (isMine) Color(0xFF0E5A46) else Color(0xFF1A2233)
-    val accentBorder = if (isMine) SuccessMint.copy(alpha = 0.55f) else NeonCyan.copy(alpha = 0.45f)
+    val bubbleColor = if (isMine) Color(0xFF005C4B) else Color(0xFF202C33)
+    val accentBorder = if (isMine) Color(0xFF0D7A66).copy(alpha = 0.4f) else Color.White.copy(alpha = 0.06f)
     val labelTint = if (isMine) SuccessMint else NeonCyan
     val isRichMedia = message.messageType != "TEXT"
 
@@ -853,10 +906,11 @@ private fun ChatBubbleItem(
             Surface(
                 shape = bubbleShape,
                 color = bubbleColor,
+                tonalElevation = 1.dp,
                 modifier = Modifier
                     .widthIn(min = if (isRichMedia) 220.dp else 0.dp, max = 286.dp)
                     .border(
-                        width = 1.dp,
+                        width = 0.5.dp,
                         color = accentBorder,
                         shape = bubbleShape
                     )
@@ -956,8 +1010,8 @@ private fun ChatBubbleItem(
                             Icon(
                                 imageVector = if (isReadByOther) Icons.Rounded.DoneAll else Icons.Rounded.Done,
                                 contentDescription = if (isReadByOther) "Read" else "Sent",
-                                tint = if (isReadByOther) NeonCyan else Color.White.copy(alpha = 0.65f),
-                                modifier = Modifier.size(14.dp)
+                                tint = if (isReadByOther) Color(0xFF53BDEB) else Color.White.copy(alpha = 0.65f),
+                                modifier = Modifier.size(15.dp)
                             )
                         }
                     }
@@ -988,5 +1042,18 @@ private fun ChatBubbleItem(
                 }
             }
         }
+    }
+}
+
+private fun formatWhatsAppDateLabel(timestampMs: Long): String {
+    if (timestampMs <= 0L) return "Today"
+    val now = Calendar.getInstance()
+    val msg = Calendar.getInstance().apply { timeInMillis = timestampMs }
+    val sameYear = now.get(Calendar.YEAR) == msg.get(Calendar.YEAR)
+    val dayDiff = now.get(Calendar.DAY_OF_YEAR) - msg.get(Calendar.DAY_OF_YEAR)
+    return when {
+        sameYear && dayDiff == 0 -> "Today"
+        sameYear && dayDiff == 1 -> "Yesterday"
+        else -> SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(timestampMs))
     }
 }

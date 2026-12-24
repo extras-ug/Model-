@@ -673,7 +673,7 @@ class ExampleUnitTest {
         ).getOrThrow()
         assertFalse(freshStore.observeUserProfile().first()!!.hasActiveLabAccess())
 
-        // Once settled via ELIJAH Mobile Money, Lab Pass unlocks & ledger uses ELIJAH branding (never OBPay/Mobile Money)
+        // Once settled via ST Mobile Money, Lab Pass unlocks & ledger uses ST branding (never OBPay/Mobile Money)
         freshStore.recordObPayCollection(
             phone = "0732884216",
             amount = com.example.data.model.LabServiceTier.DAY_PASS.priceUgx,
@@ -687,7 +687,7 @@ class ExampleUnitTest {
         ).getOrThrow()
         assertTrue(freshStore.observeUserProfile().first()!!.hasActiveLabAccess())
         val elijahTxs = freshStore.observeTransactions().first()
-        assertTrue(elijahTxs.all { it.fromName == "ELIJAH" })
+        assertTrue(elijahTxs.all { it.fromName == "ST" })
         assertTrue(elijahTxs.none {
             it.title.contains("OBPay", ignoreCase = true) ||
                 it.subtitle.contains("OBPay", ignoreCase = true) ||
@@ -1502,13 +1502,65 @@ class ExampleUnitTest {
         assertTrue(titles.contains("Order Confirmed"))
 
         // Buyer-facing notifications always use neutral sender identity
-        assertTrue(marketNotifs.all { it.senderName == "Elijah Market" })
+        assertTrue(marketNotifs.all { it.senderName == "ZR AH Market" })
         assertTrue(marketNotifs.none { it.senderName.contains(secretSellerName, ignoreCase = true) })
         assertTrue(marketNotifs.none { it.body.contains(secretSellerName, ignoreCase = true) })
 
         // Guest ledger receipt hides seller personal name
         val orderTx = store.observeTransactions().first().first()
         assertEquals("Verified Seller", orderTx.toName)
+    }
+
+    @Test
+    fun guestDefaultsCleanedAndObPayTracksUsdExplicitly() = runBlocking {
+        val store = GuestLocalStore()
+        val profile = store.observeUserProfile().first()!!
+        val wallets = store.observePeople().first()
+        val lookup = store.observeUserLookup().first()
+
+        assertFalse(profile.handle.contains("elijah_guest", ignoreCase = true))
+        assertTrue(wallets.none { it.handle.contains("elijah_guest", ignoreCase = true) })
+        assertTrue(wallets.none { it.accountNumber == "0710884216" || it.accountNumber == "0710884215" })
+        assertTrue(lookup.none { it.handle.contains("elijah_guest", ignoreCase = true) })
+        assertTrue(lookup.none { it.accountNumber == "0710884216" || it.accountNumber == "0710884215" })
+
+        org.junit.Assert.assertNull(
+            com.example.payments.ObPayClient.validateInputs(
+                phone = "15551234567",
+                amount = 50.0,
+                customerName = "Test Sender",
+                customerEmail = "sender@elijah.app",
+                reference = "ELJ-USD-OK",
+                currency = "USD"
+            )
+        )
+        val usdOverCap = com.example.payments.ObPayClient.validateInputs(
+            phone = "15551234567",
+            amount = 500_000.0,
+            customerName = "Test Sender",
+            customerEmail = "sender@elijah.app",
+            reference = "ELJ-USD-HIGH",
+            currency = "USD"
+        )
+        assertNotNull(usdOverCap)
+        assertTrue(usdOverCap!!.contains("USD") || usdOverCap.contains("$"))
+
+        val beforeBalance = store.observeBankAccount().first()!!.balance
+        store.recordObPayCollection(
+            phone = "+15551234567",
+            amount = 10.0,
+            reference = "ELJ-USD-CREDIT",
+            gatewayStatus = "SUCCESSFUL",
+            gatewayMessage = "Confirmed",
+            isConfirmedSettled = true,
+            purpose = com.example.payments.ObPayPurpose.WALLET_TOPUP,
+            targetLabel = "My Wallet",
+            currency = "USD"
+        ).getOrThrow()
+        val afterBalance = store.observeBankAccount().first()!!.balance
+        assertEquals(beforeBalance + 10.0, afterBalance, 0.01)
+        val usdTx = store.observeTransactions().first().first()
+        assertTrue(usdTx.subtitle.contains("USD"))
     }
 }
 

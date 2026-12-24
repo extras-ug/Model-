@@ -660,8 +660,8 @@ class LiveStageAndShopRepository(
                 val serverTotal = roundCents(unitPrice * qty)
                 require(curStock >= qty) { "Only $curStock left in stock." }
 
-                require(buyerWalletSnap.exists()) { "Set up your Elijah Wallet in Services before purchasing." }
-                require(sellerWalletSnap.exists()) { "Seller's Elijah Wallet isn't ready yet." }
+                require(buyerWalletSnap.exists()) { "Set up your ZR Wallet in Services before purchasing." }
+                require(sellerWalletSnap.exists()) { "Seller's ZR Wallet isn't ready yet." }
                 val frozen = buyerWalletSnap.getBoolean("cardFrozen") ?: false
                 require(!frozen) { "Your wallet card is frozen. Unfreeze it to buy." }
                 val buyerBal = (buyerWalletSnap.get("balance") as? Number)?.toDouble() ?: 0.0

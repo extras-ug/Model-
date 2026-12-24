@@ -96,7 +96,7 @@ fun RegistrationTickBadge(
     ) {
         Icon(
             imageVector = if (isRegistered) Icons.Rounded.CheckCircle else Icons.Rounded.Cancel,
-            contentDescription = if (isRegistered) "Registered on Elijah" else "Not registered on Elijah",
+            contentDescription = if (isRegistered) "Registered on ZR AH" else "Not registered on ZR AH",
             tint = if (isRegistered) SuccessMint else ErrorRed,
             modifier = Modifier.size(size - 2.dp)
         )
@@ -158,9 +158,9 @@ fun LookupStatusBanner(
                 Text(
                     text = when {
                         isChecking -> "Checking registration directory…"
-                        isSelf -> "This is your own Elijah account"
-                        isRegistered -> "Registered on Elijah: ${result.entry?.displayName.orEmpty()}"
-                        else -> "Not registered on Elijah"
+                        isSelf -> "This is your own ZR AH account"
+                        isRegistered -> "Registered on ZR AH: ${result.entry?.displayName.orEmpty()}"
+                        else -> "Not registered on ZR AH"
                     },
                     style = MaterialTheme.typography.labelLarge,
                     color = Color.White,
@@ -309,16 +309,16 @@ fun LookupResultCard(
                     )
                     Text(
                         text = when {
-                            isChecking -> "Checking Elijah directory"
+                            isChecking -> "Checking ZR AH directory"
                             isSelf -> "Registered • Your own account"
                             isRegistered -> {
                                 val meta = listOfNotNull(
                                     result.entry?.handle?.takeIf { it.isNotBlank() },
                                     result.entry?.accountNumber?.takeIf { it.isNotBlank() }?.let { "ID $it" }
                                 ).joinToString(" • ")
-                                if (meta.isNotBlank()) "Registered on Elijah • $meta" else "Registered on Elijah"
+                                if (meta.isNotBlank()) "Registered on ZR AH • $meta" else "Registered on ZR AH"
                             }
-                            else -> "Not registered on Elijah"
+                            else -> "Not registered on ZR AH"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = accent,
@@ -537,7 +537,7 @@ fun MyDiscoverabilitySheet(
                             if (currentLookupPhone.isNotBlank()) append(" • Phone: $currentLookupPhone")
                         }
                         clipboard.setText(AnnotatedString(card))
-                        Toast.makeText(context, "Copied Elijah contact card", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Copied ZR AH contact card", Toast.LENGTH_SHORT).show()
                     },
                     modifier = Modifier
                         .weight(1f)
@@ -550,7 +550,7 @@ fun MyDiscoverabilitySheet(
                 OutlinedButton(
                     onClick = {
                         val shareText = buildString {
-                            append("Add me on Elijah!")
+                            append("Add me on ZR AH!")
                             if (myHandle.isNotBlank()) append(" Handle: $myHandle")
                             if (myAccountNumber.isNotBlank()) append(" | ID: $myAccountNumber")
                             if (currentLookupPhone.isNotBlank()) append(" | Phone: $currentLookupPhone")
@@ -560,7 +560,7 @@ fun MyDiscoverabilitySheet(
                             putExtra(Intent.EXTRA_TEXT, shareText)
                         }
                         runCatching {
-                            context.startActivity(Intent.createChooser(intent, "Share my Elijah contact").apply {
+                            context.startActivity(Intent.createChooser(intent, "Share my ZR AH contact").apply {
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             })
                         }

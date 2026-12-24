@@ -55,9 +55,9 @@ class GuestLocalStore {
     private val _userProfile = MutableStateFlow<UserProfile?>(
         UserProfile(
             userId = GUEST_USER_ID,
-            handle = "@elijah_guest",
+            handle = "",
             displayName = "Guest Creator",
-            bio = "Using Elijah locally without login • Sign in with Google anytime to sync",
+            bio = "Using ZR AH locally without login • Sign in with Google anytime to sync",
             avatarUrl = null,
             followersCount = 0L,
             followingCount = 0L,
@@ -78,10 +78,10 @@ class GuestLocalStore {
                 id = "guest_notif_welcome",
                 userId = GUEST_USER_ID,
                 senderId = VibeReelRepository.TREASURY_UID,
-                senderName = "Elijah",
-                senderHandle = "@elijah",
+                senderName = "ZR AH",
+                senderHandle = "@zr",
                 type = NotificationType.DISBURSEMENT,
-                title = "Welcome to Elijah",
+                title = "Welcome to ZR AH",
                 body = "Your wallet starts at $0.00. Only verified VIP accounts start with a funded balance. Sign in with Google to receive funds or chat with real users.",
                 isRead = false,
                 createdAt = now
@@ -98,8 +98,8 @@ class GuestLocalStore {
         UserLookupHelper.buildEntriesForUser(
             uid = GUEST_USER_ID,
             displayName = "Guest Creator",
-            handle = "@elijah_guest",
-            accountNumber = "0710884216",
+            handle = "",
+            accountNumber = "",
             phoneNumber = "",
             updatedAt = now
         )
@@ -128,15 +128,15 @@ class GuestLocalStore {
                 id = GUEST_USER_ID,
                 ownerUid = GUEST_USER_ID,
                 name = "Guest Creator",
-                handle = "@elijah_guest",
-                accountNumber = "0710884216",
+                handle = "",
+                accountNumber = "",
                 balance = 0.0,
                 currency = "USD",
                 accentColorHex = "#FF2D55",
                 isOwner = true,
                 isTreasury = false,
                 cardFrozen = false,
-                virtualCardLast4 = "4216",
+                virtualCardLast4 = "0000",
                 monthlySpendLimit = 5000.0,
                 createdAt = now + 1,
                 updatedAt = now + 1
@@ -343,7 +343,7 @@ class GuestLocalStore {
         val reel = Reel(
             id = reelId,
             userId = GUEST_USER_ID,
-            creatorHandle = profile?.handle?.takeIf { it.length in 2..32 } ?: "@elijah_guest",
+            creatorHandle = profile?.handle?.takeIf { it.length in 2..32 } ?: "@guest",
             creatorName = profile?.displayName?.takeIf { it.isNotBlank() }?.take(50) ?: "Guest Creator",
             creatorAvatarUrl = ImageUploadHelper.sanitizeEmbeddedAvatar(profile?.avatarUrl),
             videoUrl = cleanUrl,
@@ -406,7 +406,7 @@ class GuestLocalStore {
         val comment = ReelComment(
             id = "comment_${UUID.randomUUID()}",
             userId = GUEST_USER_ID,
-            authorHandle = profile?.handle?.takeIf { it.length in 2..32 } ?: "@elijah_guest",
+            authorHandle = profile?.handle?.takeIf { it.length in 2..32 } ?: "@guest",
             authorAvatarUrl = profile?.avatarUrl,
             reelVisibility = reel.visibility,
             text = cleanText,
@@ -505,17 +505,20 @@ class GuestLocalStore {
         isConfirmedSettled: Boolean,
         purpose: ObPayPurpose = ObPayPurpose.WALLET_TOPUP,
         targetId: String = "",
-        targetLabel: String = ""
+        targetLabel: String = "",
+        currency: String = "UGX"
     ): Result<Unit> {
         if (amount <= 0.0 || amount.isNaN() || amount.isInfinite()) {
             return Result.failure(IllegalArgumentException("Amount must be greater than zero"))
         }
-        val roundedUgx = roundCents(amount)
+        val cleanCurrency = currency.trim().uppercase().ifBlank { "UGX" }
+        val roundedInput = roundCents(amount)
+        val roundedUgx = CountryCurrencyHelper.convertAmount(roundedInput, cleanCurrency, "UGX")
         val guest = myWallet() ?: return Result.failure(IllegalStateException("Wallet unavailable"))
         val walletAmount = roundCents(
             CountryCurrencyHelper.convertAmount(
-                amount = roundedUgx,
-                fromCurrency = "UGX",
+                amount = roundedInput,
+                fromCurrency = cleanCurrency,
                 toCurrency = guest.currency
             )
         )
@@ -616,7 +619,7 @@ class GuestLocalStore {
                 ObPayPurpose.AD_BOOST -> {
                     txToId = "ad_settlement"
                     txToNum = "ADS"
-                    txToName = cleanTargetLabel.ifBlank { "Elijah Ads" }
+                    txToName = cleanTargetLabel.ifBlank { "ZR AH Ads" }
                 }
 
                 ObPayPurpose.LAB_SERVICE -> {
@@ -637,7 +640,7 @@ class GuestLocalStore {
                     }
                     txToId = "lab_service_settlement"
                     txToNum = "LAB"
-                    txToName = "Elijah Lab (${tier.label})"
+                    txToName = "ZR AH Lab (${tier.label})"
                 }
             }
         }
@@ -645,9 +648,9 @@ class GuestLocalStore {
         val titleBase = if (isConfirmedSettled) purpose.ledgerTitle else purpose.pendingLedgerTitle
         val fullTitle = if (cleanTargetLabel.isNotBlank()) "$titleBase: $cleanTargetLabel" else titleBase
         val cleanSubtitle = if (isConfirmedSettled) {
-            "Paid via ELIJAH ($displayPhone)"
+            "Paid via ST ($displayPhone) • ${CountryCurrencyHelper.formatAmount(roundedInput, cleanCurrency)} ($cleanCurrency)"
         } else {
-            "Waiting for PIN approval on $displayPhone"
+            "Waiting for PIN approval on $displayPhone ($cleanCurrency)"
         }
 
         appendRawTx(
@@ -655,7 +658,7 @@ class GuestLocalStore {
             toId = txToId,
             fromNum = displayPhone.take(24),
             toNum = txToNum,
-            fromName = "ELIJAH",
+            fromName = "ST",
             toName = txToName,
             title = fullTitle.take(120),
             subtitle = cleanSubtitle.take(160),
@@ -718,8 +721,8 @@ class GuestLocalStore {
             fromNum = wallet.accountNumber,
             toNum = "LAB",
             fromName = wallet.name,
-            toName = "Elijah Science & Tech Lab",
-            title = "Elijah Lab Pass: ${tier.label}".take(120),
+            toName = "ZR AH Science & Tech Lab",
+            title = "ZR AH Lab Pass: ${tier.label}".take(120),
             subtitle = "${tier.durationLabel} • Chemistry, Tech & AI Lab".take(160),
             category = TransactionCategory.UTILITY,
             amount = walletCost
@@ -980,7 +983,7 @@ class GuestLocalStore {
             fromName = vault.name,
             toName = guest.name,
             title = "Withdrew from ${vault.name}".take(120),
-            subtitle = "Transferred back to Elijah Wallet",
+            subtitle = "Transferred back to ZR Wallet",
             category = TransactionCategory.SAVINGS,
             amount = rounded
         )
@@ -1004,7 +1007,7 @@ class GuestLocalStore {
             toId = GUEST_USER_ID,
             fromNum = treasury.accountNumber,
             toNum = guest.accountNumber,
-            fromName = "Elijah Savings",
+            fromName = "ZR AH Savings",
             toName = "${vault.name} Vault",
             title = "Interest Earned: ${vault.name}".take(120),
             subtitle = "${vault.apyPercent}% APY yield credited",
@@ -1045,10 +1048,10 @@ class GuestLocalStore {
         moveFunds(treasury.id, guest.id, roundedPrincipal)
         _loans.update { listOf(loan) + it }
         appendLedger(
-            from = treasury.copy(name = "Elijah Credit"),
+            from = treasury.copy(name = "ZR AH Credit"),
             to = guest,
             title = "Loan Disbursed: $cleanPurpose".take(120),
-            subtitle = "$termMonths mo @ $apr% APR • Elijah Credit",
+            subtitle = "$termMonths mo @ $apr% APR • ZR AH Credit",
             category = TransactionCategory.LOAN,
             amount = roundedPrincipal
         )
@@ -1078,7 +1081,7 @@ class GuestLocalStore {
         }
         appendLedger(
             from = guest,
-            to = treasury.copy(name = "Elijah Credit"),
+            to = treasury.copy(name = "ZR AH Credit"),
             title = "Loan Repayment: ${loan.purpose}".take(120),
             subtitle = if (newStatus == "PAID") "Paid in full" else "Remaining: $${"%.2f".format(finalRemaining)}",
             category = TransactionCategory.LOAN,
@@ -1103,7 +1106,7 @@ class GuestLocalStore {
         val treasury = treasuryWallet() ?: return Result.failure(IllegalStateException("Ad service unavailable"))
         if (guest.balance < totalBudget) return Result.failure(IllegalArgumentException("Insufficient wallet balance (needs $${"%.2f".format(totalBudget)})"))
         val cleanTitle = campaignTitle.trim().take(60).ifBlank { "Reel Boost Campaign" }
-        val cleanAudience = targetAudience.trim().ifBlank { "#elijah" }.take(64)
+        val cleanAudience = targetAudience.trim().ifBlank { "#zr" }.take(64)
         val ts = System.currentTimeMillis()
         val campaign = AdCampaign(
             id = "ad_${UUID.randomUUID()}",
@@ -1123,7 +1126,7 @@ class GuestLocalStore {
         _adCampaigns.update { listOf(campaign) + it }
         appendLedger(
             from = guest,
-            to = treasury.copy(name = "Elijah Ads"),
+            to = treasury.copy(name = "ZR AH Ads"),
             title = "Ad Boost: $cleanTitle".take(120),
             subtitle = "$durationDays days • $goal • $cleanAudience".take(160),
             category = TransactionCategory.AD_SPEND,
@@ -1322,7 +1325,7 @@ class GuestLocalStore {
         body: String,
         type: NotificationType = NotificationType.SYSTEM,
         targetId: String = "",
-        senderName: String = "Elijah Market",
+        senderName: String = "ZR AH Market",
         senderHandle: String = "@market"
     ) {
         val notif = AppNotification(
@@ -1383,8 +1386,8 @@ class GuestLocalStore {
             members.forEach { if (it.ownerUid.isNotBlank()) put(it.ownerUid, it.name.ifBlank { "Member" }) }
         }
         val handles = buildMap {
-            put(GUEST_USER_ID, myHandle.ifBlank { "@elijah" })
-            members.forEach { if (it.ownerUid.isNotBlank()) put(it.ownerUid, it.handle.ifBlank { "@elijah" }) }
+            put(GUEST_USER_ID, myHandle.ifBlank { "@zr" })
+            members.forEach { if (it.ownerUid.isNotBlank()) put(it.ownerUid, it.handle.ifBlank { "@zr" }) }
         }
         val unread = uids.associateWith { 0L }
         val conv = ChatConversation(
@@ -1427,7 +1430,7 @@ class GuestLocalStore {
             isPublic = isPublic,
             participantUids = listOf(GUEST_USER_ID),
             participantNames = mapOf(GUEST_USER_ID to myName.ifBlank { "Guest Creator" }),
-            participantHandles = mapOf(GUEST_USER_ID to myHandle.ifBlank { "@elijah" }),
+            participantHandles = mapOf(GUEST_USER_ID to myHandle.ifBlank { "@zr" }),
             lastMessage = "Channel created",
             lastMessageSenderId = GUEST_USER_ID,
             lastMessageAt = ts,
@@ -1448,7 +1451,7 @@ class GuestLocalStore {
         val updated = channel.copy(
             participantUids = (channel.participantUids + GUEST_USER_ID).distinct(),
             participantNames = channel.participantNames + (GUEST_USER_ID to myName.ifBlank { "Guest Creator" }),
-            participantHandles = channel.participantHandles + (GUEST_USER_ID to myHandle.ifBlank { "@elijah" }),
+            participantHandles = channel.participantHandles + (GUEST_USER_ID to myHandle.ifBlank { "@zr" }),
             unreadCounts = channel.unreadCounts + (GUEST_USER_ID to 0L),
             updatedAt = System.currentTimeMillis()
         )
@@ -1679,7 +1682,7 @@ class GuestLocalStore {
             status = "ACTIVE",
             callerUid = GUEST_USER_ID,
             callerName = myName.ifBlank { "Guest Creator" },
-            callerHandle = myHandle.ifBlank { "@elijah_guest" },
+            callerHandle = myHandle.ifBlank { "@guest" },
             calleeUid = otherUid,
             calleeName = conversation.otherName(GUEST_USER_ID),
             calleeHandle = conversation.otherHandle(GUEST_USER_ID),
@@ -1853,7 +1856,7 @@ class GuestLocalStore {
             phoneNumber = contact.phoneNumber.trim().take(32),
             handle = contact.handle.trim().take(32),
             accountNumber = contact.accountNumber.trim().take(24),
-            about = contact.about.trim().ifBlank { "Hey there! I am using Elijah" }.take(120),
+            about = contact.about.trim().ifBlank { "Hey there! I am using ZR AH" }.take(120),
             createdAt = existing?.createdAt ?: ts,
             updatedAt = ts
         )
@@ -1959,7 +1962,7 @@ class GuestLocalStore {
         val entries = UserLookupHelper.buildEntriesForUser(
             uid = GUEST_USER_ID,
             displayName = prof?.displayName ?: wallet?.name ?: "Guest Creator",
-            handle = prof?.handle ?: wallet?.handle ?: "@elijah_guest",
+            handle = prof?.handle?.takeIf { it.isNotBlank() } ?: wallet?.handle.orEmpty(),
             accountNumber = wallet?.accountNumber ?: "",
             phoneNumber = _myLookupPhone.value,
             updatedAt = ts
@@ -1990,18 +1993,18 @@ class GuestLocalStore {
                 Triple("@studio_films", "Studio Films", "#FF2D55")
             )
             val starterVideos = listOf(
-                Triple("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4", "Chasing botanical golden hour motion. Shot handheld at 60fps #cinematography #elijah", VibeReelCatalog.sounds[0].title),
+                Triple("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4", "Chasing botanical golden hour motion. Shot handheld at 60fps #cinematography #zr", VibeReelCatalog.sounds[0].title),
                 Triple("https://flutter.github.io/assets-for-api-docs/assets/videos/butterfly.mp4", "Monarch wing speed ramp & emerald color grade breakdown #travel #edit", VibeReelCatalog.sounds[1].title),
-                Triple("https://test-videos.co.uk/vids/jellyfish/mp4/h264/360/Jellyfish_360_10s_1MB.mp4", "Bioluminescent pulse synced cleanly to the snare drop #music #elijah", VibeReelCatalog.sounds[3].title),
+                Triple("https://test-videos.co.uk/vids/jellyfish/mp4/h264/360/Jellyfish_360_10s_1MB.mp4", "Bioluminescent pulse synced cleanly to the snare drop #music #zr", VibeReelCatalog.sounds[3].title),
                 Triple("https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4", "Sunday studio ritual: sunlit macro lens, lo-fi chords, zero rush #lifestyle #music", VibeReelCatalog.sounds[2].title),
                 Triple("https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4", "Testing focus pulls & keyframe pacing on our mobile cinema rig #tech #cinematography", VibeReelCatalog.sounds[0].title),
                 Triple("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/friday.mp4", "Afternoon studio sprint straight into twilight grading #travel #edit", VibeReelCatalog.sounds[1].title),
-                Triple("https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4", "3D character animation pass & keyframe lighting breakdown #edit #elijah", VibeReelCatalog.sounds[4].title),
+                Triple("https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4", "3D character animation pass & keyframe lighting breakdown #edit #zr", VibeReelCatalog.sounds[4].title),
                 Triple("https://media.w3.org/2010/05/video/movie_300.mp4", "Architectural light study & spatial room acoustic pass #architecture #tech", VibeReelCatalog.sounds[2].title),
                 Triple("https://media.w3.org/2010/05/sintel/trailer.mp4", "Epic fantasy color grading before & after LUT compare #cinematography #edit", VibeReelCatalog.sounds[0].title),
                 Triple("https://test-videos.co.uk/vids/sintel/mp4/h264/360/Sintel_360_10s_1MB.mp4", "Wide anamorphic crop & film grain texture test #travel #lifestyle", VibeReelCatalog.sounds[3].title),
                 Triple("https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4", "VFX compositing layers and futuristic skyline tracking #tech #cinematography", VibeReelCatalog.sounds[1].title),
-                Triple("https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4", "Behind the scenes: mastering 4:3/16:9 adaptive reel exports on Elijah #lifestyle #elijah", VibeReelCatalog.sounds[4].title)
+                Triple("https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4", "Behind the scenes: mastering 4:3/16:9 adaptive reel exports on ZR #lifestyle #zr", VibeReelCatalog.sounds[4].title)
             )
             return starterVideos.mapIndexed { idx, videoTriple ->
                 val creator = starterCreators[idx]

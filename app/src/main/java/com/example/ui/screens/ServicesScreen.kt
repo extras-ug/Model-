@@ -75,6 +75,7 @@ import com.example.data.model.SavingsVault
 import com.example.data.model.ServiceSection
 import com.example.payments.ObPayPurpose
 import com.example.studio.StudioToolId
+import com.example.ui.components.CurrencySelectorRow
 import com.example.ui.components.ObPayCollectDialog
 import com.example.ui.components.formatWalletAmount
 import com.example.ui.theme.ElectricViolet
@@ -92,7 +93,8 @@ data class ObPaySheetRequest(
     val purpose: ObPayPurpose = ObPayPurpose.WALLET_TOPUP,
     val targetId: String = "",
     val targetLabel: String = "",
-    val ugxAmount: Double? = null
+    val ugxAmount: Double? = null,
+    val currency: String = ""
 )
 
 @Composable
@@ -141,8 +143,9 @@ fun ServicesScreen(
         reference: String,
         purpose: ObPayPurpose,
         targetId: String,
-        targetLabel: String
-    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
+        targetLabel: String,
+        currency: String
+    ) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
     onClearObPayResult: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -163,11 +166,17 @@ fun ServicesScreen(
         }
     }
 
-    val walletCurrency = bankAccount?.currency?.takeIf { it.isNotBlank() } ?: "USD"
+    val walletCurrency = bankAccount?.currency?.takeIf { it.isNotBlank() } ?: "UGX"
+    var chosenCurrency by remember(walletCurrency) { mutableStateOf(walletCurrency) }
+    val convertedNetWorth = com.example.data.model.CountryCurrencyHelper.convertAmount(
+        netWorth,
+        walletCurrency,
+        chosenCurrency
+    )
     val balanceText = if (hideBalance) {
         "••••••"
     } else {
-        formatWalletAmount(netWorth, walletCurrency)
+        formatWalletAmount(convertedNetWorth, chosenCurrency)
     }
 
     Column(
@@ -344,25 +353,47 @@ fun ServicesScreen(
                         fontWeight = FontWeight.Bold
                     )
 
+                    CurrencySelectorRow(
+                        selectedCurrency = chosenCurrency,
+                        onSelectCurrency = { chosenCurrency = it },
+                        testTagPrefix = "services_hero_currency"
+                    )
+
+                    val convertedChecking = com.example.data.model.CountryCurrencyHelper.convertAmount(
+                        checkingBalance,
+                        walletCurrency,
+                        chosenCurrency
+                    )
+                    val convertedSaved = com.example.data.model.CountryCurrencyHelper.convertAmount(
+                        totalSaved,
+                        walletCurrency,
+                        chosenCurrency
+                    )
+                    val convertedDebt = com.example.data.model.CountryCurrencyHelper.convertAmount(
+                        activeDebt,
+                        walletCurrency,
+                        chosenCurrency
+                    )
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         NetWorthPill(
                             label = "Checking",
-                            value = if (hideBalance) "••••" else formatWalletAmount(checkingBalance, walletCurrency, compact = true),
+                            value = if (hideBalance) "••••" else formatWalletAmount(convertedChecking, chosenCurrency, compact = true),
                             accent = NeonCyan,
                             modifier = Modifier.weight(1f)
                         )
                         NetWorthPill(
                             label = "Vaults",
-                            value = if (hideBalance) "••••" else formatWalletAmount(totalSaved, walletCurrency, compact = true),
+                            value = if (hideBalance) "••••" else formatWalletAmount(convertedSaved, chosenCurrency, compact = true),
                             accent = SuccessMint,
                             modifier = Modifier.weight(1f)
                         )
                         NetWorthPill(
                             label = "Credit",
-                            value = if (hideBalance) "••••" else formatWalletAmount(activeDebt, walletCurrency, compact = true),
+                            value = if (hideBalance) "••••" else formatWalletAmount(convertedDebt, chosenCurrency, compact = true),
                             accent = WarningAmber,
                             modifier = Modifier.weight(1f)
                         )
@@ -590,6 +621,7 @@ fun ServicesScreen(
             initialTargetId = req.targetId,
             initialTargetLabel = req.targetLabel,
             initialUgxAmount = req.ugxAmount,
+            initialCurrency = req.currency.ifBlank { chosenCurrency },
             savingsVaults = savingsVaults,
             loans = loans,
             onCollect = onCollectObPayPayment,

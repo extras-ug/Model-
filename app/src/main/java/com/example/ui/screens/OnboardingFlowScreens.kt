@@ -97,7 +97,7 @@ fun ElijahSplashScreen(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.elijah_launcher_fg),
-                    contentDescription = "Elijah app logo",
+                    contentDescription = "ZR AH app logo",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()

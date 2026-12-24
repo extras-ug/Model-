@@ -54,6 +54,13 @@ object CountryCurrencyHelper {
     private val currencyByCode: Map<String, CountryCurrency> =
         supportedCountries.distinctBy { it.currencyCode }.associateBy { it.currencyCode }
 
+    val selectableCurrencies: List<CountryCurrency> = run {
+        val priority = listOf("UGX", "USD", "KES", "TZS", "RWF", "GBP", "EUR", "NGN", "GHS", "ZAR", "INR", "AED")
+        val allDistinct = supportedCountries.distinctBy { it.currencyCode }
+        val prioritized = priority.mapNotNull { code -> allDistinct.firstOrNull { it.currencyCode == code } }
+        prioritized + allDistinct.filterNot { it.currencyCode in priority }
+    }
+
     val defaultUganda: CountryCurrency = supportedCountries.first { it.isoCode == "UG" }
 
     fun findByIso(isoCode: String?): CountryCurrency? {

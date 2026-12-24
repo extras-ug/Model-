@@ -96,7 +96,7 @@ class MarketplaceViewModel(
                     imageUrl = imageUrl,
                     originCountryIso = originCountryIso
                 ).onSuccess { item ->
-                    _statusMessage.value = "Listed \"${item.title}\" on Elijah Market"
+                    _statusMessage.value = "Listed \"${item.title}\" on ZR Market"
                     onSuccess(item)
                 }.onFailure { err ->
                     _statusMessage.value = err.localizedMessage ?: "Could not publish listing"
@@ -245,7 +245,7 @@ class MarketplaceViewModel(
                     }
                     onOrderCreated(order, message)
                 }.onFailure { err ->
-                    _statusMessage.value = err.localizedMessage ?: "ELIJAH payment could not be started"
+                    _statusMessage.value = err.localizedMessage ?: "ST payment could not be started"
                 }
             } finally {
                 _isProcessing.value = false
